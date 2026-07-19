@@ -4,8 +4,84 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 require("../js/xtream/urlFactory.js");
+require("../js/state.js");
 const configScreen = require("../js/screens/configScreen.js");
+const liveScreen = require("../js/screens/liveScreen.js");
 const appModule = require("../js/app.js");
+
+function createFakeDocument() {
+  class FakeElement {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase();
+      this.children = [];
+      this.attributes = {};
+      this.listeners = {};
+      this.className = "";
+      this.id = "";
+      this.textContent = "";
+      this.disabled = false;
+      this.parentNode = null;
+      this.parentElement = null;
+      this.classList = {
+        add: (name) => {
+          const names = this.className ? this.className.split(/\s+/) : [];
+          if (!names.includes(name)) names.push(name);
+          this.className = names.join(" ");
+        }
+      };
+    }
+
+    get firstChild() {
+      return this.children[0] || null;
+    }
+
+    set innerHTML(value) {
+      if (value === "") this.children = [];
+    }
+
+    appendChild(child) {
+      child.parentNode = this;
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+
+    removeChild(child) {
+      const index = this.children.indexOf(child);
+      if (index !== -1) this.children.splice(index, 1);
+      child.parentNode = null;
+      child.parentElement = null;
+      return child;
+    }
+
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    }
+
+    addEventListener(name, listener) {
+      this.listeners[name] = listener;
+    }
+  }
+
+  return {
+    createElement(tag) {
+      return new FakeElement(tag);
+    }
+  };
+}
+
+function findByClass(node, className) {
+  if (String(node.className || "").split(/\s+/).includes(className)) return node;
+  for (const child of node.children || []) {
+    const match = findByClass(child, className);
+    if (match) return match;
+  }
+  return null;
+}
+
+function nextTimer() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 test("validates and normalizes configuration without exposing the password", () => {
   assert.deepEqual(configScreen.validateConfig({
@@ -53,4 +129,91 @@ test("boots to config without credentials and live with credentials", async () =
   await appWithConfig.start();
 
   assert.deepEqual(routes, ["config", "live"]);
+});
+
+test("builds readable channel initials", () => {
+  assert.equal(liveScreen.initialsFor("France 2"), "F2");
+  assert.equal(liveScreen.initialsFor("TF1"), "TF");
+  assert.equal(liveScreen.initialsFor(""), "TV");
+});
+
+test("catalog status distinguishes loading, error, empty, and results", () => {
+  assert.equal(liveScreen.statusFor({ loading: true, totalFiltered: 0 }), "Chargement des chaînes…");
+  assert.equal(liveScreen.statusFor({ error: "Erreur", totalFiltered: 0 }), "Erreur");
+  assert.equal(liveScreen.statusFor({ search: "bbc", totalFiltered: 0 }), "Aucune chaîne trouvée.");
+  assert.equal(liveScreen.statusFor({ totalFiltered: 12 }), "12 chaînes");
+});
+
+test("keeps a freshly fetched catalog visible when the local cache quota is exceeded", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+  const changed = [];
+
+  try {
+    const screen = liveScreen.mount(container, {
+      storage: {
+        loadCatalog: async () => ({ categories: [], channels: [] }),
+        saveCatalog: async () => {
+          throw new Error("QuotaExceededError");
+        }
+      },
+      client: {
+        liveCatalog: async () => ({
+          categories: [{ id: "1", name: "France" }],
+          channels: [{ streamId: 2, name: "France 2", categoryId: "1" }]
+        })
+      },
+      onCatalogChanged: (catalog) => changed.push(catalog),
+      onEditConfig() {},
+      onOpenChannel() {}
+    });
+
+    await nextTimer();
+
+    assert.equal(changed.at(-1).channels[0].name, "France 2");
+    assert.equal(findByClass(container, "channel-title").textContent, "France 2");
+    assert.equal(
+      findByClass(container, "catalog-notice").textContent,
+      "Catalogue actualisé, mais le cache local est indisponible."
+    );
+    screen.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test("restores the previously opened channel focus when returning to the catalog", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+  const restored = [];
+
+  try {
+    const screen = liveScreen.mount(container, {
+      storage: {},
+      client: {},
+      initialCatalog: {
+        categories: [],
+        channels: [
+          { streamId: 8, name: "Arte", categoryId: null },
+          { streamId: 7, name: "TF1", categoryId: null }
+        ]
+      },
+      focusManager: {
+        restore: (id) => restored.push(id)
+      },
+      restoreFocusId: "channel-7",
+      onCatalogChanged() {},
+      onEditConfig() {},
+      onOpenChannel() {}
+    });
+
+    await nextTimer();
+
+    assert.deepEqual(restored, ["channel-7"]);
+    screen.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
 });
