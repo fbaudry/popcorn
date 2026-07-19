@@ -142,21 +142,28 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
 10. Depuis une ligne suivante, Haut rejoint une chaîne de la ligne précédente.
 11. Depuis une chaîne qui possède une ligne suivante, Bas rejoint la chaîne la
     plus proche sur cette ligne sans entrer dans la liste des catégories.
-12. Depuis une chaîne de la dernière ligne, Bas conserve le focus sur cette
+12. Des cartes dont la position verticale diffère de 2 px ou moins sont
+    considérées sur la même ligne ; Haut et Bas choisissent alors la carte la
+    plus proche horizontalement.
+13. Quand `Afficher plus` est visible sous la dernière ligne, Bas depuis cette
+    ligne rejoint le bouton, puis Haut revient à la chaîne la plus proche.
+14. Sans `Afficher plus`, Bas depuis la dernière ligne conserve le focus sur la
     chaîne.
-13. Le focus reste visible sans déplacer les cartes voisines.
-14. L'échec d'un logo affiche les initiales de la chaîne.
-15. Un grand catalogue affiche `Afficher plus` et reste réactif.
-16. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
+15. Catégorie + Droite cible toujours la première chaîne et jamais
+    `Afficher plus`.
+16. Le focus reste visible sans déplacer les cartes voisines.
+17. L'échec d'un logo affiche les initiales de la chaîne.
+18. Un grand catalogue affiche `Afficher plus` et reste réactif.
+19. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
     le focus sur la même chaîne.
-17. Un échec de lecture affiche un message sûr et une action Retour
+20. Un échec de lecture affiche un message sûr et une action Retour
     fonctionnelle.
-18. Une relance conserve la configuration, affiche le catalogue en cache et
+21. Une relance conserve la configuration, affiche le catalogue en cache et
     déclenche automatiquement son actualisation.
-19. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
+22. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
     test destructif ne doit être exécuté que lorsqu'une réinitialisation est
     explicitement voulue.
-20. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
+23. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
 
 ## 7. Dépannage
 

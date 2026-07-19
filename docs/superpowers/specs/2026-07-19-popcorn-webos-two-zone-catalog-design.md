@@ -49,8 +49,14 @@ n’est rendu dans le catalogue.
   précédente sans quitter la grille.
 - Depuis une chaîne qui possède une ligne suivante, **Bas** cible d’abord cette
   ligne, puis la chaîne dont le centre horizontal est le plus proche.
-- Depuis la dernière ligne logique, Bas est consommée et le focus reste sur la
-  chaîne afin de ne jamais rejoindre la liste des catégories.
+- Des écarts verticaux de 2 px ou moins entre deux cartes sont considérés comme
+  appartenant à la même ligne logique ; la proximité horizontale départage
+  alors les cartes indépendamment de leur ordre dans le DOM.
+- Depuis la dernière ligne logique, Bas rejoint « Afficher plus » lorsque ce
+  bouton est rendu sous la carte. Sans ce bouton, Bas est consommée et le focus
+  reste sur la chaîne afin de ne jamais rejoindre la liste des catégories.
+- Depuis « Afficher plus », Haut revient à la chaîne la plus proche de la ligne
+  précédente.
 - Les autres déplacements spatiaux continuent de fonctionner dans la grille.
 
 ### Activation et retour
@@ -82,6 +88,10 @@ saisit les nouveaux identifiants.
 `liveScreen.js` ne crée plus les trois contrôles d’en-tête et ne conserve que le
 chargement automatique interne. Son gestionnaire de zones prend en charge les
 frontières Gauche, Droite, Haut et Bas qui doivent rester déterministes.
+« Afficher plus » appartient à la zone logique des chaînes, mais les calculs
+entre cartes utilisent uniquement les éléments `.channel-card`. Il reste ainsi
+accessible verticalement sans pouvoir remplacer la première chaîne ciblée par
+Catégorie + Droite.
 
 `state.js` supprime la propriété et les fonctions de recherche. Le filtrage
 visible dépend uniquement de la catégorie sélectionnée et de la limite
@@ -99,12 +109,13 @@ catalogue.
   ne déplace pas le focus.
 - Catégorie vide : même comportement.
 - Première ligne : Haut ne peut pas rejoindre un élément d’en-tête supprimé.
-- Dernière ligne : Bas reste sur la chaîne courante et ne rejoint pas une
-  catégorie.
+- Dernière ligne : Bas rejoint « Afficher plus » s’il se trouve sous la carte ;
+  sinon il reste sur la chaîne courante et ne rejoint pas une catégorie.
 - Première colonne : Gauche rejoint toujours une catégorie et jamais le logo.
 - Catégorie sélectionnée absente après un re-rendu : retour vers « Toutes ».
-- Bouton « Afficher plus » : il reste dans la grille mais ne remplace pas une
-  chaîne comme cible de frontière.
+- Bouton « Afficher plus » : il reste dans la zone de grille, Haut revient vers
+  une chaîne, mais il ne remplace pas la première chaîne comme cible de
+  Catégorie + Droite.
 
 ## Validation
 
@@ -120,9 +131,13 @@ Les tests automatisés vérifient :
 8. Ligne suivante + Haut vers une chaîne de la ligne précédente ;
 9. Bas vers la chaîne la plus proche de la ligne suivante, y compris lorsque
    cette ligne est incomplète ;
-10. Dernière ligne + Bas consommée sans déplacement ;
-11. la restauration du focus après lecture ;
-12. le chargement automatique du catalogue.
+10. la tolérance de 2 px sur les lignes Haut et Bas, indépendamment de l’ordre
+    des cartes ;
+11. Dernière ligne + Bas vers « Afficher plus », puis « Afficher plus » + Haut
+    vers la chaîne la plus proche ;
+12. Dernière ligne + Bas consommée sans déplacement en l’absence de pagination ;
+13. la restauration du focus après lecture ;
+14. le chargement automatique du catalogue.
 
 Après packaging et installation sans reset, les règles sont rejouées sur la TV
 LG avec le catalogue réel. L’état final doit afficher le catalogue normal, sans

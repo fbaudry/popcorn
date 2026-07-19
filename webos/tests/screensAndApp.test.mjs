@@ -341,6 +341,32 @@ test("channel Up is consumed when its zone has no transition target", () => {
   assert.equal(handleKey("UP"), true);
 });
 
+test("channel Up treats two-pixel vertical differences as one logical row", () => {
+  const current = zoneNode("channels", 420, 0);
+  const verticallyCloser = zoneNode("channels", 310.5, 240);
+  const horizontallyAligned = zoneNode("channels", 309.5, 0);
+
+  for (const candidates of [
+    [current, verticallyCloser, horizontallyAligned],
+    [current, horizontallyAligned, verticallyCloser]
+  ]) {
+    const focused = [];
+    const handleKey = liveScreen.createZoneKeyHandler({
+      currentElement: () => current,
+      channelElements: () => candidates,
+      selectedCategoryElement: () => null,
+      firstCategoryElement: () => null,
+      focus: (element) => {
+        focused.push(element);
+        return true;
+      }
+    });
+
+    assert.equal(handleKey("UP"), true);
+    assert.deepEqual(focused, [horizontallyAligned]);
+  }
+});
+
 test("first-row channel Down reaches the same column on the next grid row", () => {
   const channels = [
     zoneNode("channels", 200, 0),
@@ -367,6 +393,32 @@ test("first-row channel Down reaches the same column on the next grid row", () =
   assert.deepEqual(focused, [channels[5]]);
 });
 
+test("channel Down treats two-pixel vertical differences as one logical row", () => {
+  const current = zoneNode("channels", 200, 0);
+  const verticallyCloser = zoneNode("channels", 309.5, 240);
+  const horizontallyAligned = zoneNode("channels", 310.5, 0);
+
+  for (const candidates of [
+    [current, verticallyCloser, horizontallyAligned],
+    [current, horizontallyAligned, verticallyCloser]
+  ]) {
+    const focused = [];
+    const handleKey = liveScreen.createZoneKeyHandler({
+      currentElement: () => current,
+      channelElements: () => candidates,
+      selectedCategoryElement: () => null,
+      firstCategoryElement: () => null,
+      focus: (element) => {
+        focused.push(element);
+        return true;
+      }
+    });
+
+    assert.equal(handleKey("DOWN"), true);
+    assert.deepEqual(focused, [horizontallyAligned]);
+  }
+});
+
 test("channel Down prioritizes the next row before horizontal alignment", () => {
   const current = zoneNode("channels", 200, 480);
   const incompleteNextRow = zoneNode("channels", 310, 0);
@@ -387,6 +439,48 @@ test("channel Down prioritizes the next row before horizontal alignment", () => 
   assert.deepEqual(focused, [incompleteNextRow]);
 });
 
+test("last-row channel Down reaches the load-more control below", () => {
+  const upperChannel = zoneNode("channels", 200, 0);
+  const lastChannel = zoneNode("channels", 382, 0);
+  const loadMore = zoneNode("channels", 564, 0);
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => lastChannel,
+    channelElements: () => [upperChannel, lastChannel],
+    loadMoreElement: () => loadMore,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("DOWN"), true);
+  assert.deepEqual(focused, [loadMore]);
+});
+
+test("load-more Up returns to the nearest channel above", () => {
+  const lastLeft = zoneNode("channels", 382, 0);
+  const lastRight = zoneNode("channels", 382, 264);
+  const loadMore = zoneNode("channels", 564, 264);
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => loadMore,
+    channelElements: () => [lastLeft, lastRight],
+    loadMoreElement: () => loadMore,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("UP"), true);
+  assert.deepEqual(focused, [lastRight]);
+});
+
 test("channel Down is consumed without moving focus on the last row", () => {
   const upperChannel = zoneNode("channels", 200, 0);
   const lastChannel = zoneNode("channels", 310, 0);
@@ -394,6 +488,7 @@ test("channel Down is consumed without moving focus on the last row", () => {
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => lastChannel,
     channelElements: () => [upperChannel, lastChannel, lastPeer],
+    loadMoreElement: () => null,
     selectedCategoryElement: () => null,
     firstCategoryElement: () => null,
     focus: () => {
@@ -489,6 +584,37 @@ test("live catalog renders only category and channel focus zones", async () => {
     );
     assert.ok(findAllByAttribute(container, "data-focus-zone", "categories").length);
     assert.ok(findAllByAttribute(container, "data-focus-zone", "channels").length);
+    screen.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test("pagination control stays in the channel focus zone", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+  const channels = Array.from({ length: 121 }, (_, index) => ({
+    streamId: index + 1,
+    name: `Chaîne ${index + 1}`,
+    categoryId: null
+  }));
+
+  try {
+    const screen = liveScreen.mount(container, {
+      storage: {},
+      client: {},
+      initialCatalog: { categories: [], channels },
+      focusManager: { restore() {} },
+      onCatalogChanged() {},
+      onOpenChannel() {}
+    });
+
+    await nextTimer();
+
+    const loadMore = findByClass(container, "load-more-button");
+    assert.ok(loadMore);
+    assert.equal(loadMore.attributes["data-focus-zone"], "channels");
     screen.destroy();
   } finally {
     globalThis.document = previousDocument;

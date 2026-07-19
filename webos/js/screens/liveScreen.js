@@ -80,9 +80,20 @@
     var best = null;
     var bestVertical = Infinity;
     var bestHorizontal = Infinity;
+    var selectedVertical = Infinity;
     if (!current || !channels || !channels.length) return null;
     currentRect = current.getBoundingClientRect();
     currentCenter = currentRect.left + (currentRect.width || 0) / 2;
+    channels.forEach(function (channel) {
+      var candidateRect;
+      var vertical;
+      if (channel === current) return;
+      candidateRect = channel.getBoundingClientRect();
+      vertical = currentRect.top - candidateRect.top;
+      if (vertical <= 2) return;
+      bestVertical = Math.min(bestVertical, vertical);
+    });
+    if (bestVertical === Infinity) return null;
     channels.forEach(function (channel) {
       var candidateRect;
       var candidateCenter;
@@ -91,16 +102,16 @@
       if (channel === current) return;
       candidateRect = channel.getBoundingClientRect();
       vertical = currentRect.top - candidateRect.top;
-      if (vertical <= 2) return;
+      if (vertical <= 2 || vertical > bestVertical + 2) return;
       candidateCenter = candidateRect.left + (candidateRect.width || 0) / 2;
       horizontal = Math.abs(currentCenter - candidateCenter);
       if (
-        vertical < bestVertical ||
-        (vertical === bestVertical && horizontal < bestHorizontal)
+        horizontal < bestHorizontal ||
+        (horizontal === bestHorizontal && vertical < selectedVertical)
       ) {
         best = channel;
-        bestVertical = vertical;
         bestHorizontal = horizontal;
+        selectedVertical = vertical;
       }
     });
     return best;
@@ -112,9 +123,20 @@
     var best = null;
     var bestVertical = Infinity;
     var bestHorizontal = Infinity;
+    var selectedVertical = Infinity;
     if (!current || !channels || !channels.length) return null;
     currentRect = current.getBoundingClientRect();
     currentCenter = currentRect.left + (currentRect.width || 0) / 2;
+    channels.forEach(function (channel) {
+      var candidateRect;
+      var vertical;
+      if (channel === current) return;
+      candidateRect = channel.getBoundingClientRect();
+      vertical = candidateRect.top - currentRect.top;
+      if (vertical <= 2) return;
+      bestVertical = Math.min(bestVertical, vertical);
+    });
+    if (bestVertical === Infinity) return null;
     channels.forEach(function (channel) {
       var candidateRect;
       var candidateCenter;
@@ -123,16 +145,16 @@
       if (channel === current) return;
       candidateRect = channel.getBoundingClientRect();
       vertical = candidateRect.top - currentRect.top;
-      if (vertical <= 2) return;
+      if (vertical <= 2 || vertical > bestVertical + 2) return;
       candidateCenter = candidateRect.left + (candidateRect.width || 0) / 2;
       horizontal = Math.abs(currentCenter - candidateCenter);
       if (
-        vertical < bestVertical ||
-        (vertical === bestVertical && horizontal < bestHorizontal)
+        horizontal < bestHorizontal ||
+        (horizontal === bestHorizontal && vertical < selectedVertical)
       ) {
         best = channel;
-        bestVertical = vertical;
         bestHorizontal = horizontal;
+        selectedVertical = vertical;
       }
     });
     return best;
@@ -143,6 +165,7 @@
       var current = options.currentElement();
       var zone = zoneOf(current);
       var channels;
+      var loadMore;
       var target;
 
       if (zone === "categories" && key === "RIGHT") {
@@ -160,6 +183,17 @@
       if (zone === "channels" && key === "DOWN") {
         channels = options.channelElements();
         target = channelBelow(current, channels);
+        if (!target && options.loadMoreElement) {
+          loadMore = options.loadMoreElement();
+          if (
+            loadMore &&
+            loadMore !== current &&
+            loadMore.getBoundingClientRect().top -
+              current.getBoundingClientRect().top > 2
+          ) {
+            target = loadMore;
+          }
+        }
         return target ? options.focus(target) : true;
       }
 
@@ -229,8 +263,11 @@
       },
       channelElements: function () {
         return Array.prototype.slice.call(
-          screen.querySelectorAll("[data-focus-zone='channels']")
+          screen.querySelectorAll(".channel-card")
         );
+      },
+      loadMoreElement: function () {
+        return screen.querySelector(".load-more-button");
       },
       selectedCategoryElement: function () {
         return screen.querySelector(".category-button.is-selected");
@@ -324,6 +361,7 @@
         loadMore.type = "button";
         loadMore.id = "catalog-load-more";
         loadMore.setAttribute("data-focusable", "true");
+        loadMore.setAttribute("data-focus-zone", "channels");
         loadMore.addEventListener("click", function () {
           var previousCount = state.visibleChannels().length;
           state.showMore();

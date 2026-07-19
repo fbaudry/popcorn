@@ -392,17 +392,27 @@ or require `options.searchElement`.
 
 - [ ] **Step 10: Keep Channel + Down inside the grid**
 
-Add a `channelBelow` helper symmetric to `channelAbove`. It must inspect channel
-cards only, ignore candidates whose top is not at least two pixels below the
-current card, then prioritize the smallest vertical distance and the smallest
-horizontal-center distance.
+Add a `channelBelow` helper symmetric to `channelAbove`. Both helpers must
+inspect channel cards only and ignore candidates whose top is not at least two
+pixels away in the requested direction. First find the smallest vertical
+distance, treat all distances within 2 px of it as the same logical row, then
+pick the smallest horizontal-center distance. Use a two-pass selection so the
+result does not depend on candidate DOM order.
 
 Handle `zone === "channels" && key === "DOWN"` before the generic focus engine:
-focus the selected channel below, or consume Down without moving when the
-current channel is on the last logical row.
+focus the selected channel below. If there is no channel below, focus
+`loadMoreElement()` when it exists below the current card; otherwise consume
+Down without moving.
 
-Add discriminating tests for same-column descent, an incomplete next row, and a
-last-row Down that is consumed without calling `focus`.
+Keep `.load-more-button` in the `channels` focus zone, but make
+`channelElements()` select `.channel-card` only. This keeps Category + Right
+targeting the first actual channel. From « Afficher plus », Up reuses
+`channelAbove` to return to the nearest card.
+
+Add discriminating tests for same-column descent, an incomplete next row,
+±2 px row tolerance in both directions and both candidate orders, last-row Down
+to « Afficher plus », « Afficher plus » + Up, and last-row Down without
+pagination consumed without calling `focus`.
 
 - [ ] **Step 11: Run targeted and complete screen tests**
 
@@ -819,11 +829,15 @@ Using one keydown/keyup pair per action:
 5. Second-row channel + Up → channel above.
 6. First-row channel + Down → nearest channel on the second row, without
    entering the category list.
-7. Last-row channel + Down → same channel.
-8. Empty category + Right → same category.
-9. Open a channel and press Back → previously opened channel.
+7. With pagination visible, last-row channel + Down → « Afficher plus », then
+   Up → nearest channel above.
+8. Without pagination, last-row channel + Down → same channel.
+9. Cards whose row tops differ by no more than 2 px still select the closest
+   horizontal card for Up and Down.
+10. Empty category + Right → same category.
+11. Open a channel and press Back → previously opened channel.
 
-If the provider exposes no empty category, mark item 8 as not applicable on the
+If the provider exposes no empty category, mark item 10 as not applicable on the
 physical TV and use the automated test
 `category Right is consumed and stays put when the channel grid is empty` as
 coverage for that boundary.
