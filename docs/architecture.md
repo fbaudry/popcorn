@@ -132,3 +132,10 @@ The live catalog renders provider channels progressively and exposes an `Affiche
 The UK6300/webOS 4.x browser is treated as the compatibility floor for layout. Catalog screens use explicit Flexbox sizing instead of CSS Grid, because unsupported grid layout causes cards to become full-width blocks on older webOS engines. Every interactive control remains reachable by D-pad, while pointer hover transfers focus for the Magic Remote.
 
 The packaged Xtream service registers its Luna handlers when the module loads and declares app-callable commands in `services.json`. Keep the browser and service copies of Xtream URL/normalizer helpers in sync because `webos/scripts/check.mjs` enforces that contract.
+
+The fullscreen webOS Player owns a DOM-independent overlay controller with
+injectable timer functions. The overlay remains visible during loading and
+errors, hides 3,000 ms after playback starts, and wakes on D-pad, OK, or Magic
+Remote activity. A hidden overlay removes its Return button from focus with
+`aria-hidden`; the first wake-up key is consumed, while the application router
+keeps priority over Back so it always exits playback immediately.

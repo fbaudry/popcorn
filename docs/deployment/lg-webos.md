@@ -154,16 +154,26 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
 16. Le focus reste visible sans déplacer les cartes voisines.
 17. L'échec d'un logo affiche les initiales de la chaîne.
 18. Un grand catalogue affiche `Afficher plus` et reste réactif.
-19. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
-    le focus sur la même chaîne.
-20. Un échec de lecture affiche un message sûr et une action Retour
-    fonctionnelle.
-21. Une relance conserve la configuration, affiche le catalogue en cache et
+19. OK ouvre une chaîne en plein écran ; le nom de la chaîne, l’état et le
+    bouton Retour restent visibles pendant le chargement.
+20. Trois secondes après le début réel de la lecture, l’overlay disparaît avec
+    un fondu court sans interrompre la vidéo.
+21. Overlay caché, la première flèche ou pression sur OK affiche l’overlay et
+    replace le focus sur Retour sans fermer le lecteur.
+22. Overlay visible, les flèches et OK conservent leur comportement et
+    redémarrent le délai de trois secondes.
+23. Un mouvement, survol ou clic du Magic Remote affiche l’overlay et redémarre
+    le délai.
+24. La touche Retour ferme immédiatement le lecteur, overlay visible ou caché,
+    puis replace le focus sur la même chaîne.
+25. Un échec de lecture annule le masquage, affiche un message sûr et laisse
+    l’action Retour fonctionnelle.
+26. Une relance conserve la configuration, affiche le catalogue en cache et
     déclenche automatiquement son actualisation.
-22. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
-    test destructif ne doit être exécuté que lorsqu'une réinitialisation est
+27. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
+    test destructif ne doit être exécuté que lorsqu’une réinitialisation est
     explicitement voulue.
-23. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
+28. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n’est présent.
 
 ## 7. Dépannage
 
