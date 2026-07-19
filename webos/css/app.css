@@ -296,7 +296,14 @@ button {
   flex-direction: column;
   justify-content: flex-end;
   padding: 64px;
+  opacity: 1;
   background: linear-gradient(transparent 50%, rgba(0, 0, 0, 0.88));
+  transition: opacity 180ms ease;
+}
+
+.player-overlay.is-hidden {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .player-overlay.is-playing .player-status {

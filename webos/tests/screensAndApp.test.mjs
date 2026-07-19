@@ -917,30 +917,133 @@ test("destroying the player overlay controller cancels its timer", () => {
   assert.equal(controller.activity(), false);
 });
 
-test("player cleanup stops playback and removes the credential-bearing source", () => {
+test("player overlay hides accessibly and the first remote key only wakes it", () => {
   const previousDocument = globalThis.document;
   globalThis.document = createFakeDocument();
   const container = document.createElement("div");
+  const timer = createTimerHarness();
+  const restored = [];
 
   try {
-    const screen = playerScreen.mount(container, {
+    const mounted = playerScreen.mount(container, {
       channel: { streamId: 7, name: "TF1" },
       urlFactory: {
         hlsPlaybackUrl: () => "https://x.test/live/user/secret/7.m3u8"
       },
+      focusManager: {
+        restore: (id) => restored.push(id)
+      },
+      setTimeoutFn: timer.setTimeoutFn,
+      clearTimeoutFn: timer.clearTimeoutFn,
       onBack() {}
     });
     const video = findByClass(container, "video-player");
+    const overlay = findByClass(container, "player-overlay");
+    const back = findByClass(container, "player-back");
+
+    assert.equal(back.attributes["aria-hidden"], "false");
+    video.listeners.playing();
+    timer.advanceBy(3000);
+
+    assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), true);
+    assert.equal(back.attributes["aria-hidden"], "true");
+    assert.equal(mounted.handleKey("OK"), true);
+    assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), false);
+    assert.equal(back.attributes["aria-hidden"], "false");
+    assert.equal(restored.at(-1), "player-back");
+
+    assert.equal(mounted.handleKey("DOWN"), false);
+    assert.equal(mounted.handleKey("BACK"), false);
+    mounted.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test("Magic Remote activity wakes the Player overlay and resets its delay", () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+  const timer = createTimerHarness();
+
+  try {
+    const mounted = playerScreen.mount(container, {
+      channel: { streamId: 7, name: "TF1" },
+      urlFactory: {
+        hlsPlaybackUrl: () => "https://x.test/live/user/secret/7.m3u8"
+      },
+      setTimeoutFn: timer.setTimeoutFn,
+      clearTimeoutFn: timer.clearTimeoutFn,
+      onBack() {}
+    });
+    const player = findByClass(container, "player-screen");
+    const video = findByClass(container, "video-player");
+    const overlay = findByClass(container, "player-overlay");
+
+    video.listeners.playing();
+    for (const eventName of ["mousemove", "mouseover", "click"]) {
+      timer.advanceBy(3000);
+      assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), true);
+      player.listeners[eventName]();
+      assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), false);
+      assert.equal(timer.pendingCount(), 1);
+    }
+
+    mounted.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test("player error stays visible and cleanup removes timers, listeners, and playback source", () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+  const timer = createTimerHarness();
+
+  try {
+    const mounted = playerScreen.mount(container, {
+      channel: { streamId: 7, name: "TF1" },
+      urlFactory: {
+        hlsPlaybackUrl: () => "https://x.test/live/user/secret/7.m3u8"
+      },
+      setTimeoutFn: timer.setTimeoutFn,
+      clearTimeoutFn: timer.clearTimeoutFn,
+      onBack() {}
+    });
+    const player = findByClass(container, "player-screen");
+    const video = findByClass(container, "video-player");
+    const overlay = findByClass(container, "player-overlay");
+    const back = findByClass(container, "player-back");
+    const error = findByClass(container, "player-error");
 
     assert.equal(video.loadCalls, 1);
     assert.equal(Object.keys(video.listeners).length, 3);
+    assert.deepEqual(
+      Object.keys(player.listeners).sort(),
+      ["click", "mousemove", "mouseover"]
+    );
 
-    screen.destroy();
+    video.listeners.playing();
+    timer.advanceBy(3000);
+    assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), true);
 
+    video.listeners.error();
+    assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), false);
+    assert.equal(back.attributes["aria-hidden"], "false");
+    assert.equal(error.textContent, "Cette chaîne ne peut pas être lue sur cette TV.");
+    assert.equal(timer.pendingCount(), 0);
+    timer.advanceBy(6000);
+    assert.equal(overlay.className.split(/\s+/).includes("is-hidden"), false);
+
+    mounted.destroy();
+
+    assert.equal(timer.pendingCount(), 0);
     assert.equal(video.src, "");
     assert.equal(video.pauseCalls, 1);
     assert.equal(video.loadCalls, 2);
     assert.deepEqual(video.listeners, {});
+    assert.deepEqual(player.listeners, {});
   } finally {
     globalThis.document = previousDocument;
   }

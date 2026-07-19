@@ -95,6 +95,34 @@
     var back = element("button", "player-back", "Retour");
     var source = dependencies.urlFactory.hlsPlaybackUrl(channel.streamId);
     var destroyed = false;
+    var overlayController = createOverlayController({
+      setTimeoutFn: dependencies.setTimeoutFn,
+      clearTimeoutFn: dependencies.clearTimeoutFn,
+      onVisibilityChange: applyOverlayVisibility
+    });
+
+    function applyOverlayVisibility(visible) {
+      if (destroyed) return;
+      if (visible) {
+        overlay.classList.remove("is-hidden");
+        back.setAttribute("aria-hidden", "false");
+      } else {
+        overlay.classList.add("is-hidden");
+        back.setAttribute("aria-hidden", "true");
+      }
+    }
+
+    function registerActivity() {
+      var wokeOverlay = overlayController.activity();
+      if (wokeOverlay && dependencies.focusManager) {
+        dependencies.focusManager.restore(back.id);
+      }
+      return wokeOverlay;
+    }
+
+    function onPointerActivity() {
+      registerActivity();
+    }
 
     video.autoplay = true;
     video.controls = false;
@@ -103,6 +131,7 @@
     back.type = "button";
     back.id = "player-back";
     back.setAttribute("data-focusable", "true");
+    back.setAttribute("aria-hidden", "false");
     back.addEventListener("click", dependencies.onBack);
 
     overlay.appendChild(title);
@@ -125,6 +154,7 @@
       if (destroyed) return;
       status.textContent = "";
       overlay.classList.add("is-playing");
+      overlayController.playing();
     }
 
     function onError() {
@@ -132,22 +162,34 @@
       status.textContent = "";
       error.textContent = "Cette chaîne ne peut pas être lue sur cette TV.";
       overlay.classList.remove("is-playing");
+      overlayController.error();
       if (dependencies.focusManager) dependencies.focusManager.restore(back.id);
     }
 
     video.addEventListener("canplay", onCanPlay);
     video.addEventListener("playing", onPlaying);
     video.addEventListener("error", onError);
+    screen.addEventListener("mousemove", onPointerActivity);
+    screen.addEventListener("mouseover", onPointerActivity);
+    screen.addEventListener("click", onPointerActivity);
     video.src = source;
     video.load();
     if (dependencies.focusManager) dependencies.focusManager.restore(back.id);
 
     return {
+      handleKey: function (key) {
+        if (!/^(LEFT|RIGHT|UP|DOWN|OK)$/.test(key || "")) return false;
+        return registerActivity();
+      },
       destroy: function () {
         destroyed = true;
+        overlayController.destroy();
         video.removeEventListener("canplay", onCanPlay);
         video.removeEventListener("playing", onPlaying);
         video.removeEventListener("error", onError);
+        screen.removeEventListener("mousemove", onPointerActivity);
+        screen.removeEventListener("mouseover", onPointerActivity);
+        screen.removeEventListener("click", onPointerActivity);
         video.pause();
         video.removeAttribute("src");
         video.load();
