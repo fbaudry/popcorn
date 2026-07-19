@@ -109,6 +109,14 @@ function findByClass(node, className) {
   return null;
 }
 
+function findAllByAttribute(node, name, value, matches = []) {
+  if (node.attributes && node.attributes[name] === value) matches.push(node);
+  for (const child of node.children || []) {
+    findAllByAttribute(child, name, value, matches);
+  }
+  return matches;
+}
+
 function nextTimer() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -234,10 +242,19 @@ test("builds readable channel initials", () => {
   assert.equal(liveScreen.initialsFor(""), "TV");
 });
 
-test("catalog status distinguishes loading, error, empty, and results", () => {
-  assert.equal(liveScreen.statusFor({ loading: true, totalFiltered: 0 }), "Chargement des chaînes…");
-  assert.equal(liveScreen.statusFor({ error: "Erreur", totalFiltered: 0 }), "Erreur");
-  assert.equal(liveScreen.statusFor({ search: "bbc", totalFiltered: 0 }), "Aucune chaîne trouvée.");
+test("catalog status distinguishes loading, error, empty category, and results", () => {
+  assert.equal(
+    liveScreen.statusFor({ loading: true, totalFiltered: 0 }),
+    "Chargement des chaînes…"
+  );
+  assert.equal(
+    liveScreen.statusFor({ error: "Erreur", totalFiltered: 0 }),
+    "Erreur"
+  );
+  assert.equal(
+    liveScreen.statusFor({ totalFiltered: 0 }),
+    "Aucune chaîne dans cette catégorie."
+  );
   assert.equal(liveScreen.statusFor({ totalFiltered: 12 }), "12 chaînes");
 });
 
@@ -248,7 +265,6 @@ test("category Right enters the first visible channel", () => {
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => category,
     channelElements: () => [firstChannel],
-    searchElement: () => null,
     selectedCategoryElement: () => category,
     firstCategoryElement: () => category,
     focus: (element) => {
@@ -267,7 +283,6 @@ test("category Right is consumed and stays put when the channel grid is empty", 
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => category,
     channelElements: () => [],
-    searchElement: () => null,
     selectedCategoryElement: () => category,
     firstCategoryElement: () => category,
     focus: () => {
@@ -278,8 +293,7 @@ test("category Right is consumed and stays put when the channel grid is empty", 
   assert.equal(handleKey("RIGHT"), true);
 });
 
-test("channel Up reaches search only from the first logical row", () => {
-  const search = zoneNode("search");
+test("channel Up stays in the grid and is consumed on the first row", () => {
   const topChannel = zoneNode("channels", 200, 0);
   const upperPeer = zoneNode("channels", 200, 240);
   const middleChannel = zoneNode("channels", 310, 0);
@@ -296,7 +310,6 @@ test("channel Up reaches search only from the first logical row", () => {
       middlePeer,
       lowerChannel
     ],
-    searchElement: () => search,
     selectedCategoryElement: () => null,
     firstCategoryElement: () => null,
     focus: (element) => {
@@ -306,11 +319,11 @@ test("channel Up reaches search only from the first logical row", () => {
   });
 
   assert.equal(handleKey("UP"), true);
-  assert.deepEqual(focused, [search]);
+  assert.deepEqual(focused, []);
 
   current = lowerChannel;
   assert.equal(handleKey("UP"), true);
-  assert.deepEqual(focused, [search, middlePeer]);
+  assert.deepEqual(focused, [middlePeer]);
 });
 
 test("channel Up is consumed when its zone has no transition target", () => {
@@ -318,7 +331,6 @@ test("channel Up is consumed when its zone has no transition target", () => {
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => lowerChannel,
     channelElements: () => [lowerChannel],
-    searchElement: () => null,
     selectedCategoryElement: () => null,
     firstCategoryElement: () => null,
     focus: () => {
@@ -330,36 +342,25 @@ test("channel Up is consumed when its zone has no transition target", () => {
 });
 
 test("first-row detection tolerates webOS pixel rounding", () => {
-  const search = zoneNode("search");
   const first = zoneNode("channels", 200);
   const roundedPeer = zoneNode("channels", 201.5);
-  const focused = [];
-  const handleKey = liveScreen.createZoneKeyHandler({
-    currentElement: () => roundedPeer,
-    channelElements: () => [first, roundedPeer],
-    searchElement: () => search,
-    selectedCategoryElement: () => null,
-    firstCategoryElement: () => null,
-    focus: (element) => {
-      focused.push(element);
-      return true;
-    }
-  });
 
-  assert.equal(handleKey("UP"), true);
-  assert.deepEqual(focused, [search]);
+  assert.equal(
+    liveScreen.isFirstChannelRow(roundedPeer, [first, roundedPeer]),
+    true
+  );
 });
 
-test("search Left reaches the selected category with Toutes as fallback", () => {
-  const search = zoneNode("search");
+test("first-column channel Left reaches the selected category with fallback", () => {
   const selected = zoneNode("categories");
   const all = zoneNode("categories");
+  const firstColumn = zoneNode("channels", 200, 0);
+  const secondColumn = zoneNode("channels", 200, 240);
   let selectedValue = selected;
   const focused = [];
   const handleKey = liveScreen.createZoneKeyHandler({
-    currentElement: () => search,
-    channelElements: () => [],
-    searchElement: () => search,
+    currentElement: () => firstColumn,
+    channelElements: () => [firstColumn, secondColumn],
     selectedCategoryElement: () => selectedValue,
     firstCategoryElement: () => all,
     focus: (element) => {
@@ -374,6 +375,97 @@ test("search Left reaches the selected category with Toutes as fallback", () => 
   selectedValue = null;
   assert.equal(handleKey("LEFT"), true);
   assert.equal(focused.at(-1), all);
+});
+
+test("other-column channel Left stays on the same grid row", () => {
+  const firstColumn = zoneNode("channels", 200, 0);
+  const secondColumn = zoneNode("channels", 200, 240);
+  const previousRow = zoneNode("channels", 90, 240);
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => secondColumn,
+    channelElements: () => [firstColumn, secondColumn, previousRow],
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("LEFT"), true);
+  assert.deepEqual(focused, [firstColumn]);
+});
+
+test("live catalog renders only category and channel focus zones", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+
+  try {
+    const screen = liveScreen.mount(container, {
+      storage: {},
+      client: {},
+      initialCatalog: {
+        categories: [{ id: "1", name: "France" }],
+        channels: [{ streamId: 2, name: "France 2", categoryId: "1" }]
+      },
+      focusManager: { restore() {} },
+      onCatalogChanged() {},
+      onOpenChannel() {}
+    });
+
+    await nextTimer();
+
+    assert.equal(findByClass(container, "search-input"), null);
+    assert.equal(findByClass(container, "catalog-controls"), null);
+    assert.equal(findByClass(container, "secondary-button"), null);
+    assert.deepEqual(
+      findAllByAttribute(container, "data-focus-zone", "search"),
+      []
+    );
+    assert.ok(findAllByAttribute(container, "data-focus-zone", "categories").length);
+    assert.ok(findAllByAttribute(container, "data-focus-zone", "channels").length);
+    screen.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test("empty category keeps focus on the selected category", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+  const restored = [];
+
+  try {
+    const screen = liveScreen.mount(container, {
+      storage: {},
+      client: {},
+      initialCatalog: {
+        categories: [{ id: "1", name: "Vide" }],
+        channels: [{ streamId: 2, name: "France 2", categoryId: "2" }]
+      },
+      focusManager: { restore: (id) => restored.push(id) },
+      onCatalogChanged() {},
+      onOpenChannel() {}
+    });
+
+    await nextTimer();
+    const emptyCategory = findAllByAttribute(
+      container,
+      "data-focus-zone",
+      "categories"
+    ).find((node) => node.id === "category-1");
+    emptyCategory.listeners.click();
+    await nextTimer();
+
+    assert.equal(restored.at(-1), "category-1");
+    assert.equal(findAllByAttribute(container, "data-focus-zone", "channels").length, 0);
+    screen.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
 });
 
 test("keeps a freshly fetched catalog visible when the local cache quota is exceeded", async () => {
@@ -397,7 +489,6 @@ test("keeps a freshly fetched catalog visible when the local cache quota is exce
         })
       },
       onCatalogChanged: (catalog) => changed.push(catalog),
-      onEditConfig() {},
       onOpenChannel() {}
     });
 
@@ -437,7 +528,6 @@ test("restores the previously opened channel focus when returning to the catalog
       },
       restoreFocusId: "channel-7",
       onCatalogChanged() {},
-      onEditConfig() {},
       onOpenChannel() {}
     });
 

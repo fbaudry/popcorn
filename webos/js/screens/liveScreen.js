@@ -21,7 +21,6 @@
     var channelCount = (state.channels || []).length;
     if (state.loading && !channelCount) return "Chargement des chaînes…";
     if (state.error && !channelCount) return state.error;
-    if (state.totalFiltered === 0 && state.search) return "Aucune chaîne trouvée.";
     if (state.totalFiltered === 0) return "Aucune chaîne dans cette catégorie.";
     return state.totalFiltered + (state.totalFiltered > 1 ? " chaînes" : " chaîne");
   }
@@ -41,6 +40,38 @@
       minimumTop = Math.min(minimumTop, channel.getBoundingClientRect().top);
     });
     return Math.abs(currentTop - minimumTop) <= 2;
+  }
+
+  function isFirstChannelColumn(current, channels) {
+    var currentLeft;
+    var minimumLeft = Infinity;
+    if (!current || !channels || !channels.length) return false;
+    currentLeft = current.getBoundingClientRect().left;
+    channels.forEach(function (channel) {
+      minimumLeft = Math.min(minimumLeft, channel.getBoundingClientRect().left);
+    });
+    return Math.abs(currentLeft - minimumLeft) <= 2;
+  }
+
+  function channelLeft(current, channels) {
+    var currentRect;
+    var best = null;
+    var bestDistance = Infinity;
+    if (!current || !channels || !channels.length) return null;
+    currentRect = current.getBoundingClientRect();
+    channels.forEach(function (channel) {
+      var candidateRect;
+      var distance;
+      if (channel === current) return;
+      candidateRect = channel.getBoundingClientRect();
+      if (Math.abs(candidateRect.top - currentRect.top) > 2) return;
+      distance = currentRect.left - candidateRect.left;
+      if (distance > 2 && distance < bestDistance) {
+        best = channel;
+        bestDistance = distance;
+      }
+    });
+    return best;
   }
 
   function channelAbove(current, channels) {
@@ -89,15 +120,19 @@
 
       if (zone === "channels" && key === "UP") {
         channels = options.channelElements();
-        target = isFirstChannelRow(current, channels)
-          ? options.searchElement()
-          : channelAbove(current, channels);
+        if (isFirstChannelRow(current, channels)) return true;
+        target = channelAbove(current, channels);
         return target ? options.focus(target) : true;
       }
 
-      if (zone === "search" && key === "LEFT") {
-        target = options.selectedCategoryElement() || options.firstCategoryElement();
-        return target ? options.focus(target) : false;
+      if (zone === "channels" && key === "LEFT") {
+        channels = options.channelElements();
+        if (isFirstChannelColumn(current, channels)) {
+          target = options.selectedCategoryElement() || options.firstCategoryElement();
+        } else {
+          target = channelLeft(current, channels);
+        }
+        return target ? options.focus(target) : true;
       }
 
       return false;
@@ -114,36 +149,17 @@
     var main = element("section", "catalog-main");
     var header = element("header", "catalog-header");
     var heading = element("h1", "", "Chaînes TV");
-    var controls = element("div", "catalog-controls");
-    var search = element("input", "search-input");
-    var refresh = element("button", "secondary-button", "Actualiser");
-    var edit = element("button", "secondary-button", "Modifier le compte");
     var status = element("p", "catalog-status", "");
     var notice = element("p", "catalog-notice", "");
     var grid = element("div", "channel-grid");
 
     logo.src = "assets/popcorn-logo.svg";
     logo.alt = "Popcorn";
-    search.type = "search";
-    search.id = "catalog-search";
-    search.placeholder = "Rechercher une chaîne";
-    search.setAttribute("data-focusable", "true");
-    search.setAttribute("data-focus-zone", "search");
-    refresh.type = "button";
-    refresh.id = "catalog-refresh";
-    refresh.setAttribute("data-focusable", "true");
-    edit.type = "button";
-    edit.id = "catalog-edit-config";
-    edit.setAttribute("data-focusable", "true");
     grid.setAttribute("data-scroll-container", "true");
 
     rail.appendChild(logo);
     rail.appendChild(categories);
-    controls.appendChild(search);
-    controls.appendChild(refresh);
-    controls.appendChild(edit);
     header.appendChild(heading);
-    header.appendChild(controls);
     main.appendChild(header);
     main.appendChild(status);
     main.appendChild(notice);
@@ -160,8 +176,9 @@
           preferredId ||
           dependencies.restoreFocusId ||
           (state.visibleChannels()[0] && "channel-" + state.visibleChannels()[0].streamId) ||
-          search.id ||
-          refresh.id
+          (state.snapshot().selectedCategoryId
+            ? "category-" + state.snapshot().selectedCategoryId
+            : "category-all")
         );
       }, 0);
     }
@@ -176,9 +193,6 @@
         return Array.prototype.slice.call(
           screen.querySelectorAll("[data-focus-zone='channels']")
         );
-      },
-      searchElement: function () {
-        return search;
       },
       selectedCategoryElement: function () {
         return screen.querySelector(".category-button.is-selected");
@@ -216,7 +230,11 @@
         renderCategories();
         renderStatus();
         renderGrid();
-        focusLater(state.visibleChannels()[0] && "channel-" + state.visibleChannels()[0].streamId);
+        focusLater(
+          state.visibleChannels()[0]
+            ? "channel-" + state.visibleChannels()[0].streamId
+            : button.id
+        );
       });
       return button;
     }
@@ -297,7 +315,6 @@
       state.setLoading(true);
       state.setError("");
       state.setNotice("");
-      refresh.disabled = true;
       renderStatus();
       return dependencies.client.liveCatalog().then(function (catalog) {
         var cached;
@@ -322,19 +339,10 @@
       }).then(function () {
         if (destroyed) return;
         state.setLoading(false);
-        refresh.disabled = false;
         renderStatus();
         focusLater();
       });
     }
-
-    search.addEventListener("input", function () {
-      state.setSearch(search.value);
-      renderStatus();
-      renderGrid();
-    });
-    refresh.addEventListener("click", refreshCatalog);
-    edit.addEventListener("click", dependencies.onEditConfig);
 
     if (dependencies.initialCatalog) {
       applyCatalog(dependencies.initialCatalog);
@@ -360,6 +368,7 @@
   var api = {
     initialsFor: initialsFor,
     statusFor: statusFor,
+    isFirstChannelRow: isFirstChannelRow,
     createZoneKeyHandler: createZoneKeyHandler,
     mount: mount
   };

@@ -97,7 +97,6 @@
         onCatalogChanged: function (value) {
           runtime.currentCatalog = value;
         },
-        onEditConfig: showConfig,
         onOpenChannel: function (channel) {
           runtime.restoreFocusId = "channel-" + channel.streamId;
           showPlayer(channel);
