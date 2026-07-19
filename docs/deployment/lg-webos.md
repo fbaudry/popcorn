@@ -11,9 +11,11 @@ La version webOS `0.2.0` est volontairement limitée à la TV en direct :
 - lecture HLS native en plein écran ;
 - navigation par flèches, OK, Retour et pointeur Magic Remote.
 
-Le catalogue n'affiche ni recherche, ni bouton d'actualisation, ni bouton de
-modification du compte. Pour changer de compte, réinitialise l'application puis
-saisis les nouvelles valeurs de connexion.
+Le catalogue présente deux zones interactives : la liste des catégories et la
+grille. La grille contient les cartes des chaînes et peut aussi contenir
+`Afficher plus`. Aucun contrôle d'en-tête de recherche, d'actualisation ou de
+modification du compte n'est présent. Pour changer de compte, réinitialise
+l'application puis saisis les nouvelles valeurs de connexion.
 
 La TV cible connue est une LG UK6300PLB, firmware `05.50.70`. L'interface reste donc compatible avec le navigateur webOS 4.x et utilise Flexbox.
 
@@ -122,30 +124,35 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
 1. Les champs de configuration et le clavier virtuel LG restent utilisables.
 2. Des valeurs invalides produisent une erreur en français sans afficher d'identifiants.
 3. Des identifiants valides ouvrent le catalogue TV en direct.
-4. Seules les catégories et les chaînes sont interactives ; aucun champ de
-   recherche, bouton d'actualisation ou bouton de modification du compte n'est
-   présent.
+4. Le catalogue contient deux zones interactives : la liste des catégories et
+   la grille. La grille contient les cartes des chaînes et peut aussi contenir
+   `Afficher plus`. Aucun contrôle d'en-tête de recherche, d'actualisation ou de
+   modification du compte n'est présent.
 5. Depuis une catégorie, Droite place le focus sur la première chaîne affichée.
-6. Depuis une chaîne de la première colonne, Gauche rejoint la catégorie
+6. Depuis une catégorie vide, Droite conserve le focus sur cette catégorie. Si
+   le fournisseur ne propose aucune catégorie vide, marque ce contrôle physique
+   comme non applicable et vérifie le test automatisé
+   `category Right is consumed and stays put when the channel grid is empty`.
+7. Depuis une chaîne de la première colonne, Gauche rejoint la catégorie
    sélectionnée.
-7. Depuis une chaîne d'une autre colonne, Gauche rejoint la chaîne voisine sur
+8. Depuis une chaîne d'une autre colonne, Gauche rejoint la chaîne voisine sur
    la même ligne.
-8. Depuis une chaîne de la première ligne, Haut conserve le focus sur cette
+9. Depuis une chaîne de la première ligne, Haut conserve le focus sur cette
    chaîne.
-9. Depuis une ligne suivante, Haut rejoint une chaîne de la ligne précédente.
-10. Le focus reste visible sans déplacer les cartes voisines.
-11. L'échec d'un logo affiche les initiales de la chaîne.
-12. Un grand catalogue affiche `Afficher plus` et reste réactif.
-13. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
+10. Depuis une ligne suivante, Haut rejoint une chaîne de la ligne précédente.
+11. Le focus reste visible sans déplacer les cartes voisines.
+12. L'échec d'un logo affiche les initiales de la chaîne.
+13. Un grand catalogue affiche `Afficher plus` et reste réactif.
+14. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
     le focus sur la même chaîne.
-14. Un échec de lecture affiche un message sûr et une action Retour
+15. Un échec de lecture affiche un message sûr et une action Retour
     fonctionnelle.
-15. Une relance conserve la configuration, affiche le catalogue en cache et
+16. Une relance conserve la configuration, affiche le catalogue en cache et
     déclenche automatiquement son actualisation.
-16. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
+17. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
     test destructif ne doit être exécuté que lorsqu'une réinitialisation est
     explicitement voulue.
-17. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
+18. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
 
 ## 7. Dépannage
 

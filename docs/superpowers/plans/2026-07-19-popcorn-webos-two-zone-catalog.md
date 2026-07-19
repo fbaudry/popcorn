@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Remove search and header actions from the webOS Live catalog so only categories and channels remain interactive, with deterministic D-pad boundaries between them.
+**Goal:** Remove search and header actions from the webOS Live catalog so its
+interactive surface has two zones—a category list and a channel grid that may
+also contain `Afficher plus`—with deterministic D-pad boundaries between them.
 
 **Architecture:** Remove search from the pure Live state first, then change the Live screen’s zone handler from three zones to two. Finally remove the obsolete DOM, callbacks, CSS, and documentation while preserving automatic catalog refresh, playback, caching, and first-launch configuration.
 
@@ -13,7 +15,9 @@
 ## File map
 
 - Modify `webos/js/state.js`: filter channels only by selected category.
-- Modify `webos/js/screens/liveScreen.js`: render only categories and channels and own the Left/Right/Up boundaries.
+- Modify `webos/js/screens/liveScreen.js`: render a category zone and a channel
+  grid without interactive header controls, and own the Left/Right/Up
+  boundaries.
 - Modify `webos/js/app.js`: stop passing the removed account-edit callback.
 - Modify `webos/css/app.css`: remove catalog-only search and secondary-control styles.
 - Modify `webos/tests/catalogDomain.test.mjs`: prove search is absent from the Live state.
@@ -679,23 +683,31 @@ La version webOS `0.2.0` est volontairement limitée à la TV en direct :
 - lecture HLS native en plein écran ;
 - navigation par flèches, OK, Retour et pointeur Magic Remote.
 
-Le catalogue n'affiche ni recherche, ni bouton d'actualisation, ni bouton de
-modification du compte. Pour changer de compte, réinitialise l'application puis
-saisis les nouvelles valeurs de connexion.
+Le catalogue présente deux zones interactives : la liste des catégories et la
+grille. La grille contient les cartes des chaînes et peut aussi contenir
+`Afficher plus`. Aucun contrôle d'en-tête de recherche, d'actualisation ou de
+modification du compte n'est présent. Pour changer de compte, réinitialise
+l'application puis saisis les nouvelles valeurs de connexion.
 ```
 
 Update the manual TV checklist so it explicitly verifies:
 
-1. only categories and channels are interactive, with no search, refresh, or
-   account-edit control;
+1. the two interactive zones are the category list and the grid; the grid may
+   contain channel cards and `Afficher plus`, with no search, refresh, or
+   account-edit header control;
 2. Category + Right reaches the first channel;
-3. first-column Channel + Left reaches the selected category;
-4. another-column Channel + Left stays on the same row and reaches the neighbor;
-5. first-row Channel + Up keeps the current focus;
-6. a lower-row Channel + Up reaches the preceding row;
-7. OK opens playback and Back returns focus to the same channel;
-8. relaunch uses the cached catalog and starts an automatic refresh;
-9. changing the account requires an explicitly requested destructive app reset.
+3. empty Category + Right stays on that category; if the provider exposes no
+   empty category, mark the physical check as not applicable and verify the
+   automated test named
+   `category Right is consumed and stays put when the channel grid is empty`;
+4. first-column Channel + Left reaches the selected category;
+5. another-column Channel + Left stays on the same row and reaches the neighbor;
+6. first-row Channel + Up keeps the current focus;
+7. a lower-row Channel + Up reaches the preceding row;
+8. OK opens playback and Back returns focus to the same channel;
+9. relaunch uses the cached catalog and starts an automatic refresh;
+10. changing the account requires an explicitly requested destructive app
+    reset.
 
 - [ ] **Step 5: Verify removed webOS capabilities are absent from current docs**
 
@@ -793,6 +805,11 @@ Using one keydown/keyup pair per action:
 5. Second-row channel + Up → channel above.
 6. Empty category + Right → same category.
 7. Open a channel and press Back → previously opened channel.
+
+If the provider exposes no empty category, mark item 6 as not applicable on the
+physical TV and use the automated test
+`category Right is consumed and stays put when the channel grid is empty` as
+coverage for that boundary.
 
 Do not print channel names, stream IDs, credentials, or playback URLs. Report
 only zone names, safe card indexes, and PASS/FAIL.
