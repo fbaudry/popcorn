@@ -96,7 +96,7 @@ Replace `192.168.1.50` with the Fire TV device IP. More details are in `docs/dep
 
 ## webOS Validation
 
-The LG webOS port lives under `webos/` and is validated independently from the Android APK. Its scope is live TV only: first-launch Xtream configuration, live categories, local channel search, manual refresh with a cached catalog fallback, and native fullscreen HLS playback. Its controls support D-pad, OK, Back, and the Magic Remote pointer.
+The LG webOS port lives under `webos/` and is validated independently from the Android APK. Its scope is live TV only: first-launch Xtream configuration, a two-zone categories-and-channels catalog, automatic refresh with a cached catalog fallback, and native fullscreen HLS playback. Its controls support D-pad, OK, Back, and the Magic Remote pointer. Changing the account requires an app reset.
 
 ```bash
 cd webos

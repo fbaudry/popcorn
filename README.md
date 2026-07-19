@@ -124,7 +124,7 @@ npm run package
 LG_WEBOS_DEVICE=lg-tv npm run install:lg
 ```
 
-The webOS port is intentionally live-TV-only. Its first launch asks for Xtream connection values on the TV, then provides live categories, local channel search, manual refresh with a cached catalog fallback, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input.
+The webOS port is intentionally live-TV-only. Its first launch asks for Xtream connection values on the TV, then provides a two-zone catalog with live categories, channel cards, an automatically refreshed cached catalog, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input. To change the account, reset the app and enter the new connection values.
 
 Detailed clean-install and reset instructions are available in [docs/deployment/lg-webos.md](docs/deployment/lg-webos.md).
 

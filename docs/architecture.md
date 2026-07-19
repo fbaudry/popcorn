@@ -92,7 +92,7 @@ Do not log, snapshot, or hard-code full credential-bearing URLs. Unit tests may 
 
 ## webOS Port
 
-The LG webOS port lives in `webos/` and is separate from the Android app. Version `0.2.0` is intentionally limited to live TV: first-launch Xtream configuration, live categories, local channel search, manual refresh with a cached catalog fallback, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input.
+The LG webOS port lives in `webos/` and is separate from the Android app. Version `0.2.0` is intentionally limited to live TV: first-launch Xtream configuration, a two-zone categories-and-channels catalog, automatic refresh with a cached catalog fallback, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input. Changing the account requires an app reset.
 
 It is a packaged webOS web app with an ES5-compatible vanilla JavaScript UI, a native `<video>` player, `localStorage` persistence with an in-memory fallback, and a packaged JavaScript service for Xtream network requests.
 
@@ -116,7 +116,7 @@ Package map:
 
 - `webos/appinfo.json`: webOS application metadata.
 - `webos/index.html`: webOS app entrypoint and script load order.
-- `webos/js/state.js`: pure live-category filtering, local search, and progressive card limits.
+- `webos/js/state.js`: pure live-category filtering and progressive card limits.
 - `webos/js/storage.js`: configuration and live-catalog persistence.
 - `webos/js/focus.js`: D-pad, OK, Back, and pointer focus behavior.
 - `webos/js/xtream`: browser-side live Xtream client, URL factory, and DTO normalizers.
