@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 240" role="img" aria-labelledby="title desc">
+  <title id="title">Popcorn</title>
+  <desc id="desc">Popcorn logo</desc>
+  <rect width="900" height="240" rx="32" fill="none"/>
+  <g transform="translate(42 24)">
+    <rect x="34" y="70" width="124" height="116" rx="18" fill="#F5F7FA"/>
+    <path d="M49 78h29l10 108H59L49 78zm64 0h29l-10 108h-29L113 78z" fill="#21D4FD"/>
+    <path d="M18 83c-14-18-10-45 9-59 14-10 32-11 47-3 12-17 36-24 56-15 10 5 19 14 23 24 20 1 36 18 36 39 0 13-7 25-17 32H32c-5-5-10-10-14-18z" fill="#F5F7FA"/>
+    <path d="M65 108h65l-6 23H71l-6-23zm11 44h43l-5 20H81l-5-20z" fill="#111827"/>
+  </g>
+  <text x="250" y="149" fill="#F5F7FA" font-family="Arial, Helvetica, sans-serif" font-size="92" font-weight="800" letter-spacing="0">Popcorn</text>
+  <path d="M253 172h360" stroke="#21D4FD" stroke-width="10" stroke-linecap="round"/>
+</svg>

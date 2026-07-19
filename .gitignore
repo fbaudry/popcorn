@@ -31,3 +31,8 @@ mobile/coverage/
 .idea/
 .tmp/
 .playwright-cli/
+
+# Generated private webOS assets
+webos/.xtream.local.json
+webos/assets/generated/
+webos/*.ipk

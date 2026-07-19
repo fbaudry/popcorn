@@ -90,3 +90,45 @@ The repository must not contain media providers, playlists, real credentials, ch
 
 Do not log, snapshot, or hard-code full credential-bearing URLs. Unit tests may use fake domains and fake credentials only.
 
+## webOS Port
+
+The LG webOS port lives in `webos/` and is separate from the Android app. Version `0.2.0` is intentionally limited to live TV: first-launch Xtream configuration, live categories, local channel search, manual refresh with a cached catalog fallback, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input.
+
+It is a packaged webOS web app with an ES5-compatible vanilla JavaScript UI, a native `<video>` player, `localStorage` persistence with an in-memory fallback, and a packaged JavaScript service for Xtream network requests.
+
+Runtime flow:
+
+```text
+webOS UI
+  -> Popcorn Xtream JS service
+  -> Xtream provider
+
+webOS UI
+  -> local storage
+  -> Xtream config and last live catalog
+
+webOS UI
+  -> native video element
+  -> credential-bearing HLS playback URL
+```
+
+Package map:
+
+- `webos/appinfo.json`: webOS application metadata.
+- `webos/index.html`: webOS app entrypoint and script load order.
+- `webos/js/state.js`: pure live-category filtering, local search, and progressive card limits.
+- `webos/js/storage.js`: configuration and live-catalog persistence.
+- `webos/js/focus.js`: D-pad, OK, Back, and pointer focus behavior.
+- `webos/js/xtream`: browser-side live Xtream client, URL factory, and DTO normalizers.
+- `webos/js/screens`: configuration, live catalog, and fullscreen player screens.
+- `webos/js/app.js`: boot, routing, remote events, and dependency construction.
+- `webos/services/xtream`: packaged webOS JavaScript service for network calls.
+- `webos/scripts`: project check, package, and LG installation helpers.
+
+The webOS service and UI must not log Xtream credentials or full playback URLs. The service keeps its own local copies of Xtream helper modules so it remains self-contained when packaged with `ares-package . ./services/xtream`.
+
+The live catalog renders provider channels progressively and exposes an `Afficher plus` control instead of inserting thousands of cards into the older webOS browser DOM at once. Remote channel logos are displayed when available; a failed or missing logo falls back to channel initials. Catalog data remains usable from the last local cache when refresh fails, and cache write failures must not block the current screen.
+
+The UK6300/webOS 4.x browser is treated as the compatibility floor for layout. Catalog screens use explicit Flexbox sizing instead of CSS Grid, because unsupported grid layout causes cards to become full-width blocks on older webOS engines. Every interactive control remains reachable by D-pad, while pointer hover transfers focus for the Magic Remote.
+
+The packaged Xtream service registers its Luna handlers when the module loads and declares app-callable commands in `services.json`. Keep the browser and service copies of Xtream URL/normalizer helpers in sync because `webos/scripts/check.mjs` enforces that contract.

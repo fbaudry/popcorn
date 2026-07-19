@@ -4,6 +4,7 @@
 
 - JDK 17.
 - Android SDK with platform tools.
+- Node.js for the webOS port tests and scripts.
 - Network access for first Gradle dependency resolution.
 - Android TV, Fire TV, emulator, or connected device for manual validation.
 
@@ -92,6 +93,39 @@ export FIRESTICK_IP=192.168.1.50
 ```
 
 Replace `192.168.1.50` with the Fire TV device IP. More details are in `docs/deployment/firestick.md`.
+
+## webOS Validation
+
+The LG webOS port lives under `webos/` and is validated independently from the Android APK. Its scope is live TV only: first-launch Xtream configuration, live categories, local channel search, manual refresh with a cached catalog fallback, and native fullscreen HLS playback. Its controls support D-pad, OK, Back, and the Magic Remote pointer.
+
+```bash
+cd webos
+npm test
+npm run check
+```
+
+Packaging requires LG webOS TV CLI or webOS Studio:
+
+```bash
+cd webos
+npm run package
+```
+
+Installation on a developer-mode LG TV uses the configured webOS device name:
+
+```bash
+cd webos
+LG_WEBOS_DEVICE=lg-tv npm run install:lg
+```
+
+Use the destructive reset flag only for an explicitly requested clean install:
+
+```bash
+cd webos
+POPCORN_RESET_APP=1 LG_WEBOS_DEVICE=lg-tv npm run install:lg
+```
+
+That flag removes `com.popcorn.live.webos` and its local Xtream configuration/catalog before installing the newest IPK. Omit it for subsequent development installs. See `docs/deployment/lg-webos.md` for device setup and the physical-TV acceptance checklist.
 
 ## Dependency Changes
 

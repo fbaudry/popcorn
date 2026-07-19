@@ -112,6 +112,22 @@ The `-r` flag updates the app while preserving the local Room cache.
 
 More detailed setup notes are available in [docs/deployment/firestick.md](docs/deployment/firestick.md).
 
+## Install On LG webOS TV
+
+LG TVs running webOS cannot install the Android APK directly. Popcorn includes a separate webOS project under `webos/` that packages as an IPK after installing LG webOS TV CLI or webOS Studio:
+
+```bash
+cd webos
+npm test
+npm run check
+npm run package
+LG_WEBOS_DEVICE=lg-tv npm run install:lg
+```
+
+The webOS port is intentionally live-TV-only. Its first launch asks for Xtream connection values on the TV, then provides live categories, local channel search, manual refresh with a cached catalog fallback, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input.
+
+Detailed clean-install and reset instructions are available in [docs/deployment/lg-webos.md](docs/deployment/lg-webos.md).
+
 ## Test
 
 ```bash

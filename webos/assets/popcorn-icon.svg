@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Popcorn</title>
+  <desc id="desc">Popcorn app icon</desc>
+  <rect width="512" height="512" rx="96" fill="#070A10"/>
+  <path d="M147 182c-24-8-40-31-38-57 2-30 28-53 58-51 12-31 47-47 78-35 11-18 32-29 54-25 27 5 46 29 45 56 28 6 49 31 49 61 0 26-16 49-40 58l-19 230H166l-19-237z" fill="#F5F7FA"/>
+  <path d="M174 181h49l16 238h-45l-20-238zm116 0h48l-19 238h-45l16-238z" fill="#21D4FD"/>
+  <path d="M169 219h174l-14 171H183l-14-171z" fill="#111827"/>
+  <path d="M194 248h124l-8 24H202l-8-24zm13 52h98l-7 23h-84l-7-23z" fill="#21D4FD"/>
+</svg>
