@@ -344,7 +344,7 @@ test("channel Up is consumed when its zone has no transition target", () => {
 test("channel Up treats two-pixel vertical differences as one logical row", () => {
   const current = zoneNode("channels", 420, 0);
   const verticallyCloser = zoneNode("channels", 310.5, 240);
-  const horizontallyAligned = zoneNode("channels", 309.5, 0);
+  const horizontallyAligned = zoneNode("channels", 308.5, 0);
 
   for (const candidates of [
     [current, verticallyCloser, horizontallyAligned],
@@ -396,7 +396,7 @@ test("first-row channel Down reaches the same column on the next grid row", () =
 test("channel Down treats two-pixel vertical differences as one logical row", () => {
   const current = zoneNode("channels", 200, 0);
   const verticallyCloser = zoneNode("channels", 309.5, 240);
-  const horizontallyAligned = zoneNode("channels", 310.5, 0);
+  const horizontallyAligned = zoneNode("channels", 311.5, 0);
 
   for (const candidates of [
     [current, verticallyCloser, horizontallyAligned],
