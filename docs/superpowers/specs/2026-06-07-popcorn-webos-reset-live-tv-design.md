@@ -1,7 +1,8 @@
 # Popcorn webOS Live TV Reset Design
 
 Date: 2026-06-07
-Status: Approved approach, written for user review before implementation planning
+Approved: 2026-07-19
+Status: Approved
 
 ## Context
 
