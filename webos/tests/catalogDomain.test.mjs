@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const urls = require("../js/xtream/urlFactory.js");
+const normalizer = require("../js/xtream/normalizer.js");
+const state = require("../js/state.js");
+
+test("normalizes config and encodes every credential-bearing URL segment", () => {
+  const factory = urls.createXtreamUrlFactory({
+    baseUrl: " https://iptv.example:8080/// ",
+    username: "user name",
+    password: "p@ss/word"
+  });
+
+  assert.deepEqual(factory.config(), {
+    baseUrl: "https://iptv.example:8080",
+    username: "user name",
+    password: "p@ss/word"
+  });
+  assert.equal(
+    factory.liveCategoriesUrl(),
+    "https://iptv.example:8080/player_api.php?username=user%20name&password=p%40ss%2Fword&action=get_live_categories"
+  );
+  assert.equal(
+    factory.liveStreamsUrl(),
+    "https://iptv.example:8080/player_api.php?username=user%20name&password=p%40ss%2Fword&action=get_live_streams"
+  );
+  assert.equal(
+    factory.hlsPlaybackUrl(42),
+    "https://iptv.example:8080/live/user%20name/p%40ss%2Fword/42.m3u8"
+  );
+});
+
+test("normalizes provider categories and live channels", () => {
+  assert.deepEqual(normalizer.normalizeLiveCategories([
+    { category_id: 7, category_name: " France " },
+    { category_id: "", category_name: "Invalid" }
+  ]), [{ id: "7", name: "France" }]);
+
+  assert.deepEqual(normalizer.normalizeLiveChannels([
+    { stream_id: "12", name: " TF1 ", category_id: 7, stream_icon: " https://logo.test/tf1.png " },
+    { stream_id: null, name: "Invalid" }
+  ]), [{
+    streamId: 12,
+    name: "TF1",
+    categoryId: "7",
+    streamIcon: "https://logo.test/tf1.png"
+  }]);
+});
+
+test("filters by category and case-insensitive search before applying the visible limit", () => {
+  const store = state.createLiveState();
+  store.setCatalog({
+    categories: [{ id: "7", name: "France" }],
+    channels: [
+      { streamId: 1, name: "TF1", categoryId: "7" },
+      { streamId: 2, name: "France 2", categoryId: "7" },
+      { streamId: 3, name: "BBC", categoryId: "8" }
+    ]
+  });
+  store.selectCategory("7");
+  store.setSearch("france");
+
+  assert.deepEqual(store.visibleChannels().map((channel) => channel.streamId), [2]);
+  assert.equal(store.snapshot().totalFiltered, 1);
+});
