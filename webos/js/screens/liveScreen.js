@@ -26,6 +26,51 @@
     return state.totalFiltered + (state.totalFiltered > 1 ? " chaînes" : " chaîne");
   }
 
+  function zoneOf(element) {
+    return element && element.getAttribute
+      ? element.getAttribute("data-focus-zone") || ""
+      : "";
+  }
+
+  function isFirstChannelRow(current, channels) {
+    var currentTop;
+    var minimumTop = Infinity;
+    if (!current || !channels || !channels.length) return false;
+    currentTop = current.getBoundingClientRect().top;
+    channels.forEach(function (channel) {
+      minimumTop = Math.min(minimumTop, channel.getBoundingClientRect().top);
+    });
+    return Math.abs(currentTop - minimumTop) <= 2;
+  }
+
+  function createZoneKeyHandler(options) {
+    return function (key) {
+      var current = options.currentElement();
+      var zone = zoneOf(current);
+      var channels;
+      var target;
+
+      if (zone === "categories" && key === "RIGHT") {
+        channels = options.channelElements();
+        return channels.length ? options.focus(channels[0]) : false;
+      }
+
+      if (zone === "channels" && key === "UP") {
+        channels = options.channelElements();
+        if (!isFirstChannelRow(current, channels)) return false;
+        target = options.searchElement();
+        return target ? options.focus(target) : false;
+      }
+
+      if (zone === "search" && key === "LEFT") {
+        target = options.selectedCategoryElement() || options.firstCategoryElement();
+        return target ? options.focus(target) : false;
+      }
+
+      return false;
+    };
+  }
+
   function mount(container, dependencies) {
     var destroyed = false;
     var state = root.PopcornState.createLiveState();
@@ -50,6 +95,7 @@
     search.id = "catalog-search";
     search.placeholder = "Rechercher une chaîne";
     search.setAttribute("data-focusable", "true");
+    search.setAttribute("data-focus-zone", "search");
     refresh.type = "button";
     refresh.id = "catalog-refresh";
     refresh.setAttribute("data-focusable", "true");
@@ -87,6 +133,33 @@
       }, 0);
     }
 
+    var handleZoneKey = createZoneKeyHandler({
+      currentElement: function () {
+        return dependencies.focusManager
+          ? dependencies.focusManager.currentElement()
+          : null;
+      },
+      channelElements: function () {
+        return Array.prototype.slice.call(
+          screen.querySelectorAll("[data-focus-zone='channels']")
+        );
+      },
+      searchElement: function () {
+        return search;
+      },
+      selectedCategoryElement: function () {
+        return screen.querySelector(".category-button.is-selected");
+      },
+      firstCategoryElement: function () {
+        return screen.querySelector("[data-focus-zone='categories']");
+      },
+      focus: function (target) {
+        return dependencies.focusManager
+          ? dependencies.focusManager.focus(target)
+          : false;
+      }
+    });
+
     function renderStatus() {
       var snapshot = state.snapshot();
       status.textContent = statusFor(snapshot);
@@ -103,6 +176,7 @@
       button.type = "button";
       button.id = id ? "category-" + id : "category-all";
       button.setAttribute("data-focusable", "true");
+      button.setAttribute("data-focus-zone", "categories");
       if (snapshot.selectedCategoryId === id) button.classList.add("is-selected");
       button.addEventListener("click", function () {
         state.selectCategory(id);
@@ -131,6 +205,7 @@
       button.type = "button";
       button.id = "channel-" + channel.streamId;
       button.setAttribute("data-focusable", "true");
+      button.setAttribute("data-focus-zone", "channels");
       artwork.appendChild(fallback);
       if (channel.streamIcon) {
         var image = element("img", "channel-logo");
@@ -242,6 +317,7 @@
     }
 
     return {
+      handleKey: handleZoneKey,
       destroy: function () {
         destroyed = true;
       }
@@ -251,6 +327,7 @@
   var api = {
     initialsFor: initialsFor,
     statusFor: statusFor,
+    createZoneKeyHandler: createZoneKeyHandler,
     mount: mount
   };
   root.PopcornLiveScreen = api;

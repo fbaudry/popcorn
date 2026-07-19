@@ -113,6 +113,18 @@ function nextTimer() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function zoneNode(zone, top = 0) {
+  return {
+    zone,
+    getAttribute(name) {
+      return name === "data-focus-zone" ? zone : null;
+    },
+    getBoundingClientRect() {
+      return { top };
+    }
+  };
+}
+
 test("validates and normalizes configuration without exposing the password", () => {
   assert.deepEqual(configScreen.validateConfig({
     baseUrl: " https://x.test/// ",
@@ -172,6 +184,111 @@ test("catalog status distinguishes loading, error, empty, and results", () => {
   assert.equal(liveScreen.statusFor({ error: "Erreur", totalFiltered: 0 }), "Erreur");
   assert.equal(liveScreen.statusFor({ search: "bbc", totalFiltered: 0 }), "Aucune chaîne trouvée.");
   assert.equal(liveScreen.statusFor({ totalFiltered: 12 }), "12 chaînes");
+});
+
+test("category Right enters the first visible channel", () => {
+  const category = zoneNode("categories");
+  const firstChannel = zoneNode("channels", 200);
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => category,
+    channelElements: () => [firstChannel],
+    searchElement: () => null,
+    selectedCategoryElement: () => category,
+    firstCategoryElement: () => category,
+    focus: (element) => {
+      if (!element) return false;
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("RIGHT"), true);
+  assert.deepEqual(focused, [firstChannel]);
+});
+
+test("category Right stays put when the channel grid is empty", () => {
+  const category = zoneNode("categories");
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => category,
+    channelElements: () => [],
+    searchElement: () => null,
+    selectedCategoryElement: () => category,
+    firstCategoryElement: () => category,
+    focus: () => {
+      throw new Error("focus must not be called");
+    }
+  });
+
+  assert.equal(handleKey("RIGHT"), false);
+});
+
+test("channel Up reaches search only from the first logical row", () => {
+  const search = zoneNode("search");
+  const topChannel = zoneNode("channels", 200);
+  const lowerChannel = zoneNode("channels", 420);
+  let current = topChannel;
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => current,
+    channelElements: () => [topChannel, lowerChannel],
+    searchElement: () => search,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("UP"), true);
+  assert.deepEqual(focused, [search]);
+
+  current = lowerChannel;
+  assert.equal(handleKey("UP"), false);
+  assert.deepEqual(focused, [search]);
+});
+
+test("first-row detection tolerates webOS pixel rounding", () => {
+  const search = zoneNode("search");
+  const first = zoneNode("channels", 200);
+  const roundedPeer = zoneNode("channels", 201.5);
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => roundedPeer,
+    channelElements: () => [first, roundedPeer],
+    searchElement: () => search,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: () => true
+  });
+
+  assert.equal(handleKey("UP"), true);
+});
+
+test("search Left reaches the selected category with Toutes as fallback", () => {
+  const search = zoneNode("search");
+  const selected = zoneNode("categories");
+  const all = zoneNode("categories");
+  let selectedValue = selected;
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => search,
+    channelElements: () => [],
+    searchElement: () => search,
+    selectedCategoryElement: () => selectedValue,
+    firstCategoryElement: () => all,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("LEFT"), true);
+  assert.equal(focused.at(-1), selected);
+
+  selectedValue = null;
+  assert.equal(handleKey("LEFT"), true);
+  assert.equal(focused.at(-1), all);
 });
 
 test("keeps a freshly fetched catalog visible when the local cache quota is exceeded", async () => {
