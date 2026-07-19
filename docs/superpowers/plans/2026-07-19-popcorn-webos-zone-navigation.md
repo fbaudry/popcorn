@@ -226,16 +226,21 @@ test("first-row detection tolerates webOS pixel rounding", () => {
   const search = zoneNode("search");
   const first = zoneNode("channels", 200);
   const roundedPeer = zoneNode("channels", 201.5);
+  const focused = [];
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => roundedPeer,
     channelElements: () => [first, roundedPeer],
     searchElement: () => search,
     selectedCategoryElement: () => null,
     firstCategoryElement: () => null,
-    focus: () => true
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
   });
 
   assert.equal(handleKey("UP"), true);
+  assert.deepEqual(focused, [search]);
 });
 ```
 
