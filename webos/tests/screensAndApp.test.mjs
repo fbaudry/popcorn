@@ -173,6 +173,56 @@ test("boots to config without credentials and live with credentials", async () =
   assert.deepEqual(routes, ["config", "live"]);
 });
 
+test("active screen handles a boundary key before generic navigation", () => {
+  const calls = [];
+  const handled = appModule.handleDirectionalKey({
+    key: "LEFT",
+    targetTagName: "INPUT",
+    activeScreen: {
+      handleKey(key) {
+        calls.push("screen:" + key);
+        return true;
+      }
+    },
+    focusManager: {
+      handleKey() {
+        calls.push("generic");
+        return true;
+      }
+    }
+  });
+
+  assert.equal(handled, true);
+  assert.deepEqual(calls, ["screen:LEFT"]);
+});
+
+test("unhandled keys preserve input editing and generic spatial fallback", () => {
+  const calls = [];
+  const activeScreen = { handleKey: () => false };
+  const focusManager = {
+    handleKey(key) {
+      calls.push(key);
+      return true;
+    }
+  };
+
+  assert.equal(appModule.handleDirectionalKey({
+    key: "RIGHT",
+    targetTagName: "INPUT",
+    activeScreen,
+    focusManager
+  }), false);
+  assert.deepEqual(calls, []);
+
+  assert.equal(appModule.handleDirectionalKey({
+    key: "DOWN",
+    targetTagName: "BUTTON",
+    activeScreen,
+    focusManager
+  }), true);
+  assert.deepEqual(calls, ["DOWN"]);
+});
+
 test("builds readable channel initials", () => {
   assert.equal(liveScreen.initialsFor("France 2"), "F2");
   assert.equal(liveScreen.initialsFor("TF1"), "TF");

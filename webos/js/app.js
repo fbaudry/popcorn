@@ -19,6 +19,26 @@
     };
   }
 
+  function handleDirectionalKey(options) {
+    if (
+      options.activeScreen &&
+      options.activeScreen.handleKey &&
+      options.activeScreen.handleKey(options.key)
+    ) {
+      return true;
+    }
+
+    if (
+      options.targetTagName === "INPUT" &&
+      (options.key === "LEFT" || options.key === "RIGHT")
+    ) {
+      return false;
+    }
+
+    if (options.key === "BACK") return false;
+    return options.focusManager.handleKey(options.key);
+  }
+
   function bootstrap() {
     var container;
     var storage;
@@ -107,13 +127,13 @@
       if (key === "BACK" && runtime.route === "player") {
         showLive(runtime.currentConfig, runtime.currentCatalog);
         handled = true;
-      } else if (
-        tagName === "INPUT" &&
-        (key === "LEFT" || key === "RIGHT")
-      ) {
-        handled = false;
-      } else if (key !== "BACK") {
-        handled = focusManager.handleKey(key);
+      } else {
+        handled = handleDirectionalKey({
+          key: key,
+          targetTagName: tagName,
+          activeScreen: activeScreen,
+          focusManager: focusManager
+        });
       }
       if (handled && event.preventDefault) event.preventDefault();
     }
@@ -135,7 +155,11 @@
     return runtime;
   }
 
-  var api = { createApp: createApp, bootstrap: bootstrap };
+  var api = {
+    createApp: createApp,
+    handleDirectionalKey: handleDirectionalKey,
+    bootstrap: bootstrap
+  };
   root.PopcornApp = api;
   if (typeof module !== "undefined") module.exports = api;
 
