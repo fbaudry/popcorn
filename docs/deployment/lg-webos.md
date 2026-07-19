@@ -140,19 +140,23 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
 9. Depuis une chaîne de la première ligne, Haut conserve le focus sur cette
    chaîne.
 10. Depuis une ligne suivante, Haut rejoint une chaîne de la ligne précédente.
-11. Le focus reste visible sans déplacer les cartes voisines.
-12. L'échec d'un logo affiche les initiales de la chaîne.
-13. Un grand catalogue affiche `Afficher plus` et reste réactif.
-14. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
+11. Depuis une chaîne qui possède une ligne suivante, Bas rejoint la chaîne la
+    plus proche sur cette ligne sans entrer dans la liste des catégories.
+12. Depuis une chaîne de la dernière ligne, Bas conserve le focus sur cette
+    chaîne.
+13. Le focus reste visible sans déplacer les cartes voisines.
+14. L'échec d'un logo affiche les initiales de la chaîne.
+15. Un grand catalogue affiche `Afficher plus` et reste réactif.
+16. OK ouvre une chaîne en plein écran, puis Retour arrête la lecture et replace
     le focus sur la même chaîne.
-15. Un échec de lecture affiche un message sûr et une action Retour
+17. Un échec de lecture affiche un message sûr et une action Retour
     fonctionnelle.
-16. Une relance conserve la configuration, affiche le catalogue en cache et
+18. Une relance conserve la configuration, affiche le catalogue en cache et
     déclenche automatiquement son actualisation.
-17. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
+19. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
     test destructif ne doit être exécuté que lorsqu'une réinitialisation est
     explicitement voulue.
-18. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
+20. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n'est présent.
 
 ## 7. Dépannage
 

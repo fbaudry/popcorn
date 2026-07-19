@@ -341,6 +341,69 @@ test("channel Up is consumed when its zone has no transition target", () => {
   assert.equal(handleKey("UP"), true);
 });
 
+test("first-row channel Down reaches the same column on the next grid row", () => {
+  const channels = [
+    zoneNode("channels", 200, 0),
+    zoneNode("channels", 200, 264),
+    zoneNode("channels", 200, 528),
+    zoneNode("channels", 200, 792),
+    zoneNode("channels", 200, 1056),
+    zoneNode("channels", 382, 0),
+    zoneNode("channels", 382, 264)
+  ];
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => channels[0],
+    channelElements: () => channels,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("DOWN"), true);
+  assert.deepEqual(focused, [channels[5]]);
+});
+
+test("channel Down prioritizes the next row before horizontal alignment", () => {
+  const current = zoneNode("channels", 200, 480);
+  const incompleteNextRow = zoneNode("channels", 310, 0);
+  const alignedLaterRow = zoneNode("channels", 420, 480);
+  const focused = [];
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => current,
+    channelElements: () => [current, incompleteNextRow, alignedLaterRow],
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: (element) => {
+      focused.push(element);
+      return true;
+    }
+  });
+
+  assert.equal(handleKey("DOWN"), true);
+  assert.deepEqual(focused, [incompleteNextRow]);
+});
+
+test("channel Down is consumed without moving focus on the last row", () => {
+  const upperChannel = zoneNode("channels", 200, 0);
+  const lastChannel = zoneNode("channels", 310, 0);
+  const lastPeer = zoneNode("channels", 310, 240);
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => lastChannel,
+    channelElements: () => [upperChannel, lastChannel, lastPeer],
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: () => {
+      throw new Error("focus must not be called");
+    }
+  });
+
+  assert.equal(handleKey("DOWN"), true);
+});
+
 test("first-row detection tolerates webOS pixel rounding", () => {
   const first = zoneNode("channels", 200);
   const roundedPeer = zoneNode("channels", 201.5);

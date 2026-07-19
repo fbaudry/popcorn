@@ -47,6 +47,10 @@ n’est rendu dans le catalogue.
   la chaîne.
 - Depuis les lignes suivantes, Haut cible la chaîne la plus proche de la ligne
   précédente sans quitter la grille.
+- Depuis une chaîne qui possède une ligne suivante, **Bas** cible d’abord cette
+  ligne, puis la chaîne dont le centre horizontal est le plus proche.
+- Depuis la dernière ligne logique, Bas est consommée et le focus reste sur la
+  chaîne afin de ne jamais rejoindre la liste des catégories.
 - Les autres déplacements spatiaux continuent de fonctionner dans la grille.
 
 ### Activation et retour
@@ -77,7 +81,7 @@ saisit les nouveaux identifiants.
 
 `liveScreen.js` ne crée plus les trois contrôles d’en-tête et ne conserve que le
 chargement automatique interne. Son gestionnaire de zones prend en charge les
-frontières Gauche, Droite et Haut qui doivent rester déterministes.
+frontières Gauche, Droite, Haut et Bas qui doivent rester déterministes.
 
 `state.js` supprime la propriété et les fonctions de recherche. Le filtrage
 visible dépend uniquement de la catégorie sélectionnée et de la limite
@@ -95,6 +99,8 @@ catalogue.
   ne déplace pas le focus.
 - Catégorie vide : même comportement.
 - Première ligne : Haut ne peut pas rejoindre un élément d’en-tête supprimé.
+- Dernière ligne : Bas reste sur la chaîne courante et ne rejoint pas une
+  catégorie.
 - Première colonne : Gauche rejoint toujours une catégorie et jamais le logo.
 - Catégorie sélectionnée absente après un re-rendu : retour vers « Toutes ».
 - Bouton « Afficher plus » : il reste dans la grille mais ne remplace pas une
@@ -112,8 +118,11 @@ Les tests automatisés vérifient :
 6. Autre colonne + Gauche vers une chaîne de la même ligne ;
 7. Première ligne + Haut consommée sans déplacement ;
 8. Ligne suivante + Haut vers une chaîne de la ligne précédente ;
-9. la restauration du focus après lecture ;
-10. le chargement automatique du catalogue.
+9. Bas vers la chaîne la plus proche de la ligne suivante, y compris lorsque
+   cette ligne est incomplète ;
+10. Dernière ligne + Bas consommée sans déplacement ;
+11. la restauration du focus après lecture ;
+12. le chargement automatique du catalogue.
 
 Après packaging et installation sans reset, les règles sont rejouées sur la TV
 LG avec le catalogue réel. L’état final doit afficher le catalogue normal, sans

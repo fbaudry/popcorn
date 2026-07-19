@@ -390,19 +390,33 @@ if (zone === "channels" && key === "LEFT") {
 Delete the complete `zone === "search"` branch. The handler must no longer call
 or require `options.searchElement`.
 
-- [ ] **Step 10: Run targeted and complete screen tests**
+- [ ] **Step 10: Keep Channel + Down inside the grid**
+
+Add a `channelBelow` helper symmetric to `channelAbove`. It must inspect channel
+cards only, ignore candidates whose top is not at least two pixels below the
+current card, then prioritize the smallest vertical distance and the smallest
+horizontal-center distance.
+
+Handle `zone === "channels" && key === "DOWN"` before the generic focus engine:
+focus the selected channel below, or consume Down without moving when the
+current channel is on the last logical row.
+
+Add discriminating tests for same-column descent, an incomplete next row, and a
+last-row Down that is consumed without calling `focus`.
+
+- [ ] **Step 11: Run targeted and complete screen tests**
 
 Run:
 
 ```bash
 cd webos
-node --test --test-name-pattern="catalog status|category Right|channel Up|first-row detection|channel Left" tests/screensAndApp.test.mjs
+node --test --test-name-pattern="catalog status|category Right|channel Up|channel Down|first-row detection|channel Left" tests/screensAndApp.test.mjs
 node --test tests/screensAndApp.test.mjs
 ```
 
 Expected: all selected tests and the complete screen/app test file PASS.
 
-- [ ] **Step 11: Commit**
+- [ ] **Step 12: Commit**
 
 ```bash
 git add webos/js/screens/liveScreen.js webos/tests/screensAndApp.test.mjs
@@ -803,10 +817,13 @@ Using one keydown/keyup pair per action:
 3. Second-column channel + Left → first-column channel on the same row.
 4. First-row channel + Up → same channel.
 5. Second-row channel + Up → channel above.
-6. Empty category + Right → same category.
-7. Open a channel and press Back → previously opened channel.
+6. First-row channel + Down → nearest channel on the second row, without
+   entering the category list.
+7. Last-row channel + Down → same channel.
+8. Empty category + Right → same category.
+9. Open a channel and press Back → previously opened channel.
 
-If the provider exposes no empty category, mark item 6 as not applicable on the
+If the provider exposes no empty category, mark item 8 as not applicable on the
 physical TV and use the automated test
 `category Right is consumed and stays put when the channel grid is empty` as
 coverage for that boundary.

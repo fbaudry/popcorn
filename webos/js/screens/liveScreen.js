@@ -106,6 +106,38 @@
     return best;
   }
 
+  function channelBelow(current, channels) {
+    var currentRect;
+    var currentCenter;
+    var best = null;
+    var bestVertical = Infinity;
+    var bestHorizontal = Infinity;
+    if (!current || !channels || !channels.length) return null;
+    currentRect = current.getBoundingClientRect();
+    currentCenter = currentRect.left + (currentRect.width || 0) / 2;
+    channels.forEach(function (channel) {
+      var candidateRect;
+      var candidateCenter;
+      var vertical;
+      var horizontal;
+      if (channel === current) return;
+      candidateRect = channel.getBoundingClientRect();
+      vertical = candidateRect.top - currentRect.top;
+      if (vertical <= 2) return;
+      candidateCenter = candidateRect.left + (candidateRect.width || 0) / 2;
+      horizontal = Math.abs(currentCenter - candidateCenter);
+      if (
+        vertical < bestVertical ||
+        (vertical === bestVertical && horizontal < bestHorizontal)
+      ) {
+        best = channel;
+        bestVertical = vertical;
+        bestHorizontal = horizontal;
+      }
+    });
+    return best;
+  }
+
   function createZoneKeyHandler(options) {
     return function (key) {
       var current = options.currentElement();
@@ -122,6 +154,12 @@
         channels = options.channelElements();
         if (isFirstChannelRow(current, channels)) return true;
         target = channelAbove(current, channels);
+        return target ? options.focus(target) : true;
+      }
+
+      if (zone === "channels" && key === "DOWN") {
+        channels = options.channelElements();
+        target = channelBelow(current, channels);
         return target ? options.focus(target) : true;
       }
 
