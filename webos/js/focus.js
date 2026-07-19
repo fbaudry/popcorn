@@ -88,6 +88,7 @@
         return focus(match || visibleItems()[0]);
       },
       currentId: function () { return current && current.id || ""; },
+      currentElement: function () { return current; },
       handleKey: function (key) {
         if (key === "OK" && current) {
           current.click();

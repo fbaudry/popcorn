@@ -63,6 +63,8 @@ test("pointer hover and explicit restoration converge on the same focus state", 
 
   assert.equal(manager.handlePointerOver({ target: first }), true);
   assert.equal(manager.currentId(), "first");
+  assert.equal(manager.currentElement(), first);
   manager.restore("first");
   assert.equal(first.focuses, 2);
+  assert.equal(manager.currentElement(), first);
 });
