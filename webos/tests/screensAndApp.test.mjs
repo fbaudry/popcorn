@@ -7,6 +7,7 @@ require("../js/xtream/urlFactory.js");
 require("../js/state.js");
 const configScreen = require("../js/screens/configScreen.js");
 const liveScreen = require("../js/screens/liveScreen.js");
+const playerScreen = require("../js/screens/playerScreen.js");
 const appModule = require("../js/app.js");
 
 function createFakeDocument() {
@@ -22,11 +23,19 @@ function createFakeDocument() {
       this.disabled = false;
       this.parentNode = null;
       this.parentElement = null;
+      this.loadCalls = 0;
+      this.pauseCalls = 0;
       this.classList = {
         add: (name) => {
           const names = this.className ? this.className.split(/\s+/) : [];
           if (!names.includes(name)) names.push(name);
           this.className = names.join(" ");
+        },
+        remove: (name) => {
+          this.className = this.className
+            .split(/\s+/)
+            .filter((candidate) => candidate && candidate !== name)
+            .join(" ");
         }
       };
     }
@@ -58,8 +67,29 @@ function createFakeDocument() {
       this.attributes[name] = String(value);
     }
 
+    removeAttribute(name) {
+      delete this.attributes[name];
+      if (name === "src") this.src = "";
+    }
+
     addEventListener(name, listener) {
       this.listeners[name] = listener;
+    }
+
+    removeEventListener(name, listener) {
+      if (this.listeners[name] === listener) delete this.listeners[name];
+    }
+
+    load() {
+      this.loadCalls += 1;
+    }
+
+    pause() {
+      this.pauseCalls += 1;
+    }
+
+    play() {
+      return Promise.resolve();
     }
   }
 
@@ -213,6 +243,48 @@ test("restores the previously opened channel focus when returning to the catalog
 
     assert.deepEqual(restored, ["channel-7"]);
     screen.destroy();
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test("player model exposes only safe user-facing state", () => {
+  assert.deepEqual(playerScreen.playerModel({ streamId: 7, name: "TF1" }), {
+    title: "TF1",
+    loading: true,
+    error: ""
+  });
+  assert.deepEqual(playerScreen.playerModel(null), {
+    title: "Lecture",
+    loading: true,
+    error: ""
+  });
+});
+
+test("player cleanup stops playback and removes the credential-bearing source", () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  const container = document.createElement("div");
+
+  try {
+    const screen = playerScreen.mount(container, {
+      channel: { streamId: 7, name: "TF1" },
+      urlFactory: {
+        hlsPlaybackUrl: () => "https://x.test/live/user/secret/7.m3u8"
+      },
+      onBack() {}
+    });
+    const video = findByClass(container, "video-player");
+
+    assert.equal(video.loadCalls, 1);
+    assert.equal(Object.keys(video.listeners).length, 3);
+
+    screen.destroy();
+
+    assert.equal(video.src, "");
+    assert.equal(video.pauseCalls, 1);
+    assert.equal(video.loadCalls, 2);
+    assert.deepEqual(video.listeners, {});
   } finally {
     globalThis.document = previousDocument;
   }
