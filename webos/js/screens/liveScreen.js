@@ -52,7 +52,7 @@
 
       if (zone === "categories" && key === "RIGHT") {
         channels = options.channelElements();
-        return channels.length ? options.focus(channels[0]) : false;
+        return channels.length ? options.focus(channels[0]) : true;
       }
 
       if (zone === "channels" && key === "UP") {

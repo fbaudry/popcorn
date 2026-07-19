@@ -207,7 +207,7 @@ test("category Right enters the first visible channel", () => {
   assert.deepEqual(focused, [firstChannel]);
 });
 
-test("category Right stays put when the channel grid is empty", () => {
+test("category Right is consumed and stays put when the channel grid is empty", () => {
   const category = zoneNode("categories");
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => category,
@@ -220,7 +220,7 @@ test("category Right stays put when the channel grid is empty", () => {
     }
   });
 
-  assert.equal(handleKey("RIGHT"), false);
+  assert.equal(handleKey("RIGHT"), true);
 });
 
 test("channel Up reaches search only from the first logical row", () => {
