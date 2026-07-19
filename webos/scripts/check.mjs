@@ -80,6 +80,16 @@ if (JSON.stringify(htmlScripts) !== JSON.stringify(scripts)) {
   throw new Error("index.html script order does not match the reset contract");
 }
 
+const packageScript = fs.readFileSync(absolute("scripts/package.sh"), "utf8");
+const packageCommand = packageScript
+  .split(/\r?\n/)
+  .find((line) => line.trimStart().startsWith("ares-package "));
+for (const excluded of ["assets/generated", "tests", "scripts"]) {
+  if (!packageCommand || !packageCommand.includes(`-e "${excluded}"`)) {
+    throw new Error(`WebOS package must exclude ${excluded}`);
+  }
+}
+
 const commands = serviceInfo.services.flatMap((service) => service.commands || []);
 if (
   commands.length !== 1 ||
