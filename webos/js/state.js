@@ -6,7 +6,6 @@
       categories: [],
       channels: [],
       selectedCategoryId: "",
-      search: "",
       visibleLimit: PAGE_SIZE,
       loading: false,
       error: "",
@@ -14,13 +13,9 @@
     };
 
     function filteredChannels() {
-      var query = value.search.toLocaleLowerCase();
       return value.channels.filter(function (channel) {
-        var categoryMatches = !value.selectedCategoryId ||
+        return !value.selectedCategoryId ||
           String(channel.categoryId) === value.selectedCategoryId;
-        var searchMatches = !query ||
-          String(channel.name || "").toLocaleLowerCase().indexOf(query) !== -1;
-        return categoryMatches && searchMatches;
       });
     }
 
@@ -32,10 +27,6 @@
       },
       selectCategory: function (id) {
         value.selectedCategoryId = id ? String(id) : "";
-        value.visibleLimit = PAGE_SIZE;
-      },
-      setSearch: function (query) {
-        value.search = String(query || "");
         value.visibleLimit = PAGE_SIZE;
       },
       showMore: function () {
@@ -53,7 +44,6 @@
           categories: value.categories.slice(),
           channels: value.channels.slice(),
           selectedCategoryId: value.selectedCategoryId,
-          search: value.search,
           visibleLimit: value.visibleLimit,
           totalFiltered: filtered.length,
           hasMore: filtered.length > value.visibleLimit,

@@ -79,7 +79,7 @@ test("normalizes provider categories and live channels", () => {
   }]);
 });
 
-test("filters by category and case-insensitive search before applying the visible limit", () => {
+test("filters live channels only by category before applying the visible limit", () => {
   const store = state.createLiveState();
   store.setCatalog({
     categories: [{ id: "7", name: "France" }],
@@ -90,8 +90,12 @@ test("filters by category and case-insensitive search before applying the visibl
     ]
   });
   store.selectCategory("7");
-  store.setSearch("france");
 
-  assert.deepEqual(store.visibleChannels().map((channel) => channel.streamId), [2]);
-  assert.equal(store.snapshot().totalFiltered, 1);
+  assert.deepEqual(
+    store.visibleChannels().map((channel) => channel.streamId),
+    [1, 2]
+  );
+  assert.equal(store.snapshot().totalFiltered, 2);
+  assert.equal(typeof store.setSearch, "undefined");
+  assert.equal("search" in store.snapshot(), false);
 });
