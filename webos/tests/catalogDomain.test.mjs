@@ -1,11 +1,40 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
 const urls = require("../js/xtream/urlFactory.js");
 const normalizer = require("../js/xtream/normalizer.js");
 const state = require("../js/state.js");
+
+test("exports Xtream helpers in a legacy CommonJS runtime without globalThis", () => {
+  [
+    {
+      path: "../js/xtream/urlFactory.js",
+      namespace: "PopcornXtreamUrlFactory",
+      exportName: "createXtreamUrlFactory"
+    },
+    {
+      path: "../js/xtream/normalizer.js",
+      namespace: "PopcornXtreamNormalizer",
+      exportName: "normalizeLiveChannels"
+    }
+  ].forEach((helper) => {
+    const source = readFileSync(new URL(helper.path, import.meta.url), "utf8");
+    const sandbox = {
+      global: {},
+      globalThis: undefined,
+      module: { exports: {} }
+    };
+
+    vm.runInNewContext(source, sandbox, { filename: helper.path });
+
+    assert.equal(typeof sandbox.module.exports[helper.exportName], "function");
+    assert.equal(sandbox.global[helper.namespace], sandbox.module.exports);
+  });
+});
 
 test("normalizes config and encodes every credential-bearing URL segment", () => {
   const factory = urls.createXtreamUrlFactory({

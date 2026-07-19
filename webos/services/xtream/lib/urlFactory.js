@@ -35,4 +35,9 @@
   };
   root.PopcornXtreamUrlFactory = api;
   if (typeof module !== "undefined") module.exports = api;
-})(typeof window !== "undefined" ? window : globalThis);
+})(
+  typeof window !== "undefined" ? window :
+  typeof globalThis !== "undefined" ? globalThis :
+  typeof global !== "undefined" ? global :
+  this
+);
