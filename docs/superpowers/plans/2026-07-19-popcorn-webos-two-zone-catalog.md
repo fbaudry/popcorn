@@ -18,7 +18,9 @@
 - Modify `webos/css/app.css`: remove catalog-only search and secondary-control styles.
 - Modify `webos/tests/catalogDomain.test.mjs`: prove search is absent from the Live state.
 - Modify `webos/tests/screensAndApp.test.mjs`: prove the two-zone DOM and D-pad rules.
-- Modify `README.md`, `docs/development.md`, and `docs/architecture.md`: describe the actual webOS scope.
+- Modify `README.md`, `docs/development.md`, `docs/architecture.md`, and
+  `docs/deployment/lg-webos.md`: describe the actual webOS scope and physical-TV
+  acceptance checks.
 
 No Xtream client, service, storage, configuration-screen, player, package identity,
 or Android source change is required.
@@ -630,6 +632,8 @@ Before documentation handoff, preserve these review-hardening guarantees:
 - Modify: `docs/development.md:99`
 - Modify: `docs/architecture.md:95`
 - Modify: `docs/architecture.md:119`
+- Modify: `docs/deployment/lg-webos.md:6-16`
+- Modify: `docs/deployment/lg-webos.md:117-147`
 
 - [ ] **Step 1: Replace the webOS feature summary in README**
 
@@ -661,21 +665,54 @@ Replace the `webos/js/state.js` package-map entry with:
 - `webos/js/state.js`: pure live-category filtering and progressive card limits.
 ```
 
-- [ ] **Step 4: Verify removed webOS capabilities are absent from docs**
+- [ ] **Step 4: Update the LG deployment guide and physical-TV checklist**
+
+Replace the webOS feature list with:
+
+```md
+La version webOS `0.2.0` est volontairement limitée à la TV en direct :
+
+- configuration Xtream au premier lancement ;
+- catalogue à deux zones avec catégories à gauche et cartes des chaînes dans la
+  zone principale ;
+- actualisation automatique avec repli sur le dernier catalogue en cache ;
+- lecture HLS native en plein écran ;
+- navigation par flèches, OK, Retour et pointeur Magic Remote.
+
+Le catalogue n'affiche ni recherche, ni bouton d'actualisation, ni bouton de
+modification du compte. Pour changer de compte, réinitialise l'application puis
+saisis les nouvelles valeurs de connexion.
+```
+
+Update the manual TV checklist so it explicitly verifies:
+
+1. only categories and channels are interactive, with no search, refresh, or
+   account-edit control;
+2. Category + Right reaches the first channel;
+3. first-column Channel + Left reaches the selected category;
+4. another-column Channel + Left stays on the same row and reaches the neighbor;
+5. first-row Channel + Up keeps the current focus;
+6. a lower-row Channel + Up reaches the preceding row;
+7. OK opens playback and Back returns focus to the same channel;
+8. relaunch uses the cached catalog and starts an automatic refresh;
+9. changing the account requires an explicitly requested destructive app reset.
+
+- [ ] **Step 5: Verify removed webOS capabilities are absent from current docs**
 
 Run:
 
 ```bash
-rg -n "local channel search|manual refresh|search, refresh action" README.md docs/development.md docs/architecture.md
+rg -n "local channel search|manual refresh|recherche locale|actualisation manuelle|catégories, la recherche, l'actualisation" \
+  README.md docs/development.md docs/architecture.md docs/deployment/lg-webos.md
 ```
 
 Expected: any remaining match describes the Android app generally, not the
 webOS port. The webOS-specific paragraphs must have no match.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add README.md docs/development.md docs/architecture.md
+git add README.md docs/development.md docs/architecture.md docs/deployment/lg-webos.md
 git commit -m "docs(webos): document two-zone live catalog"
 ```
 
