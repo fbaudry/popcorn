@@ -106,3 +106,27 @@ test("filters live channels only by category before applying the visible limit",
   assert.equal(typeof store.setSearch, "undefined");
   assert.equal("search" in store.snapshot(), false);
 });
+
+test("resets a selected category that disappears from a replacement catalog", () => {
+  const store = state.createLiveState();
+  store.setCatalog({
+    categories: [{ id: "7", name: "France" }],
+    channels: [{ streamId: 1, name: "TF1", categoryId: "7" }]
+  });
+  store.selectCategory("7");
+
+  store.setCatalog({
+    categories: [{ id: "8", name: "Europe" }],
+    channels: [
+      { streamId: 2, name: "Arte", categoryId: "8" },
+      { streamId: 3, name: "Euronews", categoryId: "8" }
+    ]
+  });
+
+  assert.equal(store.snapshot().selectedCategoryId, "");
+  assert.equal(store.snapshot().totalFiltered, 2);
+  assert.deepEqual(
+    store.visibleChannels().map((channel) => channel.streamId),
+    [2, 3]
+  );
+});

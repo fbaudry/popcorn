@@ -348,6 +348,10 @@
       applyCatalog(dependencies.initialCatalog);
       focusLater();
     } else {
+      renderCategories();
+      renderStatus();
+      renderGrid();
+      focusLater();
       dependencies.storage.loadCatalog().then(function (cached) {
         if (destroyed) return;
         if (cached && cached.channels && cached.channels.length) applyCatalog(cached);

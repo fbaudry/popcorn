@@ -23,6 +23,14 @@
       setCatalog: function (catalog) {
         value.categories = (catalog && catalog.categories || []).slice();
         value.channels = (catalog && catalog.channels || []).slice();
+        if (
+          value.selectedCategoryId &&
+          !value.categories.some(function (category) {
+            return String(category.id) === value.selectedCategoryId;
+          })
+        ) {
+          value.selectedCategoryId = "";
+        }
         value.visibleLimit = PAGE_SIZE;
       },
       selectCategory: function (id) {

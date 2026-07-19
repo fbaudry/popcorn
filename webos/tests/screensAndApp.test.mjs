@@ -468,6 +468,51 @@ test("empty category keeps focus on the selected category", async () => {
   }
 });
 
+test("failed catalog boot keeps Toutes rendered, focused, and reports the error", async () => {
+  const previousDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+
+  try {
+    for (const loadCatalog of [
+      async () => null,
+      async () => {
+        throw new Error("Cache indisponible");
+      }
+    ]) {
+      const container = document.createElement("div");
+      const restored = [];
+      const screen = liveScreen.mount(container, {
+        storage: { loadCatalog },
+        client: {
+          liveCatalog: async () => {
+            throw new Error("Réseau indisponible");
+          }
+        },
+        focusManager: { restore: (id) => restored.push(id) },
+        onCatalogChanged() {},
+        onOpenChannel() {}
+      });
+
+      assert.ok(
+        findAllByAttribute(container, "data-focus-zone", "categories")
+          .some((node) => node.id === "category-all")
+      );
+
+      await nextTimer();
+      await nextTimer();
+
+      assert.equal(restored.at(-1), "category-all");
+      assert.equal(
+        findByClass(container, "catalog-status").textContent,
+        "Impossible de charger les chaînes."
+      );
+      screen.destroy();
+    }
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test("keeps a freshly fetched catalog visible when the local cache quota is exceeded", async () => {
   const previousDocument = globalThis.document;
   globalThis.document = createFakeDocument();

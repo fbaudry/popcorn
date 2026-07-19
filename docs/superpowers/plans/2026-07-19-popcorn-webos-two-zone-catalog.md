@@ -611,6 +611,20 @@ git commit -m "refactor(webos): remove live catalog header controls"
 
 ### Task 4: Update webOS documentation
 
+Before documentation handoff, preserve these review-hardening guarantees:
+
+- Replacing a catalog clears `selectedCategoryId` when that category no longer
+  exists, so `Toutes` becomes selected and all replacement channels remain
+  visible.
+- Live-screen mount renders the empty category/status/grid state and schedules
+  focus restoration to `category-all` before waiting for cache or network IO.
+  If both sources fail, `Toutes` remains focusable and the loading failure is
+  shown.
+- `webos/tests/catalogDomain.test.mjs` covers a selected category disappearing
+  from a replacement catalog.
+- `webos/tests/screensAndApp.test.mjs` covers both an empty cache and a rejected
+  cache followed by a rejected catalog request.
+
 **Files:**
 - Modify: `README.md:127`
 - Modify: `docs/development.md:99`
