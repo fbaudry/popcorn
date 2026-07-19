@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make D-pad transitions between categories, search, and the channel grid deterministic while preserving spatial navigation inside each zone.
+**Goal:** Make D-pad transitions between categories, search, and the channel grid deterministic, including an Up movement that remains inside the channel zone below the first row.
 
-**Architecture:** Keep the shared focus manager generic and expose its current element through a read-only accessor. The Live screen owns a small zone-aware key handler and returns it to the application router; the router gives that screen handler first refusal before falling back to the existing spatial algorithm.
+**Architecture:** Keep the shared focus manager generic and expose its current element through a read-only accessor. The Live screen owns a small zone-aware key handler and returns it to the application router; the router gives that screen handler first refusal before falling back to the existing spatial algorithm. Channel Up is always consumed by the Live screen: the first row enters search, while lower rows choose a target only among channel cards by vertical distance and then horizontal distance.
 
 **Tech Stack:** Plain ES5-compatible JavaScript for LG webOS, Node.js built-in test runner, LG webOS TV CLI, existing Popcorn focus and screen modules.
 
@@ -105,14 +105,19 @@ Add this helper below `nextTimer` in
 `webos/tests/screensAndApp.test.mjs`:
 
 ```js
-function zoneNode(zone, top = 0) {
+function zoneNode(zone, top = 0, left = 0) {
   return {
     zone,
     getAttribute(name) {
       return name === "data-focus-zone" ? zone : null;
     },
     getBoundingClientRect() {
-      return { top };
+      return {
+        top,
+        left,
+        width: 100,
+        height: 60
+      };
     }
   };
 }
@@ -168,13 +173,22 @@ Add:
 ```js
 test("channel Up reaches search only from the first logical row", () => {
   const search = zoneNode("search");
-  const topChannel = zoneNode("channels", 200);
-  const lowerChannel = zoneNode("channels", 420);
+  const topChannel = zoneNode("channels", 200, 0);
+  const upperPeer = zoneNode("channels", 200, 240);
+  const middleChannel = zoneNode("channels", 310, 0);
+  const middlePeer = zoneNode("channels", 310, 240);
+  const lowerChannel = zoneNode("channels", 420, 240);
   let current = topChannel;
   const focused = [];
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => current,
-    channelElements: () => [topChannel, lowerChannel],
+    channelElements: () => [
+      topChannel,
+      upperPeer,
+      middleChannel,
+      middlePeer,
+      lowerChannel
+    ],
     searchElement: () => search,
     selectedCategoryElement: () => null,
     firstCategoryElement: () => null,
@@ -188,8 +202,24 @@ test("channel Up reaches search only from the first logical row", () => {
   assert.deepEqual(focused, [search]);
 
   current = lowerChannel;
-  assert.equal(handleKey("UP"), false);
-  assert.deepEqual(focused, [search]);
+  assert.equal(handleKey("UP"), true);
+  assert.deepEqual(focused, [search, middlePeer]);
+});
+
+test("channel Up is consumed when its zone has no transition target", () => {
+  const channel = zoneNode("channels", 420, 240);
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => channel,
+    channelElements: () => [channel],
+    searchElement: () => null,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: () => {
+      throw new Error("focus must not be called");
+    }
+  });
+
+  assert.equal(handleKey("UP"), true);
 });
 
 test("first-row detection tolerates webOS pixel rounding", () => {
@@ -274,6 +304,38 @@ function isFirstChannelRow(current, channels) {
   return Math.abs(currentTop - minimumTop) <= 2;
 }
 
+function channelAbove(current, channels) {
+  var currentRect;
+  var currentCenter;
+  var best = null;
+  var bestVertical = Infinity;
+  var bestHorizontal = Infinity;
+  if (!current || !channels || !channels.length) return null;
+  currentRect = current.getBoundingClientRect();
+  currentCenter = currentRect.left + (currentRect.width || 0) / 2;
+  channels.forEach(function (channel) {
+    var candidateRect;
+    var candidateCenter;
+    var vertical;
+    var horizontal;
+    if (channel === current) return;
+    candidateRect = channel.getBoundingClientRect();
+    vertical = currentRect.top - candidateRect.top;
+    if (vertical <= 2) return;
+    candidateCenter = candidateRect.left + (candidateRect.width || 0) / 2;
+    horizontal = Math.abs(currentCenter - candidateCenter);
+    if (
+      vertical < bestVertical ||
+      (vertical === bestVertical && horizontal < bestHorizontal)
+    ) {
+      best = channel;
+      bestVertical = vertical;
+      bestHorizontal = horizontal;
+    }
+  });
+  return best;
+}
+
 function createZoneKeyHandler(options) {
   return function (key) {
     var current = options.currentElement();
@@ -288,9 +350,10 @@ function createZoneKeyHandler(options) {
 
     if (zone === "channels" && key === "UP") {
       channels = options.channelElements();
-      if (!isFirstChannelRow(current, channels)) return false;
-      target = options.searchElement();
-      return target ? options.focus(target) : false;
+      target = isFirstChannelRow(current, channels)
+        ? options.searchElement()
+        : channelAbove(current, channels);
+      return target ? options.focus(target) : true;
     }
 
     if (zone === "search" && key === "LEFT") {

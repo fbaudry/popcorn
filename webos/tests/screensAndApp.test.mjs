@@ -113,14 +113,19 @@ function nextTimer() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function zoneNode(zone, top = 0) {
+function zoneNode(zone, top = 0, left = 0) {
   return {
     zone,
     getAttribute(name) {
       return name === "data-focus-zone" ? zone : null;
     },
     getBoundingClientRect() {
-      return { top };
+      return {
+        top,
+        left,
+        width: 100,
+        height: 60
+      };
     }
   };
 }
@@ -275,13 +280,22 @@ test("category Right is consumed and stays put when the channel grid is empty", 
 
 test("channel Up reaches search only from the first logical row", () => {
   const search = zoneNode("search");
-  const topChannel = zoneNode("channels", 200);
-  const lowerChannel = zoneNode("channels", 420);
+  const topChannel = zoneNode("channels", 200, 0);
+  const upperPeer = zoneNode("channels", 200, 240);
+  const middleChannel = zoneNode("channels", 310, 0);
+  const middlePeer = zoneNode("channels", 310, 240);
+  const lowerChannel = zoneNode("channels", 420, 240);
   let current = topChannel;
   const focused = [];
   const handleKey = liveScreen.createZoneKeyHandler({
     currentElement: () => current,
-    channelElements: () => [topChannel, lowerChannel],
+    channelElements: () => [
+      topChannel,
+      upperPeer,
+      middleChannel,
+      middlePeer,
+      lowerChannel
+    ],
     searchElement: () => search,
     selectedCategoryElement: () => null,
     firstCategoryElement: () => null,
@@ -295,8 +309,24 @@ test("channel Up reaches search only from the first logical row", () => {
   assert.deepEqual(focused, [search]);
 
   current = lowerChannel;
-  assert.equal(handleKey("UP"), false);
-  assert.deepEqual(focused, [search]);
+  assert.equal(handleKey("UP"), true);
+  assert.deepEqual(focused, [search, middlePeer]);
+});
+
+test("channel Up is consumed when its zone has no transition target", () => {
+  const lowerChannel = zoneNode("channels", 420, 240);
+  const handleKey = liveScreen.createZoneKeyHandler({
+    currentElement: () => lowerChannel,
+    channelElements: () => [lowerChannel],
+    searchElement: () => null,
+    selectedCategoryElement: () => null,
+    firstCategoryElement: () => null,
+    focus: () => {
+      throw new Error("focus must not be called");
+    }
+  });
+
+  assert.equal(handleKey("UP"), true);
 });
 
 test("first-row detection tolerates webOS pixel rounding", () => {
