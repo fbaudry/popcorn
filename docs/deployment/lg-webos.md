@@ -84,11 +84,7 @@ npm run package
 
 Les tests valident les URLs Xtream, la normalisation des données, le stockage, la navigation télécommande, les écrans et le contrat du service. Le contrôle de projet vérifie les fichiers requis, la syntaxe ES5, l'absence d'anciens modules multi-sections et la protection des identifiants.
 
-Le script de packaging exécute de nouveau `npm run check`, puis lance :
-
-```bash
-ares-package . ./services/xtream
-```
+Le script de packaging exécute de nouveau `npm run check`, puis construit une copie temporaire minimale de l'application avec `appinfo.json`, `package.json`, `index.html`, `css/`, `js/` et les assets publics. Il exclut explicitement `assets/generated`, `tests` et `scripts`, puis demande à `ares-package` d'empaqueter cette copie avec le service provenant de `services/xtream`.
 
 Il crée `webos/com.popcorn.live.webos_0.2.0_all.ipk`. Les IPK sont des artefacts locaux ignorés par Git.
 
