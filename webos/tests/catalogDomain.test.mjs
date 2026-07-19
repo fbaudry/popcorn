@@ -81,19 +81,26 @@ test("normalizes provider categories and live channels", () => {
 
 test("filters live channels only by category before applying the visible limit", () => {
   const store = state.createLiveState();
+  const unrelatedChannels = Array.from(
+    { length: state.PAGE_SIZE + 1 },
+    (_, index) => ({
+      streamId: index + 1,
+      name: `Other ${index + 1}`,
+      categoryId: "8"
+    })
+  );
   store.setCatalog({
     categories: [{ id: "7", name: "France" }],
-    channels: [
-      { streamId: 1, name: "TF1", categoryId: "7" },
-      { streamId: 2, name: "France 2", categoryId: "7" },
-      { streamId: 3, name: "BBC", categoryId: "8" }
-    ]
+    channels: unrelatedChannels.concat([
+      { streamId: 1001, name: "TF1", categoryId: "7" },
+      { streamId: 1002, name: "France 2", categoryId: "7" }
+    ])
   });
   store.selectCategory("7");
 
   assert.deepEqual(
     store.visibleChannels().map((channel) => channel.streamId),
-    [1, 2]
+    [1001, 1002]
   );
   assert.equal(store.snapshot().totalFiltered, 2);
   assert.equal(typeof store.setSearch, "undefined");
