@@ -1,0 +1,17 @@
+{
+  "id": "com.popcorn.live.webos.xtream",
+  "description": "Popcorn live Xtream service",
+  "services": [
+    {
+      "name": "com.popcorn.live.webos.xtream",
+      "description": "Popcorn live Xtream service",
+      "commands": [
+        {
+          "name": "liveCatalog",
+          "description": "Load normalized live categories and channels",
+          "public": true
+        }
+      ]
+    }
+  ]
+}

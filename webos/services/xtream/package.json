@@ -1,0 +1,5 @@
+{
+  "name": "com.popcorn.live.webos.xtream",
+  "version": "0.2.0",
+  "main": "xtreamService.js"
+}

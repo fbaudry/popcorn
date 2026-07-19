@@ -1,0 +1,15 @@
+{
+  "id": "com.popcorn.live.webos",
+  "version": "0.2.0",
+  "vendor": "Popcorn",
+  "type": "web",
+  "main": "index.html",
+  "title": "Popcorn",
+  "icon": "assets/icon.png",
+  "largeIcon": "assets/largeicon.png",
+  "resolution": "1920x1080",
+  "requiredPermissions": [
+    "internet",
+    "luna-service2"
+  ]
+}
