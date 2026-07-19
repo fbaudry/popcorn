@@ -6,6 +6,75 @@
     return node;
   }
 
+  var OVERLAY_HIDE_DELAY_MS = 3000;
+
+  function createOverlayController(options) {
+    var config = options || {};
+    var setTimeoutFn = config.setTimeoutFn || function (callback, delay) {
+      return root.setTimeout(callback, delay);
+    };
+    var clearTimeoutFn = config.clearTimeoutFn || function (timerId) {
+      root.clearTimeout(timerId);
+    };
+    var onVisibilityChange = config.onVisibilityChange || function () {};
+    var playing = false;
+    var failed = false;
+    var visible = true;
+    var destroyed = false;
+    var timerId = null;
+
+    function cancelHide() {
+      if (timerId === null) return;
+      clearTimeoutFn(timerId);
+      timerId = null;
+    }
+
+    function setVisible(nextVisible) {
+      if (visible === nextVisible) return;
+      visible = nextVisible;
+      onVisibilityChange(visible);
+    }
+
+    function scheduleHide() {
+      cancelHide();
+      if (destroyed || failed || !playing) return;
+      timerId = setTimeoutFn(function () {
+        timerId = null;
+        if (destroyed || failed) return;
+        setVisible(false);
+      }, OVERLAY_HIDE_DELAY_MS);
+    }
+
+    return {
+      playing: function () {
+        if (destroyed || failed) return;
+        playing = true;
+        scheduleHide();
+      },
+      activity: function () {
+        var wasHidden;
+        if (destroyed) return false;
+        wasHidden = !visible;
+        setVisible(true);
+        if (!failed) scheduleHide();
+        return wasHidden;
+      },
+      error: function () {
+        if (destroyed) return;
+        failed = true;
+        cancelHide();
+        setVisible(true);
+      },
+      isVisible: function () {
+        return visible;
+      },
+      destroy: function () {
+        destroyed = true;
+        cancelHide();
+      }
+    };
+  }
+
   function playerModel(channel) {
     return {
       title: channel && channel.name || "Lecture",
@@ -86,7 +155,11 @@
     };
   }
 
-  var api = { playerModel: playerModel, mount: mount };
+  var api = {
+    playerModel: playerModel,
+    createOverlayController: createOverlayController,
+    mount: mount
+  };
   root.PopcornPlayerScreen = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

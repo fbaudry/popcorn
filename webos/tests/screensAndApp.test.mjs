@@ -121,6 +121,46 @@ function nextTimer() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function createTimerHarness() {
+  let now = 0;
+  let nextId = 1;
+  let timers = [];
+
+  return {
+    setTimeoutFn(callback, delay) {
+      const timer = {
+        id: nextId,
+        dueAt: now + delay,
+        callback
+      };
+      nextId += 1;
+      timers.push(timer);
+      return timer.id;
+    },
+    clearTimeoutFn(id) {
+      timers = timers.filter((timer) => timer.id !== id);
+    },
+    advanceBy(delay) {
+      const target = now + delay;
+      let next;
+
+      while (true) {
+        timers.sort((left, right) => left.dueAt - right.dueAt);
+        next = timers[0];
+        if (!next || next.dueAt > target) break;
+        timers.shift();
+        now = next.dueAt;
+        next.callback();
+      }
+
+      now = target;
+    },
+    pendingCount() {
+      return timers.length;
+    }
+  };
+}
+
 function zoneNode(zone, top = 0, left = 0) {
   return {
     zone,
@@ -785,6 +825,96 @@ test("player model exposes only safe user-facing state", () => {
     loading: true,
     error: ""
   });
+});
+
+test("player overlay waits for playback and hides exactly after three seconds", () => {
+  const timer = createTimerHarness();
+  const visibility = [];
+  const controller = playerScreen.createOverlayController({
+    setTimeoutFn: timer.setTimeoutFn,
+    clearTimeoutFn: timer.clearTimeoutFn,
+    onVisibilityChange: (visible) => visibility.push(visible)
+  });
+
+  timer.advanceBy(3000);
+  assert.equal(controller.isVisible(), true);
+  assert.equal(timer.pendingCount(), 0);
+
+  controller.playing();
+  assert.equal(timer.pendingCount(), 1);
+  timer.advanceBy(2999);
+  assert.equal(controller.isVisible(), true);
+  assert.deepEqual(visibility, []);
+
+  timer.advanceBy(1);
+  assert.equal(controller.isVisible(), false);
+  assert.deepEqual(visibility, [false]);
+});
+
+test("player overlay activity resets the delay and reports only a hidden wake-up", () => {
+  const timer = createTimerHarness();
+  const controller = playerScreen.createOverlayController({
+    setTimeoutFn: timer.setTimeoutFn,
+    clearTimeoutFn: timer.clearTimeoutFn
+  });
+
+  controller.playing();
+  timer.advanceBy(2000);
+  assert.equal(controller.activity(), false);
+  assert.equal(timer.pendingCount(), 1);
+
+  timer.advanceBy(2999);
+  assert.equal(controller.isVisible(), true);
+  timer.advanceBy(1);
+  assert.equal(controller.isVisible(), false);
+
+  assert.equal(controller.activity(), true);
+  assert.equal(controller.isVisible(), true);
+  assert.equal(timer.pendingCount(), 1);
+});
+
+test("player overlay error remains visible and disables future hiding", () => {
+  const timer = createTimerHarness();
+  const visibility = [];
+  const controller = playerScreen.createOverlayController({
+    setTimeoutFn: timer.setTimeoutFn,
+    clearTimeoutFn: timer.clearTimeoutFn,
+    onVisibilityChange: (visible) => visibility.push(visible)
+  });
+
+  controller.playing();
+  timer.advanceBy(3000);
+  assert.equal(controller.isVisible(), false);
+
+  controller.error();
+  assert.equal(controller.isVisible(), true);
+  assert.equal(timer.pendingCount(), 0);
+  assert.deepEqual(visibility, [false, true]);
+
+  assert.equal(controller.activity(), false);
+  timer.advanceBy(6000);
+  assert.equal(controller.isVisible(), true);
+  assert.equal(timer.pendingCount(), 0);
+});
+
+test("destroying the player overlay controller cancels its timer", () => {
+  const timer = createTimerHarness();
+  const visibility = [];
+  const controller = playerScreen.createOverlayController({
+    setTimeoutFn: timer.setTimeoutFn,
+    clearTimeoutFn: timer.clearTimeoutFn,
+    onVisibilityChange: (visible) => visibility.push(visible)
+  });
+
+  controller.playing();
+  assert.equal(timer.pendingCount(), 1);
+  controller.destroy();
+  assert.equal(timer.pendingCount(), 0);
+
+  timer.advanceBy(6000);
+  assert.equal(controller.isVisible(), true);
+  assert.deepEqual(visibility, []);
+  assert.equal(controller.activity(), false);
 });
 
 test("player cleanup stops playback and removes the credential-bearing source", () => {
