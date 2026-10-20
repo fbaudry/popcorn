@@ -7,6 +7,12 @@ import kotlinx.serialization.json.JsonElement
 @Serializable
 data class XtreamAccountResponseDto(
     @SerialName("user_info") val userInfo: XtreamUserInfoDto? = null,
+    @SerialName("server_info") val serverInfo: XtreamServerInfoDto? = null,
+)
+
+@Serializable
+data class XtreamServerInfoDto(
+    val timezone: String? = null,
 )
 
 @Serializable
@@ -78,6 +84,13 @@ data class XtreamVodInfoDto(
     @SerialName("movie_image") val movieImage: String? = null,
     @SerialName("cover_big") val coverBig: String? = null,
     @SerialName("youtube_trailer") val youtubeTrailer: String? = null,
+    @SerialName("release_date") val releaseDateAlt: String? = null,
+    @SerialName("duration_secs") val durationSecs: JsonElement? = null,
+    @SerialName("duration_min") val durationMin: JsonElement? = null,
+    val duration: JsonElement? = null,
+    val director: JsonElement? = null,
+    val cast: JsonElement? = null,
+    @SerialName("backdrop_path") val backdropPath: JsonElement? = null,
 )
 
 @Serializable

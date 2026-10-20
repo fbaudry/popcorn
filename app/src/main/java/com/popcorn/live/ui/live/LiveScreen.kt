@@ -13,30 +13,35 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,19 +50,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.popcorn.live.catalog.LiveCategory
+import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.LiveChannel
-import com.popcorn.live.ui.components.CatalogSearchField
+import com.popcorn.live.ui.components.CatalogHeader
+import com.popcorn.live.ui.components.CatalogSidebar
+import com.popcorn.live.ui.components.TvActionButton
+import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.components.ChannelLogo
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
-import com.popcorn.live.ui.navigation.CatalogMenuItem
-import com.popcorn.live.ui.navigation.SectionSelector
-import com.popcorn.live.ui.theme.CyanDeep
 import com.popcorn.live.ui.theme.ElectricCyan
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.OutlineGhost
@@ -77,18 +80,41 @@ fun LiveScreen(
     onRefresh: () -> Unit,
     onChannelSelected: (LiveChannel) -> Unit,
     onFavoriteToggled: (LiveChannel) -> Unit,
+    programmeGuides: Map<Int, LiveProgrammeGuide> = emptyMap(),
+    onLoadProgrammes: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
+    val gridState = rememberLazyGridState()
+    var focusedId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var restoreFocus by rememberSaveable { mutableStateOf(false) }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
+    val currentId = focusedId?.takeIf { id -> state.visibleChannels.any { it.streamId == id } }
+        ?: state.visibleChannels.firstOrNull()?.streamId
+    val now = rememberProgrammeClock()
+    LaunchedEffect(currentId, now / 60_000) {
+        currentId?.let { onLoadProgrammes(it, false) }
+    }
+    if (showGuide) {
+        LiveGuideScreen(
+            channels = state.visibleChannels,
+            initialChannelId = currentId,
+            scope = state.menuItems.firstOrNull { it.id == state.selectedMenuItemId }?.title ?: "Toutes les chaînes",
+            guides = programmeGuides,
+            favoriteChannelIds = state.favoriteChannelIds,
+            onChannelFocused = { focusedId = it },
+            onChannelSelected = { restoreFocus = true; onChannelSelected(it) },
+            onFavoriteToggled = onFavoriteToggled,
+            onRefresh = { onLoadProgrammes(it, true) },
+            onBack = { showGuide = false; restoreFocus = true },
+        )
+        return
+    }
     Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Obsidian, Color(0xFF101827), Obsidian),
-                ),
-            )
+        modifier = Modifier.fillMaxSize()
+            .background(Brush.linearGradient(listOf(Obsidian, Color(0xFF101827), Obsidian)))
             .padding(horizontal = 22.dp, vertical = 18.dp),
     ) {
-        CategorySidebar(
+        CatalogSidebar(
+            section = AppSection.Live,
             menuItems = state.menuItems,
             selectedMenuItemId = state.selectedMenuItemId,
             selectedSection = selectedSection,
@@ -97,94 +123,53 @@ fun LiveScreen(
         )
         Spacer(Modifier.width(18.dp))
         Column(Modifier.fillMaxSize()) {
-            Header(
+            CatalogHeader(
+                title = "En direct",
+                searchPlaceholder = "Rechercher une chaîne",
                 searchQuery = state.searchQuery,
                 searchSuggestions = state.searchSuggestions,
+                isApproximateSearch = state.isApproximateSearch,
+                searchScope = state.menuItems.firstOrNull { it.id == state.selectedMenuItemId }?.title ?: "Toutes les chaînes",
+                resultCount = state.visibleChannels.size,
                 isRefreshing = state.isRefreshing,
                 refreshError = state.metadata.lastRefreshError,
                 hasCachedCatalog = state.categories.isNotEmpty() || state.visibleChannels.isNotEmpty(),
                 onSearchChanged = onSearchChanged,
                 onRefresh = onRefresh,
+                requestSearchFocusOnOpen = !restoreFocus,
+                actions = {
+                    TvActionButton("Guide TV", onClick = { showGuide = true })
+                },
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             when {
                 state.blockingError != null -> BlockingMessage(
-                    title = "Catalogue indisponible",
-                    message = state.blockingError,
+                    "Catalogue indisponible", "Vérifie la connexion, puis réessaie.",
+                    actionLabel = "Réessayer", onAction = onRefresh,
                 )
+                state.categories.isEmpty() && state.visibleChannels.isEmpty() && state.metadata.lastSuccessfulRefreshAt == null ->
+                    BlockingMessage("Chargement du catalogue", "Tes chaînes seront disponibles dans un instant.", isLoading = true)
                 state.visibleChannels.isEmpty() -> BlockingMessage(
-                    title = liveEmptyTitle(state),
-                    message = liveEmptyMessage(state),
+                    liveEmptyTitle(state), liveEmptyMessage(state),
+                    actionLabel = if (state.searchQuery.isNotBlank()) "Effacer la recherche" else "Toutes les chaînes",
+                    onAction = { if (state.searchQuery.isNotBlank()) onSearchChanged("") else onMenuItemSelected(CatalogMenuIds.ALL) },
                 )
-                else -> ChannelGrid(
-                    channels = state.visibleChannels,
-                    favoriteChannelIds = state.favoriteChannelIds,
-                    onChannelSelected = onChannelSelected,
-                    onFavoriteToggled = onFavoriteToggled,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategorySidebar(
-    menuItems: List<CatalogMenuItem>,
-    selectedMenuItemId: String,
-    selectedSection: AppSection,
-    onSectionSelected: (AppSection) -> Unit,
-    onMenuItemSelected: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .width(224.dp)
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(18.dp))
-            .background(SurfaceLow.copy(alpha = 0.86f))
-            .border(BorderStroke(1.dp, OutlineGhost), RoundedCornerShape(18.dp))
-            .padding(14.dp),
-    ) {
-        Text(
-            text = "POPCORN",
-            color = ElectricCyan,
-            style = MaterialTheme.typography.headlineLarge,
-            maxLines = 1,
-        )
-        Text(
-            text = "LIVE TV",
-            color = TextSecondary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(12.dp))
-        SectionSelector(
-            selectedSection = selectedSection,
-            onSectionSelected = onSectionSelected,
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "MENU",
-            color = TextSecondary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(9.dp))
-        if (menuItems.isEmpty()) {
-            Text(
-                text = "Waiting for catalog data",
-                color = TextSecondary,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 10.dp),
-            ) {
-                items(menuItems, key = { it.id }) { item ->
-                    SidebarItem(
-                        title = item.title,
-                        selected = item.id == selectedMenuItemId,
-                        onClick = { onMenuItemSelected(item.id) },
+                else -> {
+                    LiveProgrammePreview(
+                        channel = state.visibleChannels.firstOrNull { it.streamId == currentId },
+                        guide = programmeGuides[currentId],
+                        nowMillis = now,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    ChannelGrid(
+                        channels = state.visibleChannels,
+                        favoriteChannelIds = state.favoriteChannelIds,
+                        gridState = gridState,
+                        restoreChannelId = currentId.takeIf { restoreFocus },
+                        onFocusRestored = { restoreFocus = false },
+                        onChannelFocused = { focusedId = it },
+                        onChannelSelected = { restoreFocus = true; onChannelSelected(it) },
+                        onFavoriteToggled = onFavoriteToggled,
                     )
                 }
             }
@@ -193,188 +178,52 @@ private fun CategorySidebar(
 }
 
 @Composable
-private fun SidebarItem(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(14.dp)
-    val backgroundColor = when {
-        focused -> SurfaceHighest
-        selected -> ElectricCyan.copy(alpha = 0.18f)
-        else -> Color.Transparent
-    }
-    val borderColor = when {
-        focused -> ElectricCyan
-        selected -> ElectricCyan.copy(alpha = 0.36f)
-        else -> Color.Transparent
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .clip(shape)
-            .background(backgroundColor)
-            .border(BorderStroke(if (focused) 2.dp else 1.dp, borderColor), shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .focusable(interactionSource = interactionSource)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(20.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(if (selected || focused) ElectricCyan else Color.Transparent),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = title,
-            color = if (selected || focused) TextPrimary else TextSecondary,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun Header(
-    searchQuery: String,
-    searchSuggestions: List<String>,
-    isRefreshing: Boolean,
-    refreshError: String?,
-    hasCachedCatalog: Boolean,
-    onSearchChanged: (String) -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Live TV",
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.displayLarge,
-                    maxLines = 1,
-                )
-                Text(
-                    text = statusText(
-                        isRefreshing = isRefreshing,
-                        refreshError = refreshError,
-                        hasCachedCatalog = hasCachedCatalog,
-                    ),
-                    color = if (refreshError == null) TextSecondary else ElectricCyan,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            RefreshButton(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        CatalogSearchField(
-            searchQuery = searchQuery,
-            placeholder = "Rechercher une chaîne",
-            suggestions = searchSuggestions,
-            onSearchChanged = onSearchChanged,
-        )
-    }
-}
-
-@Composable
-private fun RefreshButton(
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(14.dp)
-    val background = if (focused) {
-        Brush.horizontalGradient(listOf(ElectricCyan, CyanDeep))
-    } else {
-        Brush.horizontalGradient(listOf(SurfaceHigh, SurfaceHigh))
-    }
-    val contentColor = if (focused) Color.Black else TextPrimary
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .width(48.dp)
-            .height(48.dp)
-            .clip(shape)
-            .background(background)
-            .border(
-                BorderStroke(if (focused) 2.dp else 1.dp, if (focused) ElectricCyan else OutlineGhost),
-                shape,
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onRefresh,
-            )
-            .focusable(interactionSource = interactionSource)
-            .semantics {
-                contentDescription = if (isRefreshing) {
-                    "Rafraîchissement en cours"
-                } else {
-                    "Rafraîchir"
-                }
-            },
-    ) {
-        if (isRefreshing) {
-            CircularProgressIndicator(
-                color = contentColor,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(20.dp),
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun ChannelGrid(
     channels: List<LiveChannel>,
     favoriteChannelIds: Set<Int>,
+    gridState: LazyGridState,
+    restoreChannelId: Int?,
+    onFocusRestored: () -> Unit,
+    onChannelFocused: (Int) -> Unit,
     onChannelSelected: (LiveChannel) -> Unit,
     onFavoriteToggled: (LiveChannel) -> Unit,
 ) {
+    val initialRestoreId = remember { restoreChannelId }
+    LaunchedEffect(Unit) {
+        initialRestoreId?.let { id ->
+            val index = channels.indexOfFirst { it.streamId == id }
+            if (index >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.key == id }) {
+                gridState.scrollToItem(index)
+            }
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 168.dp),
+        state = gridState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 20.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         items(channels, key = { it.streamId }) { channel ->
+            val requester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                if (initialRestoreId == channel.streamId) {
+                    repeat(4) {
+                        withFrameNanos { }
+                        if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                            onFocusRestored()
+                            return@LaunchedEffect
+                        }
+                    }
+                }
+            }
             ChannelCard(
                 channel = channel,
                 isFavorite = channel.streamId in favoriteChannelIds,
+                modifier = Modifier.focusRequester(requester).onFocusChanged {
+                    if (it.hasFocus) onChannelFocused(channel.streamId)
+                },
                 onChannelSelected = onChannelSelected,
                 onFavoriteToggled = onFavoriteToggled,
             )
@@ -385,6 +234,7 @@ private fun ChannelGrid(
 @Composable
 private fun ChannelCard(
     channel: LiveChannel,
+    modifier: Modifier = Modifier,
     isFavorite: Boolean,
     onChannelSelected: (LiveChannel) -> Unit,
     onFavoriteToggled: (LiveChannel) -> Unit,
@@ -399,7 +249,7 @@ private fun ChannelCard(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .height(132.dp)
             .clip(shape)
             .background(background)
@@ -449,7 +299,7 @@ private fun ChannelCard(
                 .padding(horizontal = 12.dp),
         ) {
             Text(
-                text = channel.name,
+                text = catalogDisplayTitle(channel.name),
                 color = TextPrimary,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
@@ -506,6 +356,9 @@ private fun FavoriteButton(
 private fun BlockingMessage(
     title: String,
     message: String,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
+    isLoading: Boolean = false,
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -517,6 +370,10 @@ private fun BlockingMessage(
             .padding(24.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (isLoading) {
+                CircularProgressIndicator(color = ElectricCyan, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.height(16.dp))
+            }
             Text(
                 text = title,
                 color = TextPrimary,
@@ -531,29 +388,24 @@ private fun BlockingMessage(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (actionLabel != null) {
+                Spacer(Modifier.height(18.dp))
+                TvActionButton(actionLabel, onAction)
+            }
         }
     }
 }
 
 private fun liveEmptyTitle(state: LiveUiState): String = when {
+    state.searchQuery.isNotBlank() -> "Aucun résultat"
     state.selectedMenuItemId == CatalogMenuIds.FAVORITES -> "Aucun favori"
     else -> "Aucune chaîne"
 }
 
 private fun liveEmptyMessage(state: LiveUiState): String = when {
-    state.searchQuery.isNotBlank() -> "Aucune chaîne live ne correspond à ta recherche."
+    state.searchQuery.isNotBlank() && state.selectedMenuItemId != CatalogMenuIds.ALL ->
+        "Aucun résultat dans cette sélection. Choisis « Toutes les chaînes » pour élargir la recherche."
+    state.searchQuery.isNotBlank() -> "Aucune chaîne ne correspond à ta recherche dans le catalogue."
     state.selectedMenuItemId == CatalogMenuIds.FAVORITES -> "Ajoute des chaînes avec l'étoile pour les retrouver ici."
     else -> "Rafraîchis le catalogue Xtream ou choisis une autre catégorie."
-}
-
-private fun statusText(
-    isRefreshing: Boolean,
-    refreshError: String?,
-    hasCachedCatalog: Boolean,
-): String = when {
-    isRefreshing -> "Rafraîchissement du catalogue Xtream"
-    refreshError != null && hasCachedCatalog -> "Chaînes en cache affichées. Dernier refresh échoué : $refreshError"
-    refreshError != null -> "Refresh échoué : $refreshError"
-    hasCachedCatalog -> "Catalogue prêt pour la navigation à la télécommande"
-    else -> "Chargement du catalogue Xtream"
 }

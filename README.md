@@ -36,8 +36,10 @@ Useful companion docs:
 ## Highlights
 
 - Live TV browsing with categories, search, favorites, and last-channel memory.
-- Fullscreen live playback with previous/next channel controls directly in the player.
-- Movies and series catalogs with poster artwork, details, episode selection, and resume progress.
+- Live programme guide with now/next, schedules, and remote channel zapping.
+- Movie and series details with resume, watched episodes, and next-episode playback.
+- Local catalog search with accent handling and a bounded typo fallback.
+- Catalog scroll and focus restoration when returning from details or playback.
 - Fire TV friendly launcher assets, banner, and leanback support.
 - Local Room cache for catalogs, favorites, playback progress, and user library state.
 - Media3/ExoPlayer playback with HLS support.

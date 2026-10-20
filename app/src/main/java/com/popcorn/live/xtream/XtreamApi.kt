@@ -17,6 +17,8 @@ interface XtreamApi {
     suspend fun seriesCategories(): List<XtreamMediaCategoryDto>
     suspend fun series(categoryId: String? = null): List<XtreamSeriesDto>
     suspend fun seriesInfo(seriesId: Int): XtreamSeriesInfoResponseDto
+    suspend fun shortEpg(streamId: Int, limit: Int = 12): XtreamEpgResponseDto = XtreamEpgResponseDto()
+    suspend fun epg(streamId: Int): XtreamEpgResponseDto = XtreamEpgResponseDto()
 }
 
 class OkHttpXtreamApi(
@@ -51,6 +53,12 @@ class OkHttpXtreamApi(
 
     override suspend fun seriesInfo(seriesId: Int): XtreamSeriesInfoResponseDto =
         getJson(urlFactory.seriesInfoUrl(seriesId))
+
+    override suspend fun shortEpg(streamId: Int, limit: Int): XtreamEpgResponseDto =
+        getJson(urlFactory.shortEpgUrl(streamId, limit))
+
+    override suspend fun epg(streamId: Int): XtreamEpgResponseDto =
+        getJson(urlFactory.epgUrl(streamId))
 
     private suspend inline fun <reified T> getJson(url: String): T = withContext(ioDispatcher) {
         val request = Request.Builder().url(url).get().build()

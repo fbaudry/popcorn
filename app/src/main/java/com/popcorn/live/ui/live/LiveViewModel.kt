@@ -3,9 +3,13 @@ package com.popcorn.live.ui.live
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.popcorn.live.catalog.CatalogMetadata
+import com.popcorn.live.catalog.CatalogSearchQuery
 import com.popcorn.live.catalog.LiveCatalogRepository
 import com.popcorn.live.catalog.LiveCategory
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveProgrammeGuide
+import com.popcorn.live.catalog.LiveProgrammeRepository
+import com.popcorn.live.catalog.SearchableCatalog
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.CatalogMenuItem
 import com.popcorn.live.ui.navigation.CatalogMenuItemType
@@ -13,9 +17,17 @@ import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.UserLibraryRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,8 +36,33 @@ class LiveViewModel(
     private val repository: LiveCatalogRepository,
     private val userLibraryRepository: UserLibraryRepository,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val programmeRepository: LiveProgrammeRepository? = null,
 ) : ViewModel() {
-    private val selectedMenuItemId = MutableStateFlow(CatalogMenuIds.FAVORITES)
+    val programmeGuides: StateFlow<Map<Int, LiveProgrammeGuide>> =
+        programmeRepository?.guides ?: MutableStateFlow<Map<Int, LiveProgrammeGuide>>(emptyMap()).asStateFlow()
+    private var programmeDebounce: Job? = null
+    private val programmeLoads = mutableMapOf<Int, Job>()
+
+    fun loadProgrammes(streamId: Int, forceRefresh: Boolean = false) {
+        val programmes = programmeRepository ?: return
+        programmeDebounce?.cancel()
+        programmeDebounce = viewModelScope.launch {
+            if (!forceRefresh) delay(180)
+            if (programmeLoads[streamId]?.isActive == true) return@launch
+            // A started request may serve the player immediately after the guide.
+            // Only cancel the focus debounce; let in-flight requests finish into the cache.
+            val load = viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    withContext(dispatcher) { programmes.load(streamId, forceRefresh) }
+                } finally {
+                    programmeLoads.remove(streamId)
+                }
+            }
+            programmeLoads[streamId] = load
+            load.start()
+        }
+    }
+    private val selectedMenuItemId = MutableStateFlow(CatalogMenuIds.ALL)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val controls = combine(
@@ -42,7 +79,7 @@ class LiveViewModel(
 
     val uiState = combine(
         repository.categories,
-        repository.channels,
+        repository.channels.distinctUntilChanged().map { channels -> SearchableCatalog(channels, LiveChannel::name) },
         repository.metadata,
         userLibraryRepository.favorites(LibraryItemKind.Live),
         userLibraryRepository.lastPlayback(LibraryItemKind.Live),
@@ -51,13 +88,13 @@ class LiveViewModel(
         @Suppress("UNCHECKED_CAST")
         buildUiState(
             categories = values[0] as List<LiveCategory>,
-            channels = values[1] as List<LiveChannel>,
+            catalog = values[1] as SearchableCatalog<LiveChannel>,
             metadata = values[2] as CatalogMetadata,
             favoriteIds = values[3] as Set<String>,
             lastPlaybackId = values[4] as String?,
             controls = values[5] as LiveControls,
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveUiState())
+    }.flowOn(dispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, LiveUiState())
 
     init {
         refresh(silent = true)
@@ -72,6 +109,9 @@ class LiveViewModel(
     }
 
     fun onSearchChanged(query: String) {
+        if (query.isNotBlank()) {
+            selectedMenuItemId.value = CatalogMenuIds.ALL
+        }
         searchQuery.value = query
     }
 
@@ -114,30 +154,28 @@ class LiveViewModel(
 
     private fun buildUiState(
         categories: List<LiveCategory>,
-        channels: List<LiveChannel>,
+        catalog: SearchableCatalog<LiveChannel>,
         metadata: CatalogMetadata,
         favoriteIds: Set<String>,
         lastPlaybackId: String?,
         controls: LiveControls,
     ): LiveUiState {
+        val channels = catalog.items
         val menuItems = liveMenuItems(categories)
         val selectedMenuId = controls.selectedMenuItemId
             .takeIf { id -> menuItems.any { item -> item.id == id } }
-            ?: CatalogMenuIds.FAVORITES
+            ?: CatalogMenuIds.ALL
         val selectedCategoryId = CatalogMenuIds.categoryId(selectedMenuId)
         val favoriteChannelIds = favoriteIds.mapNotNull(String::toIntOrNull).toSet()
-        val normalizedQuery = controls.searchQuery.trim()
-        val visibleChannels = channels
+        val query = CatalogSearchQuery(controls.searchQuery)
+        val searchResult = catalog.search(query)
+        val visibleChannels = searchResult.items
             .filter { channel ->
                 when {
                     selectedMenuId == CatalogMenuIds.FAVORITES -> channel.streamId in favoriteChannelIds
                     selectedCategoryId != null -> channel.categoryId == selectedCategoryId
                     else -> true
                 }
-            }
-            .filter { channel ->
-                normalizedQuery.isBlank() ||
-                    channel.name.contains(normalizedQuery, ignoreCase = true)
             }
             .let { filteredChannels ->
                 val lastLiveChannelId = lastPlaybackId?.toIntOrNull()
@@ -157,8 +195,9 @@ class LiveViewModel(
             selectedMenuItemId = selectedMenuId,
             selectedCategoryId = selectedCategoryId,
             searchQuery = controls.searchQuery,
+            isApproximateSearch = searchResult.isApproximate && visibleChannels.isNotEmpty(),
             searchSuggestions = searchSuggestions(
-                query = normalizedQuery,
+                query = query,
                 names = visibleChannels.map { channel -> channel.name },
             ),
             metadata = metadata,
@@ -171,6 +210,11 @@ class LiveViewModel(
 
     private fun liveMenuItems(categories: List<LiveCategory>): List<CatalogMenuItem> =
         listOf(
+            CatalogMenuItem(
+                id = CatalogMenuIds.ALL,
+                title = "Toutes les chaînes",
+                type = CatalogMenuItemType.All,
+            ),
             CatalogMenuItem(
                 id = CatalogMenuIds.FAVORITES,
                 title = "Favoris",
@@ -186,16 +230,15 @@ class LiveViewModel(
         }
 
     private fun searchSuggestions(
-        query: String,
+        query: CatalogSearchQuery,
         names: List<String>,
     ): List<String> {
-        if (query.isBlank()) {
+        if (query.isBlank) {
             return emptyList()
         }
 
         return names
             .asSequence()
-            .filter { name -> name.contains(query, ignoreCase = true) }
             .distinctBy { name -> name.lowercase() }
             .take(MAX_SEARCH_SUGGESTIONS)
             .toList()

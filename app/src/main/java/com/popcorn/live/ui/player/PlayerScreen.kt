@@ -5,50 +5,50 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.BehindLiveWindowException
 import androidx.media3.ui.PlayerView
 import com.popcorn.live.R
-import com.popcorn.live.ui.components.ChannelLogo
-import com.popcorn.live.ui.theme.ElectricCyan
-import com.popcorn.live.ui.theme.OutlineGhost
-import com.popcorn.live.ui.theme.TextPrimary
+import com.popcorn.live.ui.components.TvActionButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -59,11 +59,10 @@ data class PlayerContent(
     val label: String,
 )
 
-data class LiveChannelControls(
-    val canChangeChannel: Boolean,
-    val onPreviousChannel: () -> Unit,
-    val onNextChannel: () -> Unit,
-)
+/** Kept above individual player sessions so a held zap key stays consumed until release. */
+class LiveRemoteInputState {
+    var consumedKey by mutableStateOf<Key?>(null)
+}
 
 @Composable
 @OptIn(UnstableApi::class)
@@ -74,24 +73,75 @@ fun PlayerScreen(
     liveChannelControls: LiveChannelControls? = null,
     startPositionMillis: Long = 0L,
     onPlaybackProgress: (positionMillis: Long, durationMillis: Long) -> Unit = { _, _ -> },
+    onPlaybackEnded: () -> Unit = {},
+    episodeControls: EpisodeControls? = null,
+    liveRemoteInputState: LiveRemoteInputState? = null,
 ) {
-    BackHandler(onBack = onBack)
-
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isLive = liveChannelControls != null
     var errorMessage by remember(content.key) { mutableStateOf<String?>(null) }
-    val controlsVisibleState = remember { mutableStateOf(true) }
-    val controlsVisible by controlsVisibleState
+    var hasEnded by remember(content.key) { mutableStateOf(false) }
+    var playbackState by remember(content.key) { mutableIntStateOf(Player.STATE_IDLE) }
+    var isPlaying by remember(content.key) { mutableStateOf(false) }
+    var wantsToPlay by remember(content.key) { mutableStateOf(true) }
+    var liveControlsVisible by remember(content.key) { mutableStateOf(true) }
+    var showTrackSelection by remember(content.key) { mutableStateOf(false) }
+    var trackSelection by remember(content.key) { mutableStateOf(PlayerTrackSelectionState()) }
+    var interactionVersion by remember { mutableIntStateOf(0) }
+    // Consume the matching release as well: opening controls must not also click Pause.
+    val remoteInput = liveRemoteInputState ?: remember { LiveRemoteInputState() }
+    val liveFocus = remember { FocusRequester() }
+    val nativeControlsVisible = remember { mutableStateOf(true) }
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    var showLoading by remember(content.key) { mutableStateOf(false) }
+    val showingEpisodeEnd = hasEnded && episodeControls != null
+    val closeTrackSelection: () -> Unit = {
+        showTrackSelection = false
+        liveControlsVisible = true
+        interactionVersion++
+    }
+    BackHandler { if (showTrackSelection) closeTrackSelection() else onBack() }
     val player = remember(content.key) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
-
-        ExoPlayer.Builder(context)
-            .setRenderersFactory(renderersFactory)
-            .build()
+        ExoPlayer.Builder(context).setRenderersFactory(renderersFactory).build()
     }
 
+    // These callbacks belong to this playback session, including its final disposal write.
     DisposableEffect(player, urls) {
         val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                playbackState = state
+                if (state == Player.STATE_READY) hasEnded = false
+                if (state == Player.STATE_ENDED && !hasEnded) {
+                    hasEnded = true
+                    if (isLive) {
+                        errorMessage = "Le direct s’est arrêté. Réessaie pour te reconnecter."
+                        liveControlsVisible = true
+                    } else {
+                        reportPlaybackProgress(player, onPlaybackProgress)
+                        onPlaybackEnded()
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                wantsToPlay = playWhenReady
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                trackSelection = playerTrackSelectionState(tracks, player.trackSelectionParameters)
+            }
+
+            override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+                trackSelection = playerTrackSelectionState(player.currentTracks, parameters)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (error.hasCause<BehindLiveWindowException>()) {
                     errorMessage = null
@@ -100,106 +150,223 @@ fun PlayerScreen(
                     player.playWhenReady = true
                     return
                 }
-
-                errorMessage = "Flux illisible"
+                // Provider URLs include credentials. Only safe, curated messages reach the UI.
+                errorMessage = playbackErrorMessage(error.errorCode)
             }
         }
-
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
-            reportPlaybackProgress(player, onPlaybackProgress)
+            if (!hasEnded) reportPlaybackProgress(player, onPlaybackProgress)
             player.release()
         }
     }
 
+    DisposableEffect(player, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                if (!hasEnded) reportPlaybackProgress(player, onPlaybackProgress)
+                player.pause()
+                liveControlsVisible = true
+                playerView?.showController()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(content.key, urls.url, startPositionMillis) {
         errorMessage = null
-        controlsVisibleState.value = true
-        player.setMediaItem(
-            MediaItem.fromUri(urls.url),
-            startPositionMillis.coerceAtLeast(0L),
-        )
+        liveControlsVisible = true
+        nativeControlsVisible.value = true
+        player.setMediaItem(MediaItem.fromUri(urls.url), startPositionMillis.coerceAtLeast(0L))
         player.prepare()
         player.playWhenReady = true
     }
-
     LaunchedEffect(player, content.key) {
         while (isActive) {
             delay(PROGRESS_REPORT_INTERVAL_MILLIS)
-            reportPlaybackProgress(player, onPlaybackProgress)
+            if (!hasEnded) reportPlaybackProgress(player, onPlaybackProgress)
+        }
+    }
+    LaunchedEffect(playbackState, errorMessage) {
+        showLoading = false
+        if (errorMessage == null && (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING)) {
+            delay(LOADING_INDICATOR_DELAY_MILLIS)
+            showLoading = true
+        }
+    }
+    LaunchedEffect(errorMessage, showingEpisodeEnd) {
+        if (errorMessage != null || showingEpisodeEnd) showTrackSelection = false
+    }
+    LaunchedEffect(isLive, liveControlsVisible, interactionVersion, isPlaying, errorMessage, showTrackSelection) {
+        if (isLive && liveControlsVisible && isPlaying && errorMessage == null && !showTrackSelection) {
+            delay(LIVE_CONTROLS_TIMEOUT_MILLIS)
+            liveControlsVisible = false
+        }
+    }
+    LaunchedEffect(isLive, liveControlsVisible, errorMessage, showingEpisodeEnd, showTrackSelection) {
+        if (errorMessage == null && !showingEpisodeEnd && !showTrackSelection) {
+            withFrameNanos { }
+            if (isLive && !liveControlsVisible) {
+                liveFocus.requestFocus()
+            } else if (!isLive) {
+                playerView?.requestFocus()
+            }
         }
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black),
+        modifier = Modifier.fillMaxSize().background(Color.Black)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyUp && remoteInput.consumedKey == event.key) {
+                    remoteInput.consumedKey = null
+                    return@onPreviewKeyEvent true
+                }
+                if (event.type == KeyEventType.KeyDown && remoteInput.consumedKey == event.key && event.nativeKeyEvent.repeatCount > 0) {
+                    return@onPreviewKeyEvent true
+                }
+                if (!isLive || errorMessage != null || event.type != KeyEventType.KeyDown) {
+                    return@onPreviewKeyEvent false
+                }
+                interactionVersion++
+                val nativeKey = event.nativeKeyEvent
+                when (nativeKey.keyCode) {
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (nativeKey.repeatCount == 0) player.playWhenReady = !player.playWhenReady
+                        liveControlsVisible = true
+                        remoteInput.consumedKey = event.key
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        player.playWhenReady = nativeKey.keyCode == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                        liveControlsVisible = true
+                        remoteInput.consumedKey = event.key
+                        true
+                    }
+                    else -> {
+                        if (liveControlsVisible || showTrackSelection) return@onPreviewKeyEvent false
+                        val previous = event.key == Key.DirectionUp
+                        val next = event.key == Key.DirectionDown
+                        val wake = previous || next || event.key == Key.DirectionCenter ||
+                            event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                            event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                        if (wake) {
+                            remoteInput.consumedKey = event.key
+                            if (nativeKey.repeatCount == 0 && liveChannelControls.canChangeChannel && (previous || next)) {
+                                if (previous) liveChannelControls.onPreviousChannel() else liveChannelControls.onNextChannel()
+                            } else if (nativeKey.repeatCount == 0) {
+                                liveControlsVisible = true
+                            }
+                        }
+                        wake
+                    }
+                }
+            }
+            .focusRequester(liveFocus)
+            .focusable(enabled = isLive && errorMessage == null && !showTrackSelection),
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
-                val layoutId = if (liveChannelControls == null) {
-                    R.layout.popcorn_player_view
-                } else {
-                    R.layout.popcorn_live_player_view
-                }
-                (LayoutInflater.from(viewContext).inflate(layoutId, null) as PlayerView).apply {
+                (LayoutInflater.from(viewContext).inflate(R.layout.popcorn_player_view, null) as PlayerView).apply {
                     this.player = player
                     setEnableComposeSurfaceSyncWorkaround(true)
                     keepScreenOn = true
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    isFocusable = true
-                    isFocusableInTouchMode = true
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     controllerShowTimeoutMs = 3_500
-                    if (liveChannelControls != null) {
-                        setShowPreviousButton(false)
-                        setShowRewindButton(false)
-                        setShowFastForwardButton(false)
-                        setShowNextButton(false)
-                        configureLiveChannelControls(liveChannelControls)
-                    }
-                    syncControllerVisibility(controlsVisibleState)
-                    post { requestFocus() }
+                    setShowPreviousButton(false)
+                    setShowNextButton(false)
+                    setShowSubtitleButton(!isLive)
+                    syncControllerVisibility(nativeControlsVisible)
+                    playerView = this
+                    if (!isLive) post { requestFocus() }
                 }
             },
-            update = { playerView ->
-                playerView.player = player
-                playerView.configureLiveChannelControls(liveChannelControls)
-                playerView.syncControllerVisibility(controlsVisibleState)
+            onRelease = { released ->
+                released.player = null
+                if (playerView === released) playerView = null
+            },
+            update = { view ->
+                val nativeControlsEnabled = !isLive && !showingEpisodeEnd && errorMessage == null && !showTrackSelection
+                view.useController = nativeControlsEnabled
+                view.isFocusable = nativeControlsEnabled
+                view.isFocusableInTouchMode = nativeControlsEnabled
+                view.descendantFocusability = if (nativeControlsEnabled) ViewGroup.FOCUS_BEFORE_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                view.importantForAccessibility = if (nativeControlsEnabled) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                view.player = player
+                view.syncControllerVisibility(nativeControlsVisible)
             },
         )
-        if (controlsVisible) {
-            PlayerChannelOverlay(
+        if (showLoading && errorMessage == null && !showingEpisodeEnd) PlaybackLoadingOverlay()
+        if (liveChannelControls != null && liveControlsVisible && errorMessage == null && !showTrackSelection) {
+            LivePlaybackOverlay(
                 content = content,
-                errorMessage = errorMessage,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(24.dp),
+                controls = liveChannelControls,
+                isPlaying = wantsToPlay,
+                onTogglePlay = { player.playWhenReady = !player.playWhenReady },
+                onBack = onBack,
+                onTrackSelection = if (trackSelection.hasAvailableTracks) {
+                    { showTrackSelection = true }
+                } else null,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else if (!isLive && nativeControlsVisible.value && errorMessage == null && !showingEpisodeEnd) {
+            PlayerTitleOverlay(
+                content,
+                Modifier.align(Alignment.TopStart).padding(24.dp)
+                    .widthIn(max = if (episodeControls?.nextEpisodeLabel != null) 580.dp else 900.dp),
+            )
+            if (!hasEnded && episodeControls?.nextEpisodeLabel != null) {
+                TvActionButton(
+                    label = "Suivant · ${episodeControls.nextEpisodeLabel}",
+                    onClick = {
+                        reportPlaybackProgress(player, onPlaybackProgress)
+                        episodeControls.onNextEpisode()
+                    },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(24.dp).widthIn(max = 330.dp),
+                )
+            }
+        }
+        errorMessage?.let { message ->
+            PlaybackFailureOverlay(
+                message = message,
+                onRetry = {
+                    errorMessage = null
+                    hasEnded = false
+                    liveControlsVisible = true
+                    if (isLive) player.seekToDefaultPosition()
+                    player.prepare()
+                    player.playWhenReady = true
+                },
+                onBack = onBack,
+                onNextChannel = liveChannelControls?.takeIf { it.canChangeChannel }?.onNextChannel,
+            )
+        }
+        if (showingEpisodeEnd) EpisodePlaybackEnd(episodeControls, onBack)
+        if (showTrackSelection && errorMessage == null && !showingEpisodeEnd) {
+            PlayerTrackSelectionPanel(
+                state = trackSelection,
+                onTrackSelected = { player.selectPlaybackTrack(it) },
+                onSubtitlesDisabled = { player.disablePlaybackSubtitles() },
+                onBack = closeTrackSelection,
             )
         }
     }
 }
 
 @OptIn(UnstableApi::class)
-private fun PlayerView.syncControllerVisibility(controlsVisibleState: MutableState<Boolean>) {
-    setControllerVisibilityListener(
-        PlayerView.ControllerVisibilityListener { visibility ->
-            controlsVisibleState.value = visibility == View.VISIBLE
-        },
-    )
-    controlsVisibleState.value = isControllerFullyVisible
+private fun PlayerView.syncControllerVisibility(visible: MutableState<Boolean>) {
+    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+        visible.value = visibility == View.VISIBLE
+    })
+    visible.value = isControllerFullyVisible
 }
 
 private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
     var current: Throwable? = this
     while (current != null) {
-        if (current is T) {
-            return true
-        }
+        if (current is T) return true
         current = current.cause
     }
     return false
@@ -209,72 +376,23 @@ private fun reportPlaybackProgress(
     player: Player,
     onPlaybackProgress: (positionMillis: Long, durationMillis: Long) -> Unit,
 ) {
-    onPlaybackProgress(
-        player.currentPosition.coerceAtLeast(0L),
-        player.duration.coerceAtLeast(0L),
-    )
+    onPlaybackProgress(player.currentPosition.coerceAtLeast(0L), player.duration.coerceAtLeast(0L))
 }
 
-private fun PlayerView.configureLiveChannelControls(controls: LiveChannelControls?) {
-    val previousButton = findViewById<View>(R.id.popcorn_channel_previous) ?: return
-    val nextButton = findViewById<View>(R.id.popcorn_channel_next) ?: return
-    val enabled = controls?.canChangeChannel == true
-
-    previousButton.isEnabled = enabled
-    previousButton.isFocusable = enabled
-    previousButton.alpha = if (enabled) 1f else DISABLED_CONTROL_ALPHA
-    previousButton.setOnClickListener {
-        controls?.onPreviousChannel?.invoke()
-    }
-
-    nextButton.isEnabled = enabled
-    nextButton.isFocusable = enabled
-    nextButton.alpha = if (enabled) 1f else DISABLED_CONTROL_ALPHA
-    nextButton.setOnClickListener {
-        controls?.onNextChannel?.invoke()
-    }
+internal fun playbackErrorMessage(errorCode: Int): String = when (errorCode) {
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+        "Connexion au serveur impossible. Vérifie la connexion Internet, puis réessaie."
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+        "Cette vidéo est momentanément indisponible auprès de ton fournisseur."
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ->
+        "Le format de cette vidéo ne peut pas être lu sur cet appareil."
+    else -> "La vidéo ne peut pas être chargée. Tu peux réessayer ou revenir au catalogue."
 }
 
-private const val DISABLED_CONTROL_ALPHA = 0.36f
 private const val PROGRESS_REPORT_INTERVAL_MILLIS = 5_000L
-
-@Composable
-private fun PlayerChannelOverlay(
-    content: PlayerContent,
-    errorMessage: String?,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black.copy(alpha = 0.62f))
-            .border(BorderStroke(1.dp, OutlineGhost), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        ChannelLogo(
-            name = content.title,
-            imageUrl = content.imageUrl,
-            modifier = Modifier.size(36.dp),
-            cornerRadius = 9.dp,
-            contentPadding = 4.dp,
-        )
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(
-                text = content.title,
-                color = TextPrimary,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = errorMessage ?: content.label,
-                color = ElectricCyan,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-            )
-        }
-    }
-}
+private const val LIVE_CONTROLS_TIMEOUT_MILLIS = 5_000L
+private const val LOADING_INDICATOR_DELAY_MILLIS = 650L

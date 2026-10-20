@@ -24,13 +24,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.ui.theme.CyanDeep
 import com.popcorn.live.ui.theme.ElectricCyan
-import com.popcorn.live.ui.theme.OutlineGhost
-import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -42,7 +42,7 @@ fun SectionSelector(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
         AppSection.entries.forEach { section ->
@@ -68,8 +68,8 @@ private fun SectionButton(
     val shape = RoundedCornerShape(12.dp)
     val background = when {
         focused -> Brush.horizontalGradient(listOf(ElectricCyan, CyanDeep))
-        selected -> Brush.horizontalGradient(listOf(ElectricCyan.copy(alpha = 0.24f), SurfaceHighest))
-        else -> Brush.horizontalGradient(listOf(SurfaceHigh, SurfaceHigh))
+        selected -> Brush.horizontalGradient(listOf(ElectricCyan.copy(alpha = 0.16f), SurfaceHighest))
+        else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
     }
     val contentColor = if (focused) Color.Black else if (selected) TextPrimary else TextSecondary
 
@@ -77,11 +77,11 @@ private fun SectionButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
-            .height(38.dp)
+            .height(40.dp)
             .clip(shape)
             .background(background)
             .border(
-                BorderStroke(if (focused) 2.dp else 1.dp, if (focused || selected) ElectricCyan else OutlineGhost),
+                BorderStroke(2.dp, if (focused) ElectricCyan else Color.Transparent),
                 shape,
             )
             .clickable(
@@ -91,6 +91,7 @@ private fun SectionButton(
                 onClick = { onSectionSelected(section) },
             )
             .focusable(interactionSource = interactionSource)
+            .semantics { this.selected = selected }
             .padding(horizontal = 5.dp),
     ) {
         Text(

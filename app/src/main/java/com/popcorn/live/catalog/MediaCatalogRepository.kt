@@ -2,6 +2,7 @@ package com.popcorn.live.catalog
 
 import com.popcorn.live.xtream.XtreamApi
 import com.popcorn.live.xtream.XtreamNormalizer
+import com.popcorn.live.xtream.XtreamMovieNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
@@ -30,6 +31,13 @@ class MediaCatalogRepository(
     fun items(kind: MediaKind): Flow<List<MediaItem>> = store.items(kind)
 
     fun metadata(kind: MediaKind): Flow<CatalogMetadata> = store.metadata(kind)
+
+    suspend fun movieDetails(movie: MediaItem): MovieDetails {
+        require(movie.kind == MediaKind.Movies) {
+            "Movie details can only be loaded for movie media items."
+        }
+        return XtreamMovieNormalizer.details(api.vodInfo(movie.id), movie)
+    }
 
     suspend fun refresh(kind: MediaKind): RefreshResult {
         return try {

@@ -83,6 +83,22 @@ class XtreamUrlFactoryTest {
     }
 
     @Test
+    fun epgUrlsTargetTheSelectedStreamAndBoundShortListingLimit() {
+        assertEquals(
+            "${factory.accountInfoUrl()}&action=get_simple_data_table&stream_id=42",
+            factory.epgUrl(42),
+        )
+        assertEquals(
+            "${factory.accountInfoUrl()}&action=get_short_epg&stream_id=42&limit=12",
+            factory.shortEpgUrl(42),
+        )
+        assertEquals(
+            "${factory.accountInfoUrl()}&action=get_short_epg&stream_id=42&limit=100",
+            factory.shortEpgUrl(42, limit = Int.MAX_VALUE),
+        )
+    }
+
+    @Test
     fun mediaPlaybackUrlsUseMovieAndSeriesPaths() {
         assertEquals(
             "https://iptv.example.com:8080/movie/Mike/1234/42.mkv",

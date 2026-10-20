@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -63,13 +64,35 @@ class RoomMigrationBaselineTest {
 
     @Test
     fun userLibrarySchemaVersionOneOpensAsLatest() {
-        userHelper.createDatabase(USER_DATABASE_NAME, 1).close()
+        userHelper.createDatabase(USER_DATABASE_NAME, 1).apply {
+            execSQL("INSERT INTO favorites VALUES ('series', '42', 100)")
+            execSQL("INSERT INTO playback_progress VALUES ('series', 'episode-1', '42', 'Une histoire', NULL, 'mp4', 90000, 2400000, 200)")
+            execSQL("INSERT INTO last_playback VALUES ('live', '7', 300)")
+            close()
+        }
+
+        userHelper.runMigrationsAndValidate(USER_DATABASE_NAME, 2, true, PopcornUserDatabase.MIGRATION_1_2).apply {
+            query("SELECT itemId FROM favorites").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("42", cursor.getString(0))
+            }
+            query("SELECT positionMillis FROM playback_progress").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(90_000L, cursor.getLong(0))
+            }
+            query("SELECT itemId FROM last_playback").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("7", cursor.getString(0))
+            }
+            query("SELECT * FROM watched_episodes").use { assertEquals(0, it.count) }
+            close()
+        }
 
         val database = Room.databaseBuilder(
             ApplicationProvider.getApplicationContext(),
             PopcornUserDatabase::class.java,
             USER_DATABASE_NAME,
-        ).build()
+        ).addMigrations(PopcornUserDatabase.MIGRATION_1_2).build()
         try {
             database.openHelper.writableDatabase
         } finally {

@@ -7,11 +7,13 @@ interface UserLibraryStore {
     fun favorites(kind: LibraryItemKind): Flow<Set<String>>
     fun progress(kind: LibraryItemKind): Flow<List<PlaybackProgress>>
     fun lastPlayback(kind: LibraryItemKind): Flow<String?>
+    fun watchedEpisodeIds(): Flow<Set<String>>
 
     suspend fun isFavorite(kind: LibraryItemKind, itemId: String): Boolean
     suspend fun setFavorite(kind: LibraryItemKind, itemId: String, favorite: Boolean)
     suspend fun recordProgress(progress: PlaybackProgress)
     suspend fun recordLastPlayback(kind: LibraryItemKind, itemId: String)
+    suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean)
 }
 
 class UserLibraryRepository(
@@ -28,6 +30,12 @@ class UserLibraryRepository(
         }
 
     fun lastPlayback(kind: LibraryItemKind): Flow<String?> = store.lastPlayback(kind)
+
+    fun watchedEpisodeIds(): Flow<Set<String>> = store.watchedEpisodeIds()
+
+    suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean) {
+        store.setEpisodeWatched(seriesId, episodeId, watched)
+    }
 
     suspend fun toggleFavorite(kind: LibraryItemKind, itemId: String) {
         val nextFavorite = !store.isFavorite(kind, itemId)

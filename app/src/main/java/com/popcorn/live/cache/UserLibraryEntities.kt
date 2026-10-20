@@ -31,6 +31,13 @@ data class LastPlaybackEntity(
     val updatedAtMillis: Long,
 )
 
+@Entity(tableName = "watched_episodes", primaryKeys = ["episodeId"])
+data class WatchedEpisodeEntity(
+    val episodeId: String,
+    val seriesId: String,
+    val watchedAtMillis: Long,
+)
+
 fun PlaybackProgress.toEntity() = PlaybackProgressEntity(
     kind = kind.storageKey,
     itemId = itemId,

@@ -5,11 +5,13 @@ import com.popcorn.live.catalog.LiveCatalogRepository
 import com.popcorn.live.catalog.LiveCatalogStore
 import com.popcorn.live.catalog.LiveCategory
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveProgrammeRepository
 import com.popcorn.live.test.fakeUserLibraryRepository
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.xtream.XtreamAccountResponseDto
 import com.popcorn.live.xtream.XtreamApi
+import com.popcorn.live.xtream.XtreamEpgResponseDto
 import com.popcorn.live.xtream.XtreamLiveCategoryDto
 import com.popcorn.live.xtream.XtreamLiveStreamDto
 import com.popcorn.live.xtream.XtreamMediaCategoryDto
@@ -25,6 +27,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -32,13 +35,52 @@ import kotlinx.coroutines.test.resetMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveViewModelTest {
     @Test
-    fun selectedCategoryDefaultsToFirstCachedCategory() = runTest {
+    fun openingPlayerWhileGuideLoadsKeepsTheSameProgrammeRequest() = runTest {
+        withMainDispatcher { dispatcher ->
+            val categories = listOf(LiveCategory("news", "News", 0))
+            val channels = listOf(LiveChannel(1, "One", "news", null, "live", null, 0))
+            val response = CompletableDeferred<XtreamEpgResponseDto>()
+            var requests = 0
+            val api = object : XtreamApi by MirroringXtreamApi(categories, channels) {
+                override suspend fun epg(streamId: Int): XtreamEpgResponseDto {
+                    requests++
+                    return response.await()
+                }
+            }
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(categories, channels),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+                programmeRepository = LiveProgrammeRepository(api, dispatcher),
+            )
+            viewModel.loadProgrammes(1)
+            advanceTimeBy(181)
+            runCurrent()
+            assertTrue(viewModel.programmeGuides.value[1]?.isLoading == true)
+
+            // Entering the player requests the focused channel again before EPG has arrived.
+            viewModel.loadProgrammes(1)
+            advanceTimeBy(181)
+            runCurrent()
+            assertEquals(1, requests)
+
+            response.complete(XtreamEpgResponseDto())
+            advanceUntilIdle()
+            assertFalse(viewModel.programmeGuides.value.getValue(1).isLoading)
+            assertNotNull(viewModel.programmeGuides.value.getValue(1).refreshedAtMillis)
+            assertNull(viewModel.programmeGuides.value.getValue(1).errorMessage)
+        }
+    }
+
+    @Test
+    fun fullCatalogIsVisibleOnStartupWithoutFavorites() = runTest {
         withMainDispatcher { dispatcher ->
             val categories = listOf(
                 LiveCategory("news", "News", 0),
@@ -59,9 +101,10 @@ class LiveViewModelTest {
 
             advanceUntilIdle()
 
-            assertEquals(CatalogMenuIds.FAVORITES, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.menuItems.first().id)
             assertNull(viewModel.uiState.value.selectedCategoryId)
-            assertTrue(viewModel.uiState.value.visibleChannels.isEmpty())
+            assertEquals(listOf("France 24", "Eurosport"), viewModel.uiState.value.visibleChannels.map { it.name })
 
             viewModel.onMenuItemSelected(CatalogMenuIds.category("news"))
             advanceUntilIdle()
@@ -85,17 +128,29 @@ class LiveViewModelTest {
                         LiveChannel(2, "Eurosport", "sports", null, "live", null, 1),
                     ),
                 ),
-                userLibraryRepository = fakeUserLibraryRepository(
-                    favorites = mapOf(LibraryItemKind.Live to setOf("1", "2")),
-                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
                 dispatcher = dispatcher,
             )
 
+            advanceUntilIdle()
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("news"))
             advanceUntilIdle()
             viewModel.onSearchChanged("euro")
             advanceUntilIdle()
 
             assertEquals(listOf("Eurosport"), viewModel.uiState.value.visibleChannels.map { it.name })
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(listOf("Eurosport"), viewModel.uiState.value.searchSuggestions)
+
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("news"))
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.visibleChannels.isEmpty())
+
+            viewModel.onSearchChanged("")
+            advanceUntilIdle()
+
+            assertEquals(listOf("France 24"), viewModel.uiState.value.visibleChannels.map { it.name })
         }
     }
 

@@ -15,10 +15,11 @@ data class MediaUiState(
     val favoriteItemIds: Set<Int> = emptySet(),
     val progressByItemId: Map<String, PlaybackProgress> = emptyMap(),
     val resumeItems: List<PlaybackProgress> = emptyList(),
-    val selectedMenuItemId: String = CatalogMenuIds.FAVORITES,
+    val selectedMenuItemId: String = CatalogMenuIds.ALL,
     val selectedCategoryId: String? = null,
     val searchQuery: String = "",
     val searchSuggestions: List<String> = emptyList(),
+    val isApproximateSearch: Boolean = false,
     val metadata: CatalogMetadata = CatalogMetadata(),
     val isRefreshing: Boolean = false,
     val blockingError: String? = null,
@@ -26,4 +27,5 @@ data class MediaUiState(
     val seriesDetails: SeriesDetails? = null,
     val isLoadingDetails: Boolean = false,
     val detailsError: String? = null,
+    val seriesViewing: SeriesViewingState = SeriesViewingState(),
 )

@@ -2,38 +2,76 @@ package com.popcorn.live.cache
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface UserLibraryDao {
+abstract class UserLibraryDao {
     @Query("SELECT * FROM favorites WHERE kind = :kind ORDER BY createdAtMillis DESC")
-    fun observeFavorites(kind: String): Flow<List<FavoriteEntity>>
+    abstract fun observeFavorites(kind: String): Flow<List<FavoriteEntity>>
 
     @Query("SELECT * FROM favorites WHERE kind = :kind AND itemId = :itemId LIMIT 1")
-    suspend fun favorite(kind: String, itemId: String): FavoriteEntity?
+    abstract suspend fun favorite(kind: String, itemId: String): FavoriteEntity?
 
     @Upsert
-    suspend fun upsertFavorite(favorite: FavoriteEntity)
+    abstract suspend fun upsertFavorite(favorite: FavoriteEntity)
 
     @Query("DELETE FROM favorites WHERE kind = :kind AND itemId = :itemId")
-    suspend fun deleteFavorite(kind: String, itemId: String)
+    abstract suspend fun deleteFavorite(kind: String, itemId: String)
 
     @Query("SELECT * FROM playback_progress WHERE kind = :kind ORDER BY updatedAtMillis DESC")
-    fun observeProgress(kind: String): Flow<List<PlaybackProgressEntity>>
+    abstract fun observeProgress(kind: String): Flow<List<PlaybackProgressEntity>>
 
     @Query("SELECT * FROM playback_progress WHERE kind = :kind AND itemId = :itemId LIMIT 1")
-    suspend fun progress(kind: String, itemId: String): PlaybackProgressEntity?
+    abstract suspend fun progress(kind: String, itemId: String): PlaybackProgressEntity?
 
     @Upsert
-    suspend fun upsertProgress(progress: PlaybackProgressEntity)
+    abstract suspend fun upsertProgress(progress: PlaybackProgressEntity)
 
     @Query("DELETE FROM playback_progress WHERE kind = :kind AND itemId = :itemId")
-    suspend fun deleteProgress(kind: String, itemId: String)
+    abstract suspend fun deleteProgress(kind: String, itemId: String)
 
     @Query("SELECT * FROM last_playback WHERE kind = :kind LIMIT 1")
-    fun observeLastPlayback(kind: String): Flow<LastPlaybackEntity?>
+    abstract fun observeLastPlayback(kind: String): Flow<LastPlaybackEntity?>
 
     @Upsert
-    suspend fun upsertLastPlayback(lastPlayback: LastPlaybackEntity)
+    abstract suspend fun upsertLastPlayback(lastPlayback: LastPlaybackEntity)
+
+    @Query("SELECT episodeId FROM watched_episodes")
+    abstract fun observeWatchedEpisodeIds(): Flow<List<String>>
+
+    @Upsert
+    abstract suspend fun upsertWatchedEpisode(episode: WatchedEpisodeEntity)
+
+    @Query("DELETE FROM watched_episodes WHERE episodeId = :episodeId")
+    abstract suspend fun deleteWatchedEpisode(episodeId: String)
+
+    @Transaction
+    open suspend fun setEpisodeWatched(episode: WatchedEpisodeEntity, watched: Boolean) {
+        if (watched) {
+            upsertWatchedEpisode(episode)
+            deleteProgress("series", episode.episodeId)
+        } else {
+            deleteWatchedEpisode(episode.episodeId)
+        }
+    }
+
+    @Transaction
+    open suspend fun savePlaybackProgress(
+        progress: PlaybackProgressEntity,
+        keepForResume: Boolean,
+        completed: Boolean,
+    ) {
+        if (keepForResume) {
+            upsertProgress(progress)
+        } else {
+            deleteProgress(progress.kind, progress.itemId)
+        }
+        if (completed && progress.kind == "series" && progress.parentId != null) {
+            upsertWatchedEpisode(
+                WatchedEpisodeEntity(progress.itemId, progress.parentId, progress.updatedAtMillis),
+            )
+        }
+    }
 }

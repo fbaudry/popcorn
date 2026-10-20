@@ -23,10 +23,83 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackViewModelTest {
+    @Test
+    fun nextEpisodeCrossesSeasonsAndDoesNotLoopOrAcceptOldCallbacks() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = playbackViewModel(RecordingUserLibraryStore(), dispatcher)
+            val first = SeriesEpisode("one", "Départ", 1, 1, "mp4")
+            val next = SeriesEpisode("two", "Retour", 2, 1, "mkv")
+            viewModel.selectEpisode(seriesFixture(), first, episodes = listOf(next, first))
+            val initial = viewModel.selectedPlayback.value!!
+            assertEquals(next, initial.seriesQueue?.nextEpisode)
+            viewModel.playNextEpisode(initial.content.key)
+            val current = viewModel.selectedPlayback.value!!
+            assertEquals("two", current.progressTarget?.itemId)
+            assertEquals(0L, current.startPositionMillis)
+            assertNull(current.seriesQueue?.nextEpisode)
+            viewModel.playNextEpisode(initial.content.key)
+            viewModel.playNextEpisode(current.content.key)
+            assertEquals(current, viewModel.selectedPlayback.value)
+        }
+    }
+
+    @Test
+    fun lateProgressIsBoundToOriginalEpisodeEvenAfterClosingPlayback() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = RecordingUserLibraryStore()
+            val viewModel = playbackViewModel(store, dispatcher)
+            val first = SeriesEpisode("one", "Départ", 1, 1, "mp4")
+            val next = SeriesEpisode("two", "Retour", 1, 2, "mp4")
+            viewModel.selectEpisode(seriesFixture(), first, episodes = listOf(first, next))
+            val initial = viewModel.selectedPlayback.value!!
+            viewModel.playNextEpisode(initial.content.key)
+            viewModel.recordPlaybackProgress(initial, 90_000L, 2_400_000L)
+            viewModel.closePlayback()
+            viewModel.recordPlaybackProgress(initial, 95_000L, 2_400_000L)
+            advanceUntilIdle()
+            val saved = store.progress.value.getValue(LibraryItemKind.Series).single()
+            assertEquals("one", saved.itemId)
+            assertEquals(95_000L, saved.positionMillis)
+        }
+    }
+
+    @Test
+    fun finishingMarksOriginalEpisodeWatchedWithoutMarkingTheNextOne() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = RecordingUserLibraryStore()
+            val viewModel = playbackViewModel(store, dispatcher)
+            val first = SeriesEpisode("one", "Départ", 1, 1, "mp4")
+            val next = SeriesEpisode("two", "Retour", 1, 2, "mp4")
+            viewModel.selectEpisode(seriesFixture(), first, episodes = listOf(first, next))
+            val initial = viewModel.selectedPlayback.value!!
+            viewModel.recordPlaybackProgress(initial, 2_400_000L, 2_400_000L)
+            viewModel.onPlaybackEnded(initial)
+            viewModel.playNextEpisode(initial.content.key)
+            advanceUntilIdle()
+            assertEquals(setOf("one"), store.watched.value)
+            assertEquals(emptyList<PlaybackProgress>(), store.progress.value[LibraryItemKind.Series])
+            assertEquals("two", viewModel.selectedPlayback.value?.progressTarget?.itemId)
+        }
+    }
+
+    @Test
+    fun replayingSameEpisodeCreatesANewPlaybackSession() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = playbackViewModel(RecordingUserLibraryStore(), dispatcher)
+            val episode = SeriesEpisode("one", "Départ", 1, 1, "mp4")
+            viewModel.selectEpisode(seriesFixture(), episode)
+            val initial = viewModel.selectedPlayback.value!!.content.key
+            viewModel.closePlayback()
+            viewModel.selectEpisode(seriesFixture(), episode)
+            assertNotEquals(initial, viewModel.selectedPlayback.value!!.content.key)
+        }
+    }
+
     @Test
     fun livePlaybackUsesHlsOnlyUrlAndRecordsLastChannel() = runTest {
         withMainDispatcher { dispatcher ->
@@ -75,7 +148,7 @@ class PlaybackViewModelTest {
             )
 
             viewModel.selectResume(progress)
-            viewModel.recordPlaybackProgress(positionMillis = 120_000L, durationMillis = 240_000L)
+            viewModel.recordPlaybackProgress(viewModel.selectedPlayback.value!!, positionMillis = 120_000L, durationMillis = 240_000L)
             advanceUntilIdle()
 
             assertEquals("https://iptv.example.com/movie/Mike/1234/42.mkv", viewModel.selectedPlayback.value?.urls?.url)
@@ -111,7 +184,7 @@ class PlaybackViewModelTest {
             )
 
             viewModel.selectEpisode(series, episode)
-            viewModel.recordPlaybackProgress(positionMillis = 60_000L, durationMillis = 120_000L)
+            viewModel.recordPlaybackProgress(viewModel.selectedPlayback.value!!, positionMillis = 60_000L, durationMillis = 120_000L)
             advanceUntilIdle()
 
             assertEquals(
@@ -199,6 +272,13 @@ private fun playbackProgress(
 )
 
 private class RecordingUserLibraryStore : UserLibraryStore {
+    val watched = MutableStateFlow<Set<String>>(emptySet())
+    override fun watchedEpisodeIds(): Flow<Set<String>> = watched
+    override suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean) {
+        this.watched.value = if (watched) this.watched.value + episodeId else this.watched.value - episodeId
+        if (watched) progress.value = progress.value + (LibraryItemKind.Series to
+            progress.value[LibraryItemKind.Series].orEmpty().filterNot { it.itemId == episodeId })
+    }
     val favorites = MutableStateFlow<Map<LibraryItemKind, Set<String>>>(emptyMap())
     val progress = MutableStateFlow<Map<LibraryItemKind, List<PlaybackProgress>>>(emptyMap())
     val lastPlayback = MutableStateFlow<Map<LibraryItemKind, String>>(emptyMap())
@@ -236,3 +316,7 @@ private class RecordingUserLibraryStore : UserLibraryStore {
         lastPlayback.value = lastPlayback.value + (kind to itemId)
     }
 }
+
+private fun seriesFixture() = MediaItem(
+    99, MediaKind.Series, "Une histoire", "shows", null, null, null, null, null, null, 0,
+)

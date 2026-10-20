@@ -38,6 +38,12 @@ class XtreamUrlFactory(
     fun seriesInfoUrl(seriesId: Int): String =
         "${accountInfoUrl()}&action=get_series_info&series_id=$seriesId"
 
+    fun shortEpgUrl(streamId: Int, limit: Int = 12): String =
+        "${accountInfoUrl()}&action=get_short_epg&stream_id=$streamId&limit=${limit.coerceIn(2, 100)}"
+
+    fun epgUrl(streamId: Int): String =
+        "${accountInfoUrl()}&action=get_simple_data_table&stream_id=$streamId"
+
     fun hlsPlaybackUrl(streamId: Int): String =
         "$cleanBaseUrl/live/$encodedUsername/$encodedPassword/$streamId.m3u8"
 

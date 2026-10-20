@@ -7,7 +7,11 @@ import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.test.fakeUserLibraryRepository
+import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.PlaybackProgress
+import com.popcorn.live.user.UserLibraryRepository
+import com.popcorn.live.xtream.XtreamSeriesEpisodeDto
 import com.popcorn.live.xtream.XtreamAccountResponseDto
 import com.popcorn.live.xtream.XtreamApi
 import com.popcorn.live.xtream.XtreamLiveCategoryDto
@@ -17,6 +21,7 @@ import com.popcorn.live.xtream.XtreamSeriesDto
 import com.popcorn.live.xtream.XtreamSeriesInfoResponseDto
 import com.popcorn.live.xtream.XtreamVodInfoResponseDto
 import com.popcorn.live.xtream.XtreamVodStreamDto
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,10 +34,228 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaViewModelTest {
+    @Test
+    fun seriesDetailsSelectSeasonAndReactToReversibleWatchedState() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = seriesViewModel(dispatcher, details = { detailsFixture() })
+            advanceUntilIdle()
+            viewModel.onSeriesSelected(viewModel.uiState.value.visibleItems.first())
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.seriesViewing.selectedSeason)
+            viewModel.setEpisodeWatched("a", true)
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.seriesViewing.selectedSeason)
+            viewModel.onSeasonSelected(2)
+            advanceUntilIdle()
+            assertEquals(2, viewModel.uiState.value.seriesViewing.selectedSeason)
+            assertEquals("b", viewModel.uiState.value.seriesViewing.primaryEpisode?.id)
+            assertEquals(setOf("a"), viewModel.uiState.value.seriesViewing.watchedEpisodeIds)
+            viewModel.setEpisodeWatched("a", false)
+            advanceUntilIdle()
+            assertEquals("a", viewModel.uiState.value.seriesViewing.primaryEpisode?.id)
+            assertEquals(emptySet<String>(), viewModel.uiState.value.seriesViewing.watchedEpisodeIds)
+        }
+    }
+
+    @Test
+    fun abandonedDetailsCannotReopenAfterReturningToSearch() = runTest {
+        withMainDispatcher { dispatcher ->
+            val pending = CompletableDeferred<XtreamSeriesInfoResponseDto>()
+            val viewModel = seriesViewModel(dispatcher, details = { pending.await() })
+            advanceUntilIdle()
+            viewModel.onSearchChanged("etoiles")
+            advanceUntilIdle()
+            viewModel.onSeriesSelected(viewModel.uiState.value.visibleItems.first())
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isLoadingDetails)
+            viewModel.clearSeriesSelection()
+            pending.complete(detailsFixture())
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.selectedSeries)
+            assertNull(viewModel.uiState.value.seriesDetails)
+            assertEquals("etoiles", viewModel.uiState.value.searchQuery)
+            assertFalse(viewModel.uiState.value.isLoadingDetails)
+        }
+    }
+
+    @Test
+    fun newerSeriesSelectionWinsAndFailureCanBeRetried() = runTest {
+        withMainDispatcher { dispatcher ->
+            val pending = CompletableDeferred<XtreamSeriesInfoResponseDto>()
+            var failSecond = true
+            val viewModel = seriesViewModel(dispatcher, details = { id ->
+                if (id == 1) pending.await()
+                else if (failSecond) error("Network unavailable") else detailsFixture()
+            })
+            advanceUntilIdle()
+            val items = viewModel.uiState.value.visibleItems
+            viewModel.onSeriesSelected(items[0])
+            advanceUntilIdle()
+            viewModel.onSeriesSelected(items[1])
+            advanceUntilIdle()
+            assertNotNull(viewModel.uiState.value.detailsError)
+            failSecond = false
+            viewModel.retrySeriesDetails()
+            pending.complete(detailsFixture())
+            advanceUntilIdle()
+            assertEquals(2, viewModel.uiState.value.seriesDetails?.seriesId)
+            assertEquals(2, viewModel.uiState.value.selectedSeries?.id)
+            assertNull(viewModel.uiState.value.detailsError)
+            assertFalse(viewModel.uiState.value.isLoadingDetails)
+        }
+    }
+
+    @Test
+    fun resumeMenuGroupsSeriesAndOpensDetailsAtCurrentEpisode() = runTest {
+        withMainDispatcher { dispatcher ->
+            val old = PlaybackProgress(LibraryItemKind.Series, "a", "1", "Une histoire", null, "mp4", 90_000, 2_400_000, 1)
+            val latest = old.copy(itemId = "b", updatedAtMillis = 2)
+            val viewModel = seriesViewModel(dispatcher, details = { detailsFixture() },
+                library = fakeUserLibraryRepository(progress = mapOf(LibraryItemKind.Series to listOf(old, latest))))
+            advanceUntilIdle()
+            viewModel.onMenuItemSelected(CatalogMenuIds.RESUME)
+            advanceUntilIdle()
+            assertEquals(listOf(latest), viewModel.uiState.value.resumeItems)
+            viewModel.onSeriesResumeSelected(latest)
+            advanceUntilIdle()
+            assertEquals("Reprendre S02 E01", viewModel.uiState.value.seriesViewing.primaryAction)
+            assertEquals(2, viewModel.uiState.value.seriesViewing.selectedSeason)
+        }
+    }
+
+    @Test
+    fun fullMovieCatalogIsVisibleWithoutFavorites() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = MoviesViewModel(
+                repository = MediaCatalogRepository(
+                    api = StaticMediaXtreamApi(
+                        movies = listOf(movieDto("Premier film", 1), movieDto("Second film", 2)),
+                    ),
+                    store = FakeMediaStore(),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+
+            advanceUntilIdle()
+
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.menuItems.first().id)
+            assertEquals(listOf(1, 2), viewModel.uiState.value.visibleItems.map { it.id })
+        }
+    }
+
+    @Test
+    fun seriesSearchEscapesCategoryFavoritesAndResumeFilters() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = seriesViewModel(dispatcher)
+            advanceUntilIdle()
+
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(listOf(1, 2, 3), viewModel.uiState.value.visibleItems.map { it.id })
+
+            for (menuId in listOf(CatalogMenuIds.category("drama"), CatalogMenuIds.FAVORITES, CatalogMenuIds.RESUME)) {
+                viewModel.onMenuItemSelected(menuId)
+                advanceUntilIdle()
+                viewModel.onSearchChanged("NOUVELLE etoiles")
+                advanceUntilIdle()
+
+                assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+                assertNull(viewModel.uiState.value.selectedCategoryId)
+                assertEquals(listOf(2, 3), viewModel.uiState.value.visibleItems.map { it.id })
+                assertEquals(
+                    listOf("Étoiles : l’aube nouvelle", "Étoiles - nouvelle saison"),
+                    viewModel.uiState.value.searchSuggestions,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun menuSelectionExplicitlyFiltersResultsUntilQueryChanges() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = seriesViewModel(dispatcher)
+            advanceUntilIdle()
+            viewModel.onSearchChanged("etoiles")
+            advanceUntilIdle()
+
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("fantasy"))
+            advanceUntilIdle()
+
+            assertEquals("fantasy", viewModel.uiState.value.selectedCategoryId)
+            assertEquals(listOf(2), viewModel.uiState.value.visibleItems.map { it.id })
+
+            viewModel.onSearchChanged("etoiles nouvelle")
+            advanceUntilIdle()
+
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(listOf(2, 3), viewModel.uiState.value.visibleItems.map { it.id })
+
+            viewModel.onSearchChanged("")
+            advanceUntilIdle()
+
+            assertEquals(listOf(1, 2, 3), viewModel.uiState.value.visibleItems.map { it.id })
+            assertEquals(emptyList<String>(), viewModel.uiState.value.searchSuggestions)
+        }
+    }
+
+    @Test
+    fun clearingAQueryKeepsAnExplicitlyChosenCategory() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = seriesViewModel(dispatcher)
+            advanceUntilIdle()
+            viewModel.onSearchChanged("no match")
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("fantasy"))
+            advanceUntilIdle()
+
+            viewModel.onSearchChanged("")
+            advanceUntilIdle()
+
+            assertEquals("fantasy", viewModel.uiState.value.selectedCategoryId)
+            assertEquals(listOf(2), viewModel.uiState.value.visibleItems.map { it.id })
+        }
+    }
+
+    @Test
+    fun missingCategoryFallsBackToFullCatalog() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = seriesViewModel(dispatcher)
+            advanceUntilIdle()
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("removed"))
+            advanceUntilIdle()
+
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(listOf(1, 2, 3), viewModel.uiState.value.visibleItems.map { it.id })
+        }
+    }
+
+    @Test
+    fun startingASearchClosesSeriesDetailsToShowResults() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = seriesViewModel(dispatcher)
+            advanceUntilIdle()
+            viewModel.onSeriesSelected(viewModel.uiState.value.visibleItems.first())
+            advanceUntilIdle()
+
+            assertNotNull(viewModel.uiState.value.selectedSeries)
+
+            viewModel.onSearchChanged("etoiles")
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.selectedSeries)
+            assertNull(viewModel.uiState.value.seriesDetails)
+            assertEquals(listOf(2, 3), viewModel.uiState.value.visibleItems.map { it.id })
+        }
+    }
+
     @Test
     fun searchSuggestionsComeFromCachedMediaCatalog() = runTest {
         withMainDispatcher { dispatcher ->
@@ -64,6 +287,26 @@ class MediaViewModelTest {
         }
     }
 }
+
+private fun seriesViewModel(
+    dispatcher: TestDispatcher,
+    details: suspend (Int) -> XtreamSeriesInfoResponseDto = { XtreamSeriesInfoResponseDto() },
+    library: UserLibraryRepository = fakeUserLibraryRepository(),
+) = SeriesViewModel(
+    repository = MediaCatalogRepository(
+        api = StaticMediaXtreamApi(
+            details = details,
+            seriesItems = listOf(
+                seriesDto("Autre histoire", 1, "drama"),
+                seriesDto("Étoiles : l’aube nouvelle", 2, "fantasy"),
+                seriesDto("Étoiles - nouvelle saison", 3, "drama"),
+            ),
+        ),
+        store = FakeMediaStore(),
+    ),
+    userLibraryRepository = library,
+    dispatcher = dispatcher,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private suspend fun TestScope.withMainDispatcher(
@@ -131,6 +374,8 @@ private class FakeMediaStore : MediaCatalogStore {
 
 private class StaticMediaXtreamApi(
     private val movies: List<XtreamVodStreamDto> = emptyList(),
+    private val seriesItems: List<XtreamSeriesDto> = emptyList(),
+    private val details: suspend (Int) -> XtreamSeriesInfoResponseDto = { XtreamSeriesInfoResponseDto() },
 ) : XtreamApi {
     override suspend fun account(): XtreamAccountResponseDto = XtreamAccountResponseDto()
     override suspend fun liveCategories(): List<XtreamLiveCategoryDto> = emptyList()
@@ -139,9 +384,12 @@ private class StaticMediaXtreamApi(
         listOf(XtreamMediaCategoryDto(categoryId = "movies", categoryName = "Movies"))
     override suspend fun vodStreams(categoryId: String?): List<XtreamVodStreamDto> = movies
     override suspend fun vodInfo(vodId: Int): XtreamVodInfoResponseDto = XtreamVodInfoResponseDto()
-    override suspend fun seriesCategories(): List<XtreamMediaCategoryDto> = emptyList()
-    override suspend fun series(categoryId: String?): List<XtreamSeriesDto> = emptyList()
-    override suspend fun seriesInfo(seriesId: Int): XtreamSeriesInfoResponseDto = XtreamSeriesInfoResponseDto()
+    override suspend fun seriesCategories(): List<XtreamMediaCategoryDto> = listOf(
+        XtreamMediaCategoryDto(categoryId = "drama", categoryName = "Drame"),
+        XtreamMediaCategoryDto(categoryId = "fantasy", categoryName = "Fantaisie"),
+    )
+    override suspend fun series(categoryId: String?): List<XtreamSeriesDto> = seriesItems
+    override suspend fun seriesInfo(seriesId: Int): XtreamSeriesInfoResponseDto = details(seriesId)
 }
 
 private fun movieDto(name: String, streamId: Int) = XtreamVodStreamDto(
@@ -150,3 +398,14 @@ private fun movieDto(name: String, streamId: Int) = XtreamVodStreamDto(
     categoryId = JsonPrimitive("movies"),
     containerExtension = "mp4",
 )
+
+private fun seriesDto(name: String, seriesId: Int, categoryId: String) = XtreamSeriesDto(
+    name = name,
+    seriesId = seriesId,
+    categoryId = JsonPrimitive(categoryId),
+)
+
+private fun detailsFixture() = XtreamSeriesInfoResponseDto(episodes = mapOf(
+    "1" to listOf(XtreamSeriesEpisodeDto(id = JsonPrimitive("a"), title = "Le départ", episodeNumber = JsonPrimitive(1))),
+    "2" to listOf(XtreamSeriesEpisodeDto(id = JsonPrimitive("b"), title = "Le retour", episodeNumber = JsonPrimitive(1))),
+))

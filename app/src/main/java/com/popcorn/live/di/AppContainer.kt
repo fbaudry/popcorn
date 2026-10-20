@@ -8,6 +8,7 @@ import com.popcorn.live.cache.RoomLiveCatalogStore
 import com.popcorn.live.cache.RoomMediaCatalogStore
 import com.popcorn.live.cache.RoomUserLibraryStore
 import com.popcorn.live.catalog.LiveCatalogRepository
+import com.popcorn.live.catalog.LiveProgrammeRepository
 import com.popcorn.live.catalog.MediaCatalogRepository
 import com.popcorn.live.config.SharedPreferencesXtreamConnectionConfigRepository
 import com.popcorn.live.config.XtreamConnectionConfig
@@ -19,6 +20,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import java.net.Proxy
+
+internal fun createDirectHttpClient(): OkHttpClient =
+    OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .build()
 
 class AppContainer(
     context: Context,
@@ -30,7 +37,7 @@ class AppContainer(
     private val database = PopcornDatabase.create(context)
     private val mediaDatabase = PopcornMediaDatabase.create(context)
     private val userDatabase = PopcornUserDatabase.create(context)
-    private val httpClient = OkHttpClient.Builder().build()
+    private val httpClient = createDirectHttpClient()
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
@@ -76,6 +83,7 @@ class AppContainer(
                 api = xtreamApi,
                 store = RoomMediaCatalogStore(mediaDatabase.mediaCatalogDao()),
             ),
+            liveProgrammeRepository = LiveProgrammeRepository(api = xtreamApi, dispatcher = ioDispatcher),
             xtreamUrlFactory = urlFactory,
         )
     }
@@ -85,4 +93,5 @@ data class XtreamServices(
     val liveCatalogRepository: LiveCatalogRepository,
     val mediaCatalogRepository: MediaCatalogRepository,
     val xtreamUrlFactory: XtreamUrlFactory,
+    val liveProgrammeRepository: LiveProgrammeRepository,
 )

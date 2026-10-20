@@ -25,6 +25,13 @@ class RoomUserLibraryStore(
             lastPlayback?.itemId
         }
 
+    override fun watchedEpisodeIds(): Flow<Set<String>> =
+        dao.observeWatchedEpisodeIds().map { it.toSet() }
+
+    override suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean) {
+        dao.setEpisodeWatched(WatchedEpisodeEntity(episodeId, seriesId, clock()), watched)
+    }
+
     override suspend fun isFavorite(kind: LibraryItemKind, itemId: String): Boolean =
         dao.favorite(kind.storageKey, itemId) != null
 
@@ -43,11 +50,16 @@ class RoomUserLibraryStore(
     }
 
     override suspend fun recordProgress(progress: PlaybackProgress) {
-        if (shouldKeepProgress(progress)) {
-            dao.upsertProgress(progress.toEntity())
-        } else {
-            dao.deleteProgress(progress.kind.storageKey, progress.itemId)
-        }
+        val completed = progress.durationMillis > 0L &&
+            progress.positionMillis >= maxOf(
+                progress.durationMillis - COMPLETED_THRESHOLD_MILLIS,
+                (progress.durationMillis * 0.9).toLong(),
+            )
+        dao.savePlaybackProgress(
+            progress = progress.toEntity(),
+            keepForResume = progress.positionMillis >= MIN_RESUME_POSITION_MILLIS && !completed,
+            completed = completed,
+        )
     }
 
     override suspend fun recordLastPlayback(kind: LibraryItemKind, itemId: String) {
@@ -58,18 +70,6 @@ class RoomUserLibraryStore(
                 updatedAtMillis = clock(),
             ),
         )
-    }
-
-    private fun shouldKeepProgress(progress: PlaybackProgress): Boolean {
-        if (progress.positionMillis < MIN_RESUME_POSITION_MILLIS) {
-            return false
-        }
-
-        if (progress.durationMillis <= 0L) {
-            return true
-        }
-
-        return progress.positionMillis < progress.durationMillis - COMPLETED_THRESHOLD_MILLIS
     }
 
     private companion object {

@@ -1,6 +1,7 @@
 package com.popcorn.live.ui.navigation
 
 enum class CatalogMenuItemType {
+    All,
     Favorites,
     Resume,
     Category,
@@ -14,6 +15,7 @@ data class CatalogMenuItem(
 )
 
 object CatalogMenuIds {
+    const val ALL = "catalog:all"
     const val FAVORITES = "library:favorites"
     const val RESUME = "library:resume"
 
