@@ -5,6 +5,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val footballApiKey = providers.environmentVariable("POPCORN_API_FOOTBALL_KEY").orElse("")
+val sportsListingsKey = providers.environmentVariable("POPCORN_SPORTS_LISTINGS_KEY").orElse("123")
+val sportsPreviewAt = providers.environmentVariable("POPCORN_SPORTS_PREVIEW_AT").orElse("")
+
 android {
     namespace = "com.popcorn.live"
     compileSdk = 36
@@ -15,16 +19,21 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "0.1.2"
+        buildConfigField("String", "FOOTBALL_API_KEY", footballApiKey.get().asBuildConfigString())
+        buildConfigField("String", "SPORTS_LISTINGS_KEY", sportsListingsKey.get().asBuildConfigString())
+        buildConfigField("String", "SPORTS_PREVIEW_AT", "\"\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     buildTypes {
         debug {
             isDebuggable = false
+            buildConfigField("String", "SPORTS_PREVIEW_AT", sportsPreviewAt.get().asBuildConfigString())
         }
     }
 
@@ -58,6 +67,7 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
     implementation(libs.coil.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -73,3 +83,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.room.testing)
 }
+
+private fun String.asBuildConfigString(): String =
+    "\"" + replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""

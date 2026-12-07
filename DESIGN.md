@@ -1,53 +1,69 @@
-# Neon Velocity Design System
+# Popcorn TV interface
 
-### 1. Overview & Creative North Star
-**Creative North Star: "Cinematic Immersion"**
-The Neon Velocity system is designed to transform the interface into a high-end editorial experience. It moves away from the sterile "SaaS" look toward a digital canvas that feels like a cinematic production. By using deep blacks, vibrant cyan accents, and intentional asymmetry, the system prioritizes visual depth and atmospheric storytelling over rigid, boxy layouts.
+Popcorn gives programme art, channel logos and useful actions the widest area of
+the screen. The catalog uses a top bar for Live, Films, Séries and settings.
+A narrow rail shows category and library icons. When it receives focus, it
+widens and moves the header and grid to the right. The grid keeps its columns
+and tile sizes, with the far edge clipped while the rail is open. The rail
+shares the catalog background. Emojis help distinguish sections and categories
+and are decorative for screen readers.
 
-### 2. Colors
-The palette is built upon a Foundation of "Obsidian Depth" (#0C0E12) with high-energy "Electric Cyan" accents.
+## Color and type
 
-- **Primary & Tonal Spot:** The primary color (Cyan) is used for high-intent actions and critical status indicators (like "Live" or progress bars).
-- **The "No-Line" Rule:** Sectioning is strictly achieved through background shifts (e.g., transitioning from `surface` to `surface_container_low`) or the use of large-scale atmospheric imagery. Solid 1px borders are prohibited for layout division.
-- **Surface Hierarchy & Nesting:** Use `surface_container` levels to define card depth. A background in `surface` may host a `surface_container_low` bento grid, which in turn contains `surface_container_highest` glass-morphed interactive elements.
-- **Glass & Gradient Rule:** Navigation and persistent controls (like the floating player) must use a 70-80% opacity fill with a minimum 20px backdrop blur.
-- **Signature Textures:** Main CTAs must utilize a diagonal linear gradient from `primary` to `primary_container` to simulate a "glowing" effect.
+- Compose screens use an app-specific layout scale of 85% with the system
+  text size preference. Adaptive grids use the extra room for more items.
+- The Noir fumée / Argent palette uses obsidian (`#0D0E11`) for the background,
+  `#15181D` for panels, `#1C2025` for tiles, `#272D34` for raised surfaces
+  and `#333A42` for dividers. Text uses `#F3F4F2` and `#AEB8C2`.
+- Silver (`#D3DCE4`) marks focus, progress and primary actions. A primary
+  action uses dark text. Red (`#DC5364`) identifies live programmes.
+- Geist is bundled in four static weights for compatibility with older Fire TV
+  devices. The app includes the [SIL Open Font License](app/src/main/res/raw/geist_ofl.txt).
+  Catalog headings are 30 sp, the main detail title is 38 sp and body text is
+  generally 15 sp. One or two lines are enough for titles in a catalog tile.
+- Use 17 sp for the top tabs, 16 sp for sidebar labels, 15 sp for sidebar
+  headings and 14 sp for category qualifiers.
 
-### 3. Typography
-The typography system uses a dual-font approach to balance technical precision with editorial impact.
+## Motion
 
-- **Display & Headlines:** *Plus Jakarta Sans*. Used for high-impact titles. The scale is aggressive, utilizing `3.75rem` (60px) and `1.875rem` (30px) for section headers. Tracking should be tightened (-0.05em) for Display styles to create a "poster" feel.
-- **Body & Labels:** *Manrope*. A highly legible sans-serif used for descriptions and metadata.
-- **Typography Rhythm:**
-  - **Hero Heading:** 60px / 1.0 line-height / Black weight.
-  - **Section Title:** 30px / 1.2 line-height / Bold.
-  - **Card Title:** 20px (1.25rem).
-  - **Body Text:** 18px (1.125rem).
-  - **Metadata/Labels:** 14px (0.875rem) or 10px for uppercase "Eyebrow" tags.
+- Doux is the default. Focus appears immediately. A tile can animate a halo
+  or scale its artwork to 1.02 in 120 ms. The focused panel uses a 115 ms
+  fade. The player control background and programme information transition
+  in 155 ms.
+- Use `PopcornMotion` for the shared easing and timings. Decor can move inside
+  a fixed target. Controls stay available throughout transitions. Honour the
+  system animation duration scale.
 
-### 4. Elevation & Depth
-Depth is conveyed through light and transparency rather than physical shadows.
+## Catalogs and playback
 
-- **The Layering Principle:** Stack `surface-container` tiers. The deeper the element (further back), the darker the surface.
-- **Ambient Shadows:** Only used for floating objects. We utilize `shadow-xl` and `shadow-2xl` values which are highly diffused (large blur radius) and colored with a hint of the `primary` or `blue-900` hue at low (10-20%) opacity.
-- **The "Ghost Border":** For buttons that aren't primary, use an `outline_variant` border at 20% opacity.
-- **Glassmorphism:** The floating player and sidebars use `backdrop-filter: blur(20px)` combined with a subtle border to create a "layered glass" effect.
+- Live tiles frame each channel logo on charcoal with a solid title band.
+  A focused Live tile has a silver outline and a soft halo. Its corner
+  actions sit outside the logo area, and a butter-yellow star identifies a
+  favorite even when focus moves away.
+- Keep the active scope visible while browsing. The search icon opens a panel
+  with a D-pad keyboard and suggestions beside it.
+- When a channel preview starts, the player grows from the focused tile into
+  a 16:9 panel above the right side of the catalog. Pressing OK smoothly expands
+  the video to fullscreen as the catalog fades out. Playback controls appear
+  when the video reaches fullscreen. The search control reappears as focus
+  leaves the tile during browsing.
+- Films and Séries show the resume row when it has content. A fixed panel next
+  to the poster grid crossfades to the focused title and its synopsis. The
+  panel stays outside remote navigation so OK opens the focused title’s details.
+- Details use a softly graded backdrop when the provider supplies art. The
+  scrim keeps metadata and playback actions readable. Settings and player
+  controls use the same palette and focus states.
 
-### 5. Components
-- **Buttons:** Primary buttons are large (16px+ padding) with rounded corners (`0.75rem`) and a subtle cyan drop-shadow.
-- **Bento Cards:** Use `surface_container_low` with hidden overflows. Images inside cards should have a 700ms scale-up transition on hover.
-- **Progress Bars:** Minimal height (4px). Background is `surface_container_highest`, foreground is `primary`.
-- **Navigation:** Side navigation uses a vertical active-state bar (4px width) in `primary` color to indicate the current section.
-- **Search Input:** Pill-shaped (`rounded-full`) or highly rounded (`12px`) with no border, using `surface_container_lowest` for maximum contrast against the sidebar.
+## Remote interaction
 
-### 6. Do's and Don'ts
-**Do:**
-- Use heavy-weight typography for branding and headings.
-- Use semi-transparent gradients to fade images into the background.
-- Apply `backdrop-blur` to any element that floats over content.
-- Use high-contrast "Streaming Now" pill tags to draw attention.
-
-**Don't:**
-- Use sharp 90-degree corners; maintain a consistent `roundedness` level.
-- Use pure white text for body copy; use `on_surface_variant` (#AAABB0) for descriptions to reduce eye strain and maintain the dark aesthetic.
-- Use traditional "Modal" boxes; use glass-morphed overlays or full-screen atmospheric transitions instead.
+- Use a silver outline for focus on media artwork and controls. Keep buttons
+  compact around their labels. Selection in the sidebar and top tabs uses a
+  dark, raised surface.
+- Keep the order of actions predictable with Up, Down, Left, Right and OK.
+  Left from a grid returns to the active filter. The Live catalog focuses the
+  first playable channel on entry. In fullscreen Live, OK reveals hidden
+  controls. Back returns to the channel tile or sports poster that opened
+  playback, even after zapping. Films and Séries restore the item that opened
+  a details view or player.
+- Fit important controls and text within the TV safe area. Use gradients and
+  stable layouts that also render on older Fire TV hardware.

@@ -83,6 +83,20 @@ class SeriesViewingStateTest {
         assertEquals("0 s", playbackTimeLabel(-1L))
     }
 
+    @Test fun episodeFocusUsesIdentityAfterReorderingAndKeepsPositionWhenMissing() {
+        val replacement = episode("d", 1, 3)
+        assertEquals(0, episodeFocusIndex(listOf(second, first), "a", setOf("b"), "b", 1))
+        assertEquals(1, episodeFocusIndex(listOf(first, replacement), "a", emptySet(), "b", 1))
+        assertEquals(0, episodeFocusIndex(listOf(first), "a", emptySet(), "b", 1))
+    }
+
+    @Test fun episodeFocusUsesResumeThenUnwatchedWithinSelectedSeason() {
+        assertEquals(1, episodeFocusIndex(listOf(first, second), "b", emptySet(), null, 0))
+        assertEquals(1, episodeFocusIndex(listOf(first, second), "c", setOf("a"), null, 0))
+        assertEquals(0, episodeFocusIndex(listOf(first, second), "c", setOf("a", "b"), null, 0))
+        assertEquals(-1, episodeFocusIndex(emptyList(), "a", emptySet(), null, 0))
+    }
+
     private fun viewing(
         watched: Set<String> = emptySet(), progress: List<PlaybackProgress> = emptyList(), season: Int? = null,
     ) = seriesViewingState(42, episodes, progress, watched, season)

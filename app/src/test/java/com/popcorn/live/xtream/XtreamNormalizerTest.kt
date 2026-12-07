@@ -156,7 +156,7 @@ class XtreamNormalizerTest {
         )
 
         assertEquals(42, normalized.single().id)
-        assertEquals("The Movie FHD", normalized.single().name)
+        assertEquals("|FR| The Movie FHD", normalized.single().name)
         assertEquals("https://example.com/movie.jpg", normalized.single().posterUrl)
         assertEquals("4", normalized.single().rating)
         assertEquals("movies", normalized.single().categoryId)
@@ -181,7 +181,7 @@ class XtreamNormalizerTest {
         )
 
         assertEquals(99, normalized.single().id)
-        assertEquals("Example Show", normalized.single().name)
+        assertEquals("|FR| Example Show", normalized.single().name)
         assertEquals("https://example.com/show.jpg", normalized.single().posterUrl)
         assertEquals("A plot", normalized.single().plot)
         assertEquals("Drama", normalized.single().genre)

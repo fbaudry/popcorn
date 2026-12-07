@@ -13,6 +13,7 @@ import com.popcorn.live.xtream.XtreamVodInfoResponseDto
 import com.popcorn.live.xtream.XtreamVodStreamDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -20,6 +21,30 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class MediaCatalogRepositoryTest {
+    @Test
+    fun programmeMatchHydratesOnlyTheSelectedTitleAfterScanning() = runTest {
+        val earlier = MediaItem(900, MediaKind.Movies, "Ciel (2025)", "1", null, null, null, null, null, "mp4", 2)
+        val later = earlier.copy(id = 100, sortOrder = 20)
+        val hydrated = earlier.copy(plot = "Synopsis de test")
+        val reads = mutableListOf<Pair<MediaKind, Int>>()
+        val store = object : MediaCatalogStore by FakeMediaCatalogStore() {
+            override fun items(kind: MediaKind) = error("The grid should not be loaded for a programme match")
+            override suspend fun scanTitles(kind: MediaKind, consume: (MediaItem) -> Unit) {
+                assertEquals(MediaKind.Movies, kind)
+                consume(later)
+                consume(earlier)
+            }
+            override suspend fun item(kind: MediaKind, id: Int): MediaItem? {
+                reads += kind to id
+                return hydrated.takeIf { it.kind == kind && it.id == id }
+            }
+        }
+        val repository = MediaCatalogRepository(FakeMediaXtreamApi(), store)
+
+        assertEquals(hydrated, repository.programmeMatch("Ciel (2025)").first())
+        assertEquals(listOf(MediaKind.Movies to 900), reads)
+    }
+
     @Test
     fun refreshMoviesStoresCategoriesAndItems() = runTest {
         val store = FakeMediaCatalogStore()
@@ -49,7 +74,7 @@ class MediaCatalogRepositoryTest {
                 MediaItem(
                     id = 42,
                     kind = MediaKind.Movies,
-                    name = "Movie One",
+                    name = "|FR| Movie One",
                     categoryId = "10",
                     posterUrl = "https://example.com/movie.jpg",
                     plot = null,
@@ -90,9 +115,43 @@ class MediaCatalogRepositoryTest {
 
         assertEquals(RefreshResult.Success(refreshedAtMillis = 4321L), result)
         assertEquals(listOf(MediaCategory("20", "Shows", MediaKind.Series, 0)), store.seriesCategories.value)
-        assertEquals("Show One", store.seriesItems.value.single().name)
+        assertEquals("|FR| Show One", store.seriesItems.value.single().name)
         assertEquals("A plot", store.seriesItems.value.single().plot)
         assertEquals(CatalogMetadata(lastSuccessfulRefreshAt = 4321L), store.seriesMetadata.value)
+    }
+
+    @Test
+    fun automaticRefreshUsesFreshnessForEachCatalogIndependently() = runTest {
+        val store = FakeMediaCatalogStore()
+        store.movieMetadata.value = CatalogMetadata(lastSuccessfulRefreshAt = 28_000_000L)
+        store.seriesMetadata.value = CatalogMetadata(lastSuccessfulRefreshAt = 1_000L)
+        val repository = MediaCatalogRepository(FakeMediaXtreamApi(), store, clock = { 29_000_000L })
+
+        repository.refresh(MediaKind.Movies, force = false)
+        repository.refresh(MediaKind.Series, force = false)
+
+        assertEquals(28_000_000L, store.movieMetadata.value.lastSuccessfulRefreshAt)
+        assertEquals(29_000_000L, store.seriesMetadata.value.lastSuccessfulRefreshAt)
+    }
+
+    @Test
+    fun moviesRefreshOnlyAfterTwelveHoursUnlessForced() = runTest {
+        val syncedAt = 1_000L
+        var now = syncedAt + 12 * 60 * 60 * 1000L
+        val store = FakeMediaCatalogStore()
+        store.movieMetadata.value = CatalogMetadata(lastSuccessfulRefreshAt = syncedAt)
+        val repository = MediaCatalogRepository(FakeMediaXtreamApi(), store, clock = { now })
+
+        repository.refresh(MediaKind.Movies, force = false)
+        assertEquals(syncedAt, store.movieMetadata.value.lastSuccessfulRefreshAt)
+
+        now++
+        repository.refresh(MediaKind.Movies, force = false)
+        assertEquals(now, store.movieMetadata.value.lastSuccessfulRefreshAt)
+
+        now++
+        repository.refresh(MediaKind.Movies)
+        assertEquals(now, store.movieMetadata.value.lastSuccessfulRefreshAt)
     }
 
     @Test

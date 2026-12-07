@@ -62,6 +62,30 @@ class LiveProgrammeRepositoryTest {
     }
 
     @Test
+    fun fillsTheCurrentProgrammeFromShortEpgWhenFullScheduleOnlyHasFutureListings() = runTest {
+        val api = EpgApi().apply {
+            full = {
+                Json.decodeFromString<XtreamEpgResponseDto>(
+                    """{"epg_listings":[{"id":"next","title":"À suivre","start_timestamp":1792440000,"stop_timestamp":1792443600}]}""",
+                )
+            }
+        }
+        val now = 1_792_437_000_000L
+        val repository = LiveProgrammeRepository(api, StandardTestDispatcher(testScheduler), { now })
+
+        val guide = repository.load(42)
+
+        assertEquals(listOf(42), api.shortCalls)
+        assertEquals("Programme", guide.now(now)?.title)
+        assertEquals("À suivre", guide.next(now)?.title)
+
+        api.short = { error("Short EPG unavailable") }
+        val fullOnly = repository.load(42, forceRefresh = true)
+        assertEquals("À suivre", fullOnly.next(now)?.title)
+        assertNull(fullOnly.errorMessage)
+    }
+
+    @Test
     fun failedRefreshPreservesScheduleAndDoesNotExposeTheProviderException() = runTest {
         val api = EpgApi()
         var now = 10_000L

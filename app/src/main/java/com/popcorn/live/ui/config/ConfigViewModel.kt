@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.popcorn.live.config.XtreamConnectionConfig
 import com.popcorn.live.config.XtreamConnectionConfigRepository
+import com.popcorn.live.xtream.XtreamConnectionException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -15,30 +18,54 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class ConfigViewModel(
-    configRepository: XtreamConnectionConfigRepository,
-    private val saveConfig: suspend (XtreamConnectionConfig) -> Unit,
+    private val configRepository: XtreamConnectionConfigRepository,
+    private val saveConfig: suspend (XtreamConnectionConfig, onCommitStarted: () -> Unit) -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val draft = MutableStateFlow(configRepository.config.value ?: XtreamConnectionConfig("", "", ""))
-    private val isSaving = MutableStateFlow(false)
+    private val saveAttempt = MutableStateFlow<SaveAttempt?>(null)
+    private val isEditing = MutableStateFlow(false)
     private val errorMessage = MutableStateFlow<String?>(null)
+    private var nextAttemptId = 0L
+    private var saveJob: Job? = null
 
     val uiState = combine(
-        configRepository.config,
         draft,
-        isSaving,
+        saveAttempt,
+        isEditing,
         errorMessage,
-    ) { savedConfig, draft, isSaving, errorMessage ->
+    ) { draft, attempt, isEditing, errorMessage ->
         ConfigUiState(
-            isConfigured = savedConfig != null,
             baseUrl = draft.baseUrl,
             username = draft.username,
             password = draft.password,
-            isSaving = isSaving,
+            isSaving = attempt != null,
+            isCommitting = attempt?.isCommitting == true,
+            isEditing = isEditing,
             errorMessage = errorMessage,
-            canSave = draft.normalized().isValid && !isSaving,
+            canSave = draft.normalized().isValid && attempt == null,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ConfigUiState())
+
+    fun edit() {
+        val savedConfig = configRepository.config.value ?: return
+        if (saveAttempt.value != null) return
+        draft.value = savedConfig
+        errorMessage.value = null
+        isEditing.value = true
+    }
+
+    fun cancelEdit() {
+        val attempt = saveAttempt.value
+        if (attempt != null) {
+            if (attempt.isCommitting || !saveAttempt.compareAndSet(attempt, null)) return
+            saveJob?.cancel()
+            saveJob = null
+        }
+        configRepository.config.value?.let { draft.value = it }
+        errorMessage.value = null
+        isEditing.value = false
+    }
 
     fun onBaseUrlChanged(value: String) {
         updateDraft { config -> config.copy(baseUrl = value) }
@@ -53,43 +80,60 @@ class ConfigViewModel(
     }
 
     fun save() {
+        if (saveAttempt.value != null) return
         val config = draft.value.normalized()
-        if (!config.isValid || isSaving.value) {
+        if (!config.isValid) {
             errorMessage.value = "Renseigne l'URL, l'identifiant et le mot de passe Xtream."
             return
         }
 
-        viewModelScope.launch {
-            isSaving.value = true
-            errorMessage.value = null
+        val checking = SaveAttempt(++nextAttemptId)
+        val committing = checking.copy(isCommitting = true)
+        saveAttempt.value = checking
+        errorMessage.value = null
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 withContext(dispatcher) {
-                    saveConfig(config)
+                    saveConfig(config) {
+                        if (!saveAttempt.compareAndSet(checking, committing)) throw CancellationException()
+                    }
                 }
+                if (saveAttempt.value?.id == checking.id) isEditing.value = false
             } catch (cancellation: CancellationException) {
                 throw cancellation
-            } catch (throwable: Throwable) {
-                errorMessage.value = throwable.message
-                    ?.takeIf(String::isNotBlank)
-                    ?: "Impossible d'enregistrer la configuration Xtream."
+            } catch (failure: XtreamConnectionException) {
+                if (saveAttempt.value?.id == checking.id) errorMessage.value = failure.message
+            } catch (_: Exception) {
+                if (saveAttempt.value?.id == checking.id) {
+                    errorMessage.value = "Impossible d’enregistrer la configuration Xtream."
+                }
             } finally {
-                isSaving.value = false
+                if (saveAttempt.value?.id == checking.id) {
+                    saveAttempt.value = null
+                    saveJob = null
+                }
             }
         }
+        saveJob = job
+        job.start()
     }
 
     private fun updateDraft(block: (XtreamConnectionConfig) -> XtreamConnectionConfig) {
+        if (saveAttempt.value != null) return
         draft.value = block(draft.value)
         errorMessage.value = null
     }
+
+    private data class SaveAttempt(val id: Long, val isCommitting: Boolean = false)
 }
 
 data class ConfigUiState(
-    val isConfigured: Boolean = false,
     val baseUrl: String = "",
     val username: String = "",
     val password: String = "",
     val isSaving: Boolean = false,
+    val isCommitting: Boolean = false,
+    val isEditing: Boolean = false,
     val errorMessage: String? = null,
     val canSave: Boolean = false,
 )

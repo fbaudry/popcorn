@@ -7,16 +7,18 @@ data class SearchCatalogResult<T>(
 
 class SearchableCatalog<T>(items: List<T>, titleOf: (T) -> String) {
     val items: List<T> = items.toList()
-    private val normalizedTitles = this.items.map { CatalogSearchQuery.normalize(titleOf(it)) }
+    private val normalizedTitles by lazy { this.items.map { CatalogSearchQuery.normalize(titleOf(it)) } }
     private val approximateIndex = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { prepareApproximateIndex() }
 
     internal val isApproximateSearchPrepared: Boolean get() = approximateIndex.isInitialized()
 
     fun matching(query: CatalogSearchQuery): List<T> = search(query).items
 
-    fun search(query: CatalogSearchQuery): SearchCatalogResult<T> {
-        if (query.isBlank) return SearchCatalogResult(items)
-        val exact = items.filterIndexed { index, _ -> query.matchesNormalized(normalizedTitles[index]) }
+    fun search(query: CatalogSearchQuery, include: ((T) -> Boolean)? = null): SearchCatalogResult<T> {
+        if (query.isBlank) return SearchCatalogResult(if (include == null) items else items.filter(include))
+        val exact = items.filterIndexed { index, item ->
+            query.matchesNormalized(normalizedTitles[index]) && include?.invoke(item) != false
+        }
         if (exact.isNotEmpty()) return SearchCatalogResult(exact)
         val approximateTerms = query.terms.filter { CatalogSearchQuery.canApproximate(it) }
         if (approximateTerms.isEmpty()) return SearchCatalogResult(emptyList())
@@ -31,7 +33,7 @@ class SearchableCatalog<T>(items: List<T>, titleOf: (T) -> String) {
                 }
             }
         }
-        val approximate = items.filterIndexed { index, _ -> matchingItems[index] }
+        val approximate = items.filterIndexed { index, item -> matchingItems[index] && include?.invoke(item) != false }
         return SearchCatalogResult(approximate, isApproximate = approximate.isNotEmpty())
     }
 

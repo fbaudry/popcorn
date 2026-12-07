@@ -27,10 +27,4 @@ data class LiveProgrammeGuide(
 
     fun next(atMillis: Long): LiveProgramme? =
         programmes.firstOrNull { it.startAtMillis > atMillis }
-
-    fun upcoming(atMillis: Long, limit: Int = 8): List<LiveProgramme> =
-        programmes.asSequence()
-            .filter { it.endAtMillis > atMillis }
-            .take(limit.coerceAtLeast(0))
-            .toList()
 }

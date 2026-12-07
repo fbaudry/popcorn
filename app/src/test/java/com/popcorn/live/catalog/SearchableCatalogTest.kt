@@ -46,6 +46,16 @@ class SearchableCatalogTest {
     }
 
     @Test
+    fun exactResultsOutsideScopeDoNotHideApproximateResultsInsideIt() {
+        val catalog = SearchableCatalog(listOf("Voyage nord", "Voyaxe matin", "Voyaxe soir")) { it }
+
+        val result = catalog.search(CatalogSearchQuery("voyage")) { it.endsWith("matin") }
+
+        assertEquals(listOf("Voyaxe matin"), result.items)
+        assertTrue(result.isApproximate)
+    }
+
+    @Test
     fun oneTypoFindsAccentedTitlesInCatalogOrderWhileOtherTermsStayStrict() {
         val catalog = SearchableCatalog(
             listOf("Étoiles : grand voyage", "Étoiles : autre voyage", "Grand voyage vers les étoiles"),
@@ -116,6 +126,7 @@ class SearchableCatalogTest {
         assertFalse(catalog.isApproximateSearchPrepared)
         assertEquals(items, catalog.search(CatalogSearchQuery("")).items)
         assertFalse(catalog.isApproximateSearchPrepared)
+        assertEquals(0, titleReads)
         assertEquals(emptyList<String>(), catalog.search(CatalogSearchQuery("99999999")).items)
         assertEquals(emptyList<String>(), catalog.search(CatalogSearchQuery("zzzz")).items)
         assertFalse(catalog.isApproximateSearchPrepared)

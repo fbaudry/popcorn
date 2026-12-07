@@ -14,7 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.popcorn.live.ui.theme.ElectricCyan
+import com.popcorn.live.ui.theme.Accent
 import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -36,7 +36,7 @@ fun MediaMetadataLine(
         if (metadata.isNotEmpty()) {
             Text(
                 metadata,
-                color = if (compact) TextSecondary else ElectricCyan,
+                color = if (compact) TextSecondary else Accent,
                 style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

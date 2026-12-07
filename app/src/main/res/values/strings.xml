@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Popcorn</string>
+    <string name="startup_preparing_catalog">Préparation du catalogue…</string>
     <string name="player_previous_channel">Chaîne précédente</string>
     <string name="player_next_channel">Chaîne suivante</string>
 </resources>

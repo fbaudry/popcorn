@@ -10,6 +10,8 @@ tvMaterial = "1.0.1"
 media3 = "1.10.0"
 room = "2.8.4"
 okhttp = "5.3.2"
+# Fire OS API 25 has no ThreadLocal.withInitial, used by newer jsoup builds.
+jsoup = "1.15.4"
 coil = "2.7.0"
 serializationJson = "1.11.0"
 coroutines = "1.10.2"
@@ -56,3 +58,5 @@ androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "andro
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }

@@ -4,15 +4,17 @@ import androidx.room.Entity
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.PlaybackProgress
 
-@Entity(tableName = "favorites", primaryKeys = ["kind", "itemId"])
+@Entity(tableName = "favorites", primaryKeys = ["profileId", "kind", "itemId"])
 data class FavoriteEntity(
+    val profileId: String,
     val kind: String,
     val itemId: String,
     val createdAtMillis: Long,
 )
 
-@Entity(tableName = "playback_progress", primaryKeys = ["kind", "itemId"])
+@Entity(tableName = "playback_progress", primaryKeys = ["profileId", "kind", "itemId"])
 data class PlaybackProgressEntity(
+    val profileId: String,
     val kind: String,
     val itemId: String,
     val parentId: String?,
@@ -24,21 +26,24 @@ data class PlaybackProgressEntity(
     val updatedAtMillis: Long,
 )
 
-@Entity(tableName = "last_playback", primaryKeys = ["kind"])
+@Entity(tableName = "last_playback", primaryKeys = ["profileId", "kind"])
 data class LastPlaybackEntity(
+    val profileId: String,
     val kind: String,
     val itemId: String,
     val updatedAtMillis: Long,
 )
 
-@Entity(tableName = "watched_episodes", primaryKeys = ["episodeId"])
+@Entity(tableName = "watched_episodes", primaryKeys = ["profileId", "episodeId"])
 data class WatchedEpisodeEntity(
+    val profileId: String,
     val episodeId: String,
     val seriesId: String,
     val watchedAtMillis: Long,
 )
 
-fun PlaybackProgress.toEntity() = PlaybackProgressEntity(
+fun PlaybackProgress.toEntity(profileId: String) = PlaybackProgressEntity(
+    profileId = profileId,
     kind = kind.storageKey,
     itemId = itemId,
     parentId = parentId,

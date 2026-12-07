@@ -1,0 +1,86 @@
+package com.popcorn.live.ui.navigation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.popcorn.live.BuildConfig
+import com.popcorn.live.di.XtreamServices
+import com.popcorn.live.sports.sportsInstant
+import com.popcorn.live.ui.live.LiveViewModel
+import com.popcorn.live.ui.media.MovieDetailsViewModel
+import com.popcorn.live.ui.media.MoviesViewModel
+import com.popcorn.live.ui.media.SeriesViewModel
+import com.popcorn.live.ui.player.PlaybackViewModel
+import com.popcorn.live.user.LibraryOwner
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal class CatalogSessionViewModel : ViewModel() {
+    private val current = MutableStateFlow<CatalogViewModels?>(null)
+    val catalog = current.asStateFlow()
+    private val switching = Mutex()
+
+    suspend fun activate(services: XtreamServices, owner: LibraryOwner?) = switching.withLock {
+        val previous = current.value
+        if (previous?.services === services && previous.owner == owner) return@withLock
+        current.value = null
+        if (previous != null) {
+            withContext(NonCancellable) { previous.close() }
+        }
+        if (owner != null) current.value = CatalogViewModels(services, owner)
+    }
+
+    override fun onCleared() {
+        current.value?.store?.clear()
+    }
+}
+
+internal class CatalogViewModels(val services: XtreamServices, val owner: LibraryOwner) {
+    val store = ViewModelStore()
+    val library = services.library(owner)
+    private val sportsPreviewAt = sportsInstant(BuildConfig.SPORTS_PREVIEW_AT)
+    private val provider = ViewModelProvider.create(
+        store = store,
+        factory = viewModelFactory {
+            initializer {
+                LiveViewModel(
+                    repository = services.liveCatalogRepository,
+                    userLibraryRepository = library,
+                    programmeRepository = services.liveProgrammeRepository,
+                    sportsRepository = services.sportsRepository,
+                    sportsClock = {
+                        sportsPreviewAt ?: System.currentTimeMillis()
+                    },
+                )
+            }
+            initializer { MoviesViewModel(services.mediaCatalogRepository, library) }
+            initializer { MovieDetailsViewModel(services.mediaCatalogRepository) }
+            initializer { SeriesViewModel(services.mediaCatalogRepository, library) }
+            initializer {
+                PlaybackViewModel(
+                    services.xtreamUrlFactory,
+                    library,
+                    mediaCatalogRepository = services.mediaCatalogRepository,
+                )
+            }
+        },
+    )
+
+    val live get() = provider[LiveViewModel::class]
+    val movies get() = provider[MoviesViewModel::class]
+    val movieDetails get() = provider[MovieDetailsViewModel::class]
+    val series get() = provider[SeriesViewModel::class]
+    private val playbackProvider = lazy { provider[PlaybackViewModel::class] }
+    val playback get() = playbackProvider.value
+
+    suspend fun close() {
+        if (playbackProvider.isInitialized()) playback.retire()
+        store.clear()
+    }
+}

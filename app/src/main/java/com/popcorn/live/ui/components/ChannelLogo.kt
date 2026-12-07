@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
-import com.popcorn.live.ui.theme.ElectricCyan
+import com.popcorn.live.ui.theme.Accent
 
 @Composable
 fun ChannelLogo(
@@ -36,8 +36,8 @@ fun ChannelLogo(
 ) {
     val url = imageUrl?.trim()?.takeIf(String::isNotBlank)
     val shape = RoundedCornerShape(cornerRadius)
-    val backgroundColor = if (framed) ElectricCyan.copy(alpha = 0.14f) else Color.Transparent
-    val borderColor = if (framed) ElectricCyan.copy(alpha = 0.32f) else Color.Transparent
+    val backgroundColor = if (framed) Accent.copy(alpha = 0.14f) else Color.Transparent
+    val borderColor = if (framed) Accent.copy(alpha = 0.32f) else Color.Transparent
 
     Box(
         contentAlignment = Alignment.Center,
@@ -77,7 +77,7 @@ private fun LogoFallback(
 ) {
     Text(
         text = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-        color = ElectricCyan,
+        color = Accent,
         style = fallbackStyle ?: MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Black,
     )

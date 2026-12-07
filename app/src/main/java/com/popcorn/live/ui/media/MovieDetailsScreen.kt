@@ -33,29 +33,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MovieDetails
+import com.popcorn.live.ui.components.ArtworkBackdrop
 import com.popcorn.live.ui.components.ChannelLogo
 import com.popcorn.live.ui.components.MediaMetadataLine
 import com.popcorn.live.ui.components.TvActionButton
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.theme.ElectricCyan
+import com.popcorn.live.ui.theme.Accent
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
@@ -98,27 +94,17 @@ fun MovieDetailsScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Obsidian)) {
-        (enriched?.backdropUrl ?: display.posterUrl)?.let { artwork ->
-            AsyncImage(
-                model = artwork,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(0.24f),
-            )
-        }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            listOf(Obsidian.copy(alpha = 0.5f), Obsidian.copy(alpha = 0.9f), Obsidian),
-        )))
+        ArtworkBackdrop(enriched?.backdropUrl, Modifier.matchParentSize())
         Column(
             verticalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 20.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 22.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 TvActionButton(
                     if (showSynopsis) "‹  Retour au film" else "‹  Retour",
                     { if (showSynopsis) showSynopsis = false else onBack() },
                 )
-                Text("FILM", color = ElectricCyan, style = MaterialTheme.typography.labelLarge)
+                Text("Film", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
             }
             if (showSynopsis) {
                 Text(title, color = TextPrimary, style = MaterialTheme.typography.headlineLarge)
@@ -145,15 +131,6 @@ fun MovieDetailsScreen(
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(26.dp), modifier = Modifier.weight(1f)) {
-                    ChannelLogo(
-                        name = title,
-                        imageUrl = display.posterUrl,
-                        modifier = Modifier.width(200.dp).height(300.dp),
-                        cornerRadius = 16.dp,
-                        contentPadding = 0.dp,
-                        framed = false,
-                        contentScale = ContentScale.Crop,
-                    )
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
@@ -161,9 +138,7 @@ fun MovieDetailsScreen(
                         Text(
                             title,
                             color = TextPrimary,
-                            fontSize = 30.sp,
-                            lineHeight = 35.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.displayLarge,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -197,7 +172,7 @@ fun MovieDetailsScreen(
                         if (resume != null && resume.durationMillis > 0L) {
                             LinearProgressIndicator(
                                 progress = { (resume.positionMillis.toFloat() / resume.durationMillis).coerceIn(0f, 1f) },
-                                color = ElectricCyan,
+                                color = Accent,
                                 trackColor = SurfaceHighest,
                                 modifier = Modifier.fillMaxWidth().height(3.dp),
                             )
@@ -219,7 +194,7 @@ fun MovieDetailsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                CircularProgressIndicator(Modifier.size(18.dp), color = ElectricCyan, strokeWidth = 2.dp)
+                                CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
                                 Text("Chargement des informations…", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
                             }
                             error != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -229,6 +204,15 @@ fun MovieDetailsScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                     }
+                    ChannelLogo(
+                        name = title,
+                        imageUrl = display.posterUrl,
+                        modifier = Modifier.width(200.dp).height(300.dp),
+                        cornerRadius = 16.dp,
+                        contentPadding = 0.dp,
+                        framed = false,
+                        contentScale = ContentScale.Crop,
+                    )
                 }
             }
         }
@@ -238,7 +222,7 @@ fun MovieDetailsScreen(
 @Composable
 private fun MovieCredit(label: String, value: String, maxLines: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(label.uppercase(), color = ElectricCyan, style = MaterialTheme.typography.labelLarge)
+        Text(label.uppercase(), color = Accent, style = MaterialTheme.typography.labelLarge)
         Text(value, color = TextSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }

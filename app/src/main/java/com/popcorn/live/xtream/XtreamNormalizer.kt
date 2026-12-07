@@ -7,6 +7,7 @@ import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.SeriesDetails
 import com.popcorn.live.catalog.SeriesEpisode
+import java.util.Locale
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -68,7 +69,7 @@ object XtreamNormalizer {
             MediaItem(
                 id = dto.streamId,
                 kind = MediaKind.Movies,
-                name = cleanMediaTitle(dto.name),
+                name = cleanCatalogMediaTitle(dto.name),
                 categoryId = dto.categoryId.asCleanString(),
                 posterUrl = dto.streamIcon?.takeIf { it.isNotBlank() },
                 plot = null,
@@ -85,7 +86,7 @@ object XtreamNormalizer {
             MediaItem(
                 id = dto.seriesId,
                 kind = MediaKind.Series,
-                name = cleanMediaTitle(dto.name),
+                name = cleanCatalogMediaTitle(dto.name),
                 categoryId = dto.categoryId.asCleanString(),
                 posterUrl = dto.cover?.takeIf { it.isNotBlank() },
                 plot = dto.plot?.takeIf { it.isNotBlank() },
@@ -165,6 +166,18 @@ object XtreamNormalizer {
 
     fun cleanMediaTitle(rawName: String): String =
         cleanChannelName(rawName = rawName, removeVideoQuality = false)
+
+    private fun cleanCatalogMediaTitle(rawName: String): String {
+        val cleaned = cleanMediaTitle(rawName)
+        val original = rawName.trim()
+        val tag = leadingLanguageTags.find(original) ?: return cleaned
+        if (cleaned == original) return cleaned
+        val code = when (val language = tag.value.filter(Char::isLetter).uppercase(Locale.ROOT)) {
+            "FRA", "FRENCH" -> "FR"
+            else -> language
+        }
+        return "|$code| $cleaned"
+    }
 
     private fun containsVideoQuality(value: String): Boolean =
         videoQualityToken.containsMatchIn(value)

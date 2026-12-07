@@ -23,6 +23,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -42,7 +43,20 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveViewModelTest {
     @Test
-    fun openingPlayerWhileGuideLoadsKeepsTheSameProgrammeRequest() = runTest {
+    fun firstPlayableChannelSkipsProviderSectionLabels() {
+        val state = LiveUiState(
+            visibleChannels = listOf(
+                LiveChannel(1, "▬▬ FRANCE ▬▬", "fr", null, "live", null, 0),
+                LiveChannel(2, "TF1", "fr", null, "live", null, 1),
+                LiveChannel(3, "France 2", "fr", null, "live", null, 2),
+            ),
+        )
+
+        assertEquals(2, state.firstPlayableChannelId)
+    }
+
+    @Test
+    fun repeatedPlayerRefreshKeepsTheSameProgrammeRequest() = runTest {
         withMainDispatcher { dispatcher ->
             val categories = listOf(LiveCategory("news", "News", 0))
             val channels = listOf(LiveChannel(1, "One", "news", null, "live", null, 0))
@@ -65,7 +79,6 @@ class LiveViewModelTest {
             runCurrent()
             assertTrue(viewModel.programmeGuides.value[1]?.isLoading == true)
 
-            // Entering the player requests the focused channel again before EPG has arrived.
             viewModel.loadProgrammes(1)
             advanceTimeBy(181)
             runCurrent()
@@ -76,6 +89,65 @@ class LiveViewModelTest {
             assertFalse(viewModel.programmeGuides.value.getValue(1).isLoading)
             assertNotNull(viewModel.programmeGuides.value.getValue(1).refreshedAtMillis)
             assertNull(viewModel.programmeGuides.value.getValue(1).errorMessage)
+        }
+    }
+
+    @Test
+    fun newProgrammeWindowReplacesQueuedWorkWithoutRestartingAnInFlightChannel() = runTest {
+        withMainDispatcher { dispatcher ->
+            val response = CompletableDeferred<XtreamEpgResponseDto>()
+            val dispatched = mutableListOf<Int>()
+            val api = object : XtreamApi by MirroringXtreamApi(emptyList(), emptyList()) {
+                override suspend fun epg(streamId: Int): XtreamEpgResponseDto {
+                    dispatched += streamId
+                    return response.await()
+                }
+            }
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(emptyList(), emptyList()),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+                programmeRepository = LiveProgrammeRepository(api, dispatcher),
+            )
+
+            viewModel.loadProgrammeWindow(listOf(1, 2, 3, 4, 5, 6))
+            advanceTimeBy(181)
+            assertEquals(listOf(1, 2, 3), dispatched)
+
+            viewModel.loadProgrammeWindow(listOf(3, 7, 7, 8))
+            viewModel.loadProgrammes(3)
+            advanceTimeBy(181)
+            assertEquals(listOf(1, 2, 3), dispatched)
+
+            response.complete(XtreamEpgResponseDto())
+            advanceUntilIdle()
+
+            assertEquals(listOf(1, 2, 3, 7, 8), dispatched)
+        }
+    }
+
+    @Test
+    fun searchPreviewRespectsScopeWithoutChangingTheCatalogue() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(
+                    listOf(LiveCategory("news", "Infos", 0), LiveCategory("sport", "Sport", 1)),
+                    listOf(
+                        LiveChannel(1, "France 24", "news", null, "live", null, 0),
+                        LiveChannel(2, "Eurosport", "sport", null, "live", null, 1),
+                    ),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+            val news = CatalogMenuIds.category("news")
+            viewModel.onMenuItemSelected(news)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.searchResults("eurosport", news).first().items.isEmpty())
+            assertEquals(listOf(2), viewModel.searchResults("eurosport", CatalogMenuIds.ALL).first().items.map { it.streamId })
+            assertEquals(news, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals("", viewModel.uiState.value.searchQuery)
         }
     }
 
@@ -95,27 +167,66 @@ class LiveViewModelTest {
                     categories = categories,
                     channels = channels,
                 ),
-                userLibraryRepository = fakeUserLibraryRepository(),
+                userLibraryRepository = fakeUserLibraryRepository(
+                    lastPlayback = mapOf(LibraryItemKind.Live to "2"),
+                ),
                 dispatcher = dispatcher,
             )
 
             advanceUntilIdle()
 
             assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
-            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.menuItems.first().id)
+            assertEquals(CatalogMenuIds.FAVORITES, viewModel.uiState.value.menuItems.first().id)
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.menuItems.last().id)
             assertNull(viewModel.uiState.value.selectedCategoryId)
             assertEquals(listOf("France 24", "Eurosport"), viewModel.uiState.value.visibleChannels.map { it.name })
+            assertEquals(channels[1], viewModel.uiState.value.lastLiveChannel)
 
             viewModel.onMenuItemSelected(CatalogMenuIds.category("news"))
             advanceUntilIdle()
 
             assertEquals("news", viewModel.uiState.value.selectedCategoryId)
             assertEquals(listOf("France 24"), viewModel.uiState.value.visibleChannels.map { it.name })
+            assertEquals(channels[1], viewModel.uiState.value.lastLiveChannel)
         }
     }
 
     @Test
-    fun searchFiltersChannelsAcrossCategories() = runTest {
+    fun franceOpensWithOneTilePerChannelAndAllKeepsProviderOrder() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(
+                    categories = listOf(
+                        LiveCategory("sd", "|FR| France HEVC SD", 0),
+                        LiveCategory("hd", "|FR| France HD", 1),
+                    ),
+                    channels = listOf(
+                        LiveChannel(1, "Réseau A", "sd", null, "live", null, 0),
+                        LiveChannel(2, "Média B", "sd", null, "live", null, 1),
+                        LiveChannel(3, "Réseau A", "hd", null, "live", null, 2),
+                    ),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+
+            advanceUntilIdle()
+
+            val france = viewModel.uiState.value
+            assertEquals("France", france.menuItems.single { it.id == france.selectedMenuItemId }.title)
+            assertEquals(listOf(3, 2), france.visibleChannels.map { it.streamId })
+            assertEquals(listOf(3, 1), france.variantsByChannelId.getValue(3).map { it.channel.streamId })
+
+            viewModel.onMenuItemSelected(CatalogMenuIds.ALL)
+            advanceUntilIdle()
+
+            assertEquals(listOf(1, 2, 3), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            assertTrue(viewModel.uiState.value.variantsByChannelId.isEmpty())
+        }
+    }
+
+    @Test
+    fun searchKeepsSelectedCategoryUntilExplicitlyExpanded() = runTest {
         withMainDispatcher { dispatcher ->
             val viewModel = LiveViewModel(
                 repository = repositoryWith(
@@ -138,9 +249,16 @@ class LiveViewModelTest {
             viewModel.onSearchChanged("euro")
             advanceUntilIdle()
 
+            assertTrue(viewModel.uiState.value.visibleChannels.isEmpty())
+            assertEquals("news", viewModel.uiState.value.selectedCategoryId)
+
+            viewModel.searchEverywhere()
+            advanceUntilIdle()
+
             assertEquals(listOf("Eurosport"), viewModel.uiState.value.visibleChannels.map { it.name })
             assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
             assertEquals(listOf("Eurosport"), viewModel.uiState.value.searchSuggestions)
+            assertEquals("euro", viewModel.uiState.value.searchQuery)
 
             viewModel.onMenuItemSelected(CatalogMenuIds.category("news"))
             advanceUntilIdle()
@@ -245,6 +363,28 @@ class LiveViewModelTest {
     }
 
     @Test
+    fun emptyCatalogStopsInitialLoadingAfterSuccessfulRefresh() = runTest {
+        withMainDispatcher { dispatcher ->
+            val api = BlockingXtreamApi(emptyList(), emptyList(), blockedRefreshCall = 1)
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(emptyList(), emptyList(), api = api),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isInitialCatalogLoading)
+
+            api.completeBlockedRefresh()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isInitialCatalogLoading)
+            assertTrue(viewModel.uiState.value.visibleChannels.isEmpty())
+            assertNotNull(viewModel.uiState.value.metadata.lastSuccessfulRefreshAt)
+        }
+    }
+
+    @Test
     fun refreshErrorIsBlockingOnlyWhenCacheIsEmpty() = runTest {
         withMainDispatcher { dispatcher ->
             val cachedViewModel = LiveViewModel(
@@ -271,6 +411,7 @@ class LiveViewModelTest {
             assertNull(cachedViewModel.uiState.value.blockingError)
             assertEquals("network", cachedViewModel.uiState.value.metadata.lastRefreshError)
             assertEquals("network", emptyViewModel.uiState.value.blockingError)
+            assertFalse(emptyViewModel.uiState.value.isInitialCatalogLoading)
         }
     }
 }

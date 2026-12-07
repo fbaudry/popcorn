@@ -1,23 +1,21 @@
 package com.popcorn.live.ui.live
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,160 +24,239 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.LiveProgrammeGuide
-import com.popcorn.live.ui.components.TvActionButton
+import com.popcorn.live.ui.components.ChannelLogo
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
-import com.popcorn.live.ui.navigation.catalogMenuLabel
-import com.popcorn.live.ui.theme.ElectricCyan
-import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.FocusSurface
+import com.popcorn.live.ui.theme.OutlineGhost
 import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.SurfaceLow
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+
+internal data class LiveGuideAnchor(val streamId: Int, val atMillis: Long)
+
+internal data class LiveGuideSlot(val start: Long, val end: Long, val programme: LiveProgramme?) {
+    fun contains(time: Long): Boolean = time in start until end
+}
+
+internal fun liveGuideSlots(programmes: List<LiveProgramme>, start: Long, end: Long): List<LiveGuideSlot> =
+    buildList {
+        var cursor = start
+        programmes.asSequence()
+            .filter { it.startAtMillis < end && it.endAtMillis > start && it.endAtMillis > it.startAtMillis }
+            .sortedBy { it.startAtMillis }
+            .forEach { programme ->
+                val from = maxOf(programme.startAtMillis, cursor)
+                val to = minOf(programme.endAtMillis, end)
+                if (to > from) {
+                    if (from > cursor) add(LiveGuideSlot(cursor, from, null))
+                    add(LiveGuideSlot(from, to, programme))
+                    cursor = to
+                }
+            }
+        if (cursor < end) add(LiveGuideSlot(cursor, end, null))
+    }
 
 @Composable
 internal fun LiveGuideScreen(
     channels: List<LiveChannel>,
-    initialChannelId: Int?,
-    scope: String,
     guides: Map<Int, LiveProgrammeGuide>,
-    favoriteChannelIds: Set<Int>,
-    onChannelFocused: (Int) -> Unit,
-    onChannelSelected: (LiveChannel) -> Unit,
-    onFavoriteToggled: (LiveChannel) -> Unit,
-    onRefresh: (Int) -> Unit,
-    onBack: () -> Unit,
+    now: Long,
+    restoreAnchor: LiveGuideAnchor?,
+    requestEntryFocus: Boolean,
+    onFocusRestored: () -> Unit,
+    onLoadWindow: (List<Int>) -> Unit,
+    onChannelSelected: (LiveChannel, Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
-    var selectedId by rememberSaveable { mutableIntStateOf(initialChannelId ?: channels.firstOrNull()?.streamId ?: -1) }
-    var focusChannelId by remember { mutableStateOf<Int?>(selectedId) }
-    val selected = channels.firstOrNull { it.streamId == selectedId } ?: channels.firstOrNull()
-    val channelState = rememberLazyListState(initialFirstVisibleItemIndex = channels.indexOfFirst { it.streamId == selectedId }.coerceAtLeast(0))
-    val scheduleState = rememberLazyListState()
-    val now = rememberProgrammeClock()
-    val guide = guides[selected?.streamId]
-    val programmes = guide?.upcoming(now, 48).orEmpty()
-    LaunchedEffect(channels, selectedId) {
-        if (channels.none { it.streamId == selectedId }) {
-            selectedId = selected?.streamId ?: -1
-            channelState.scrollToItem(0)
-            focusChannelId = selected?.streamId
+    val windowStart = rememberSaveable { mutableLongStateOf(now / GUIDE_STEP * GUIDE_STEP) }
+    LaunchedEffect(now) {
+        if (now !in windowStart.longValue until windowStart.longValue + GUIDE_SPAN) {
+            windowStart.longValue = now / GUIDE_STEP * GUIDE_STEP
         }
     }
-    LaunchedEffect(selected?.streamId, now / 60_000) {
-        selected?.let { onChannelFocused(it.streamId) }
+    val start = windowStart.longValue
+    val end = start + GUIDE_SPAN
+    val list = rememberLazyListState()
+    val requesters = remember { mutableMapOf<LiveGuideAnchor, FocusRequester>() }
+    var selected by remember { mutableStateOf<LiveGuideAnchor?>(null) }
+    var target by remember { mutableStateOf<LiveGuideAnchor?>(null) }
+    val loadWindow by rememberUpdatedState(onLoadWindow)
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.mapNotNull { item -> item.key as? Int } }.collect { ids ->
+            if (ids.isNotEmpty()) loadWindow(ids)
+        }
     }
-    LaunchedEffect(selected?.streamId) { scheduleState.scrollToItem(0) }
-    Column(Modifier.fillMaxSize().background(Obsidian).padding(24.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Guide TV", color = TextPrimary, style = MaterialTheme.typography.displayLarge)
-                Text("${catalogMenuLabel(scope).scopeTitle} · ${SimpleDateFormat("EEEE d MMMM · HH:mm", Locale.FRANCE).format(Date(now))}",
-                    color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
+    LaunchedEffect(requestEntryFocus, restoreAnchor, channels.isNotEmpty()) {
+        if (requestEntryFocus && channels.isNotEmpty()) {
+            target = restoreAnchor?.takeIf { anchor -> channels.any { it.streamId == anchor.streamId } }
+                ?: LiveGuideAnchor(channels.first().streamId, now)
+        }
+    }
+    LaunchedEffect(target) {
+        val anchor = target ?: return@LaunchedEffect
+        val row = channels.indexOfFirst { it.streamId == anchor.streamId }
+        if (row < 0) return@LaunchedEffect
+        if (list.layoutInfo.visibleItemsInfo.none { it.key == anchor.streamId }) list.scrollToItem(row)
+        repeat(4) {
+            withFrameNanos { }
+            val slots = liveGuideSlots(guides[anchor.streamId]?.programmes.orEmpty(), start, end)
+            val index = anchor.atMillis.coerceIn(start, end - 1)
+            val slot = slots.firstOrNull { it.contains(index) }
+            val requester = slot?.let { requesters[LiveGuideAnchor(anchor.streamId, it.start)] }
+            if (requester?.requestFocus() == true) {
+                if (requestEntryFocus) onFocusRestored()
+                target = null
+                return@LaunchedEffect
             }
-            TvActionButton("Retour aux chaînes", onBack)
         }
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.weight(1f)) {
-            LazyColumn(
-                state = channelState,
-                verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 12.dp),
-                modifier = Modifier.width(250.dp).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(SurfaceLow).padding(10.dp),
-            ) {
-                items(channels, key = { it.streamId }) { channel ->
-                    val requester = remember { FocusRequester() }
-                    val interaction = remember { MutableInteractionSource() }
-                    val focused by interaction.collectIsFocusedAsState()
-                    LaunchedEffect(focusChannelId) {
-                        if (channel.streamId == focusChannelId) {
-                            withFrameNanos { }
-                            requester.requestFocus()
-                            focusChannelId = null
+        target = null
+    }
+    val selectedChannel = channels.firstOrNull { it.streamId == selected?.streamId }
+    val selectedSlot = selected?.let { anchor ->
+        liveGuideSlots(guides[anchor.streamId]?.programmes.orEmpty(), start, end)
+            .firstOrNull { it.contains(anchor.atMillis) }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(151.dp))
+            repeat((GUIDE_SPAN / GUIDE_STEP).toInt()) { step ->
+                Text(
+                    programmeClockLabel(start + step * GUIDE_STEP),
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        LazyColumn(state = list, modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(channels, key = { it.streamId }) { channel ->
+                val slots = remember(guides[channel.streamId]?.programmes, start, end) {
+                    liveGuideSlots(guides[channel.streamId]?.programmes.orEmpty(), start, end)
+                }
+                Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.width(151.dp).padding(end = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ChannelLogo(channel.name, channel.streamIcon, Modifier.size(44.dp), contentPadding = 3.dp)
+                        Text(
+                            catalogDisplayTitle(channel.name), color = TextPrimary,
+                            style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                        val timelineWidth = maxWidth
+                        slots.forEach { slot ->
+                            key(slot.start) {
+                                val cellKey = LiveGuideAnchor(channel.streamId, slot.start)
+                                val requester = remember(cellKey) { FocusRequester() }
+                                DisposableEffect(cellKey, requester) {
+                                    requesters[cellKey] = requester
+                                    onDispose { requesters.remove(cellKey) }
+                                }
+                                val left = timelineWidth * ((slot.start - start).toFloat() / GUIDE_SPAN)
+                                val width = timelineWidth * ((slot.end - slot.start).toFloat() / GUIDE_SPAN)
+                                val current = slot.contains(now)
+                                val title = slot.programme?.title ?: "Horaires indisponibles"
+                                val shape = RoundedCornerShape(6.dp)
+                                var focused by remember { mutableStateOf(false) }
+                                Box(
+                                    modifier = Modifier.offset(x = left).width(width).fillMaxHeight().padding(end = 3.dp)
+                                        .focusRequester(requester)
+                                        .onFocusChanged {
+                                            focused = it.isFocused
+                                            if (focused) {
+                                                selected = target?.takeIf { it.streamId == channel.streamId }
+                                                    ?: LiveGuideAnchor(channel.streamId, if (current) now else slot.start + (slot.end - slot.start) / 2)
+                                            }
+                                        }
+                                        .onPreviewKeyEvent { event ->
+                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            val delta = when (event.key) {
+                                                Key.DirectionUp -> -1
+                                                Key.DirectionDown -> 1
+                                                else -> return@onPreviewKeyEvent false
+                                            }
+                                            val base = target?.streamId ?: channel.streamId
+                                            val index = channels.indexOfFirst { it.streamId == base } + delta
+                                            val destination = channels.getOrNull(index) ?: return@onPreviewKeyEvent delta > 0
+                                            target = LiveGuideAnchor(destination.streamId, selected?.atMillis ?: now)
+                                            true
+                                        }
+                                        .background(if (focused) SurfaceHighest else if (current) SurfaceHigh else SurfaceLow, shape)
+                                        .border(1.5.dp, if (focused) FocusSurface else if (current) Accent.copy(alpha = .52f) else OutlineGhost, shape)
+                                        .clickable(role = Role.Button) {
+                                            if (slot.programme == null || current) onChannelSelected(channel, selected?.atMillis ?: now)
+                                        }
+                                        .semantics { contentDescription = listOfNotNull(channel.name, title, slot.programme?.let(::programmeTimeRange)).joinToString(" · ") }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(title, color = TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
-                    Text(
-                        text = catalogDisplayTitle(channel.name), color = if (focused) Color.Black else TextPrimary,
-                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (focused) ElectricCyan else if (channel.streamId == selected?.streamId) SurfaceHighest else Color.Transparent)
-                            .focusRequester(requester).onFocusChanged { if (it.isFocused) selectedId = channel.streamId }
-                            .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onChannelSelected(channel) }
-                            .focusable(interactionSource = interaction).padding(horizontal = 12.dp, vertical = 14.dp),
-                    )
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                selected?.let { channel ->
-                    Text(catalogDisplayTitle(channel.name), color = TextPrimary, style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TvActionButton("Regarder", { onChannelSelected(channel) }, primary = true)
-                        TvActionButton(if (channel.streamId in favoriteChannelIds) "Retirer des favoris" else "Ajouter aux favoris", { onFavoriteToggled(channel) })
-                        TvActionButton("Actualiser", { onRefresh(channel.streamId) })
-                    }
-                }
-                when {
-                    programmes.isNotEmpty() -> LazyColumn(
-                        state = scheduleState, verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 12.dp), modifier = Modifier.weight(1f),
-                    ) {
-                        items(programmes, key = { "${it.id}:${it.startAtMillis}:${it.endAtMillis}" }) { programme -> ProgrammeRow(programme, now) }
-                    }
-                    else -> Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).background(SurfaceLow).padding(24.dp), verticalArrangement = Arrangement.Center) {
-                        Text(if (guide?.isLoading == true) "Chargement des programmes…" else "Programme non communiqué",
-                            color = TextPrimary, style = MaterialTheme.typography.headlineLarge)
-                        Spacer(Modifier.height(10.dp))
-                        Text(guide?.errorMessage ?: "Les horaires ne sont pas disponibles pour cette chaîne. Tu peux toujours la regarder en direct.",
-                            color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 45.dp).background(Color.Black.copy(alpha = .24f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val programme = selectedSlot?.programme
+            Text(
+                programme?.title ?: selectedChannel?.name?.let(::catalogDisplayTitle) ?: "Sélectionne un programme",
+                color = TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selectedChannel != null) {
+                Text(
+                    if (programme == null) "OK · Regarder la chaîne" else
+                        programmeTimeRange(programme) + if (selectedSlot?.contains(now) == true) " · OK · Regarder" else "",
+                    color = TextSecondary, style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
     }
 }
 
-@Composable
-private fun ProgrammeRow(programme: LiveProgramme, now: Long) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val current = programme.startAtMillis <= now && now < programme.endAtMillis
-    Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (focused) SurfaceHighest else SurfaceLow)
-            .border(2.dp, if (focused) ElectricCyan else Color.Transparent, RoundedCornerShape(12.dp))
-            .focusable(interactionSource = interaction).padding(14.dp),
-    ) {
-        val day = SimpleDateFormat("EEE d MMM", Locale.FRANCE).format(Date(programme.startAtMillis))
-        Text("$day · ${programmeTimeRange(programme)}${if (current) " · EN DIRECT" else ""}",
-            color = if (current) ElectricCyan else TextSecondary, style = MaterialTheme.typography.labelLarge)
-        Text(programme.title, color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-        programme.description?.let {
-            Text(it, color = TextSecondary, style = MaterialTheme.typography.bodyLarge,
-                maxLines = if (focused) 8 else 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (current) ProgrammeProgress(programme.progressAt(now))
-    }
-}
+private const val GUIDE_STEP = 30 * 60_000L
+private const val GUIDE_SPAN = 5 * GUIDE_STEP

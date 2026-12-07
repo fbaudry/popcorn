@@ -15,9 +15,7 @@ class LiveProgrammeTest {
         assertEquals(following, guide.next(1_999))
         assertEquals(following, guide.now(2_000))
         assertNull(guide.next(2_000))
-        assertEquals(listOf(following), guide.upcoming(2_000))
         assertNull(guide.now(3_000))
-        assertEquals(emptyList<LiveProgramme>(), guide.upcoming(3_000))
     }
 
     @Test
@@ -33,6 +31,5 @@ class LiveProgrammeTest {
         assertEquals(0.5f, first.progressAt(1_500))
         assertEquals(1f, first.progressAt(4_000))
         assertEquals(0f, first.copy(endAtMillis = 1_000).progressAt(1_000))
-        assertEquals(emptyList<LiveProgramme>(), guide.upcoming(0, limit = -1))
     }
 }

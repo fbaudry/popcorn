@@ -18,11 +18,11 @@ abstract class PopcornDatabase : RoomDatabase() {
     abstract fun liveCatalogDao(): LiveCatalogDao
 
     companion object {
-        fun create(context: Context): PopcornDatabase =
+        fun create(context: Context, suffix: String = ""): PopcornDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 PopcornDatabase::class.java,
-                "popcorn.db",
+                "popcorn$suffix.db",
             ).build()
     }
 }

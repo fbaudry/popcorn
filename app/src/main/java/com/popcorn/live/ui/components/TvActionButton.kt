@@ -13,26 +13,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import com.popcorn.live.ui.theme.CyanDeep
-import com.popcorn.live.ui.theme.ElectricCyan
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.AccentDeep
+import com.popcorn.live.ui.theme.FocusSurface
+import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
+import com.popcorn.live.ui.theme.TextSecondary
 
 @Composable
 fun TvActionButton(
@@ -42,36 +44,56 @@ fun TvActionButton(
     primary: Boolean = false,
     selected: Boolean = false,
     description: String = label,
+    textStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val background = when {
+        !enabled -> SurfaceHigh.copy(alpha = 0.55f)
+        primary -> Accent
+        selected -> AccentDeep
+        focused -> SurfaceHighest
+        else -> SurfaceHigh
+    }
+    val border = when {
+        !enabled -> Color.Transparent
+        focused -> FocusSurface
+        selected -> Accent.copy(alpha = 0.55f)
+        else -> Color.Transparent
+    }
+    val contentColor = when {
+        !enabled -> TextSecondary.copy(alpha = 0.58f)
+        primary -> FocusText
+        else -> TextPrimary
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .onFocusChanged { focused = it.hasFocus }
-            .heightIn(min = 42.dp)
-            .clip(shape)
-            .background(
-                when {
-                    focused -> Brush.linearGradient(listOf(ElectricCyan, ElectricCyan))
-                    primary -> Brush.linearGradient(listOf(ElectricCyan.copy(alpha = 0.25f), CyanDeep.copy(alpha = 0.4f)))
-                    else -> Brush.linearGradient(List(2) { if (selected) SurfaceHighest else SurfaceHigh })
-                },
+            .heightIn(min = 40.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
             )
-            .border(2.dp, if (focused || selected) ElectricCyan else Color.Transparent, shape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .focusable(interactionSource = interaction)
+            .focusable(enabled = enabled, interactionSource = interaction)
             .semantics {
                 contentDescription = description
                 this.selected = selected
             }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(vertical = 1.dp)
+            .border(1.5.dp, border, RoundedCornerShape(10.dp))
+            .padding(2.dp)
+            .background(background, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(
             text = label,
-            color = if (focused) Color.Black else TextPrimary,
-            style = MaterialTheme.typography.titleLarge,
+            color = contentColor,
+            style = textStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

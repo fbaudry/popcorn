@@ -37,7 +37,7 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import com.popcorn.live.ui.components.TvActionButton
-import com.popcorn.live.ui.theme.ElectricCyan
+import com.popcorn.live.ui.theme.Accent
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -170,7 +170,7 @@ internal fun PlayerTrackSelectionPanel(
         Text("Les options disponibles dépendent du programme en cours.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.weight(1f)) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                Text("AUDIO", color = ElectricCyan, style = MaterialTheme.typography.labelLarge)
+                Text("AUDIO", color = Accent, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(12.dp))
                 if (state.audio.isEmpty()) {
                     Text("Aucune piste audio proposée.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
@@ -185,7 +185,7 @@ internal fun PlayerTrackSelectionPanel(
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                Text("SOUS-TITRES", color = ElectricCyan, style = MaterialTheme.typography.labelLarge)
+                Text("SOUS-TITRES", color = Accent, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(12.dp))
                 LazyColumn(
                     state = subtitleState,

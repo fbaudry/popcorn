@@ -1,6 +1,10 @@
 package com.popcorn.live.ui.player
 
+import com.popcorn.live.catalog.CatalogMetadata
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.MediaCatalogRepository
+import com.popcorn.live.catalog.MediaCatalogStore
+import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.SeriesEpisode
@@ -8,22 +12,34 @@ import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.PlaybackProgress
 import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.user.UserLibraryStore
+import com.popcorn.live.xtream.OkHttpXtreamApi
+import com.popcorn.live.xtream.XtreamApi
+import com.popcorn.live.xtream.XtreamSeriesEpisodeDto
+import com.popcorn.live.xtream.XtreamSeriesInfoResponseDto
 import com.popcorn.live.xtream.XtreamUrlFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,7 +76,7 @@ class PlaybackViewModelTest {
             viewModel.playNextEpisode(initial.content.key)
             viewModel.recordPlaybackProgress(initial, 90_000L, 2_400_000L)
             viewModel.closePlayback()
-            viewModel.recordPlaybackProgress(initial, 95_000L, 2_400_000L)
+            viewModel.recordPlaybackProgress(initial, 95_000L, 2_400_000L, terminal = true)
             advanceUntilIdle()
             val saved = store.progress.value.getValue(LibraryItemKind.Series).single()
             assertEquals("one", saved.itemId)
@@ -101,7 +117,7 @@ class PlaybackViewModelTest {
     }
 
     @Test
-    fun livePlaybackUsesHlsOnlyUrlAndRecordsLastChannel() = runTest {
+    fun livePlaybackUsesHlsOnlyUrlAndRecordsLastChannelAfterFirstFrame() = runTest {
         withMainDispatcher { dispatcher ->
             val store = RecordingUserLibraryStore()
             val viewModel = playbackViewModel(store, dispatcher)
@@ -110,7 +126,34 @@ class PlaybackViewModelTest {
             advanceUntilIdle()
 
             assertEquals("https://iptv.example.com/live/Mike/1234/42.m3u8", viewModel.selectedPlayback.value?.urls?.url)
+            assertNull(store.lastPlayback.value[LibraryItemKind.Live])
+            viewModel.onFirstFrameRendered(viewModel.selectedPlayback.value!!.content.key)
+            advanceUntilIdle()
             assertEquals("42", store.lastPlayback.value[LibraryItemKind.Live])
+        }
+    }
+
+    @Test
+    fun returningFromCatalogueResumesOriginalChannelWithoutOfferingTheSameProgrammeAgain() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = playbackViewModel(RecordingUserLibraryStore(), dispatcher)
+            val channel = channel(streamId = 42, name = "France 24")
+            viewModel.selectLiveChannel(channel)
+            val initial = viewModel.selectedPlayback.value!!
+
+            assertTrue(viewModel.parkLivePlayback(programmeStartAtMillis = 10_000L))
+            viewModel.closePlayback()
+            assertTrue(viewModel.restoreLivePlayback())
+
+            val restored = viewModel.selectedPlayback.value!!
+            assertEquals(42, restored.liveChannelId)
+            assertEquals(initial.urls, restored.urls)
+            assertNotEquals(initial.content.key, restored.content.key)
+            assertEquals(10_000L, restored.suppressedCatalogueProgrammeStart)
+
+            viewModel.selectLiveChannel(channel)
+            assertNull(viewModel.selectedPlayback.value?.suppressedCatalogueProgrammeStart)
+            advanceUntilIdle()
         }
     }
 
@@ -126,11 +169,49 @@ class PlaybackViewModelTest {
             )
 
             viewModel.selectLiveChannel(channels[0])
+            val initial = viewModel.selectedPlayback.value!!
+            viewModel.onFirstFrameRendered(initial.content.key)
             viewModel.switchLiveChannel(offset = 1, visibleChannels = channels)
             advanceUntilIdle()
 
             assertEquals(2, viewModel.selectedPlayback.value?.liveChannelId)
+            assertEquals("1", store.lastPlayback.value[LibraryItemKind.Live])
+            viewModel.onFirstFrameRendered(viewModel.selectedPlayback.value!!.content.key)
+            viewModel.onFirstFrameRendered(initial.content.key)
+            advanceUntilIdle()
             assertEquals("2", store.lastPlayback.value[LibraryItemKind.Live])
+        }
+    }
+
+    @Test
+    fun retiringDrainsTheFinalPositionAndRejectsLateCallbacksAfterProfileSwitch() = runTest {
+        withMainDispatcher { dispatcher ->
+            val chloe = RecordingUserLibraryStore()
+            val florian = RecordingUserLibraryStore()
+            val oldPlayer = playbackViewModel(chloe, dispatcher)
+            val episode = SeriesEpisode("same-id", "Départ", 1, 1, "mp4")
+            oldPlayer.selectEpisode(seriesFixture(), episode)
+            val oldPlayback = oldPlayer.selectedPlayback.value!!
+            oldPlayer.closePlayback()
+            oldPlayer.recordPlaybackProgress(oldPlayback, 95_000L, 2_400_000L, terminal = true)
+            oldPlayer.retire()
+            assertEquals(95_000L, chloe.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
+
+            val secondPlayer = playbackViewModel(florian, dispatcher)
+            secondPlayer.selectEpisode(seriesFixture(), episode)
+            secondPlayer.recordPlaybackProgress(secondPlayer.selectedPlayback.value!!, 150_000L, 2_400_000L)
+
+            val newPlayer = playbackViewModel(chloe, dispatcher)
+            newPlayer.selectEpisode(seriesFixture(), episode)
+            val newPlayback = newPlayer.selectedPlayback.value!!
+            newPlayer.recordPlaybackProgress(newPlayback, 160_000L, 2_400_000L)
+            oldPlayer.recordPlaybackProgress(oldPlayback, 98_000L, 2_400_000L, terminal = true)
+            oldPlayer.onPlaybackEnded(oldPlayback)
+
+            advanceUntilIdle()
+            assertEquals(160_000L, chloe.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
+            assertEquals(150_000L, florian.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
+            assertTrue(chloe.watched.value.isEmpty())
         }
     }
 
@@ -154,6 +235,69 @@ class PlaybackViewModelTest {
             assertEquals("https://iptv.example.com/movie/Mike/1234/42.mkv", viewModel.selectedPlayback.value?.urls?.url)
             assertEquals(90_000L, viewModel.selectedPlayback.value?.startPositionMillis)
             assertEquals(120_000L, store.progress.value.getValue(LibraryItemKind.Movies).single().positionMillis)
+        }
+    }
+
+    @Test
+    fun homeChecksOnlyRelevantResumeIdsOnceTheirCatalogueIsKnown() = runTest {
+        withMainDispatcher { dispatcher ->
+            val movie = playbackProgress(LibraryItemKind.Movies, "42", "Film conservé")
+            val missingMovie = playbackProgress(LibraryItemKind.Movies, "404", "Film retiré").copy(updatedAtMillis = 4L)
+            val episode = playbackProgress(LibraryItemKind.Series, "ep1", "Série").copy(parentId = "99", updatedAtMillis = 3L)
+            val store = RecordingUserLibraryStore().apply {
+                progress.value = mapOf(LibraryItemKind.Movies to listOf(missingMovie, movie), LibraryItemKind.Series to listOf(episode))
+            }
+            val catalogue = RecordingResumeCatalog().apply {
+                itemsById[MediaKind.Movies to 42] = seriesFixture().copy(id = 42, kind = MediaKind.Movies)
+                movieMetadata.value = CatalogMetadata(lastSuccessfulRefreshAt = 10L)
+            }
+            val viewModel = playbackViewModel(store, dispatcher, MediaCatalogRepository(ResumeSeriesApi(), catalogue))
+
+            assertEquals(listOf(episode, movie), viewModel.homeResumes.first())
+            assertEquals(listOf(MediaKind.Movies to 404, MediaKind.Movies to 42), catalogue.requestedItems)
+
+            catalogue.requestedItems.clear()
+            catalogue.seriesMetadata.value = CatalogMetadata(lastSuccessfulRefreshAt = 20L)
+            assertEquals(listOf(movie), viewModel.homeResumes.first())
+            assertEquals(listOf(MediaKind.Movies to 404, MediaKind.Series to 99, MediaKind.Movies to 42), catalogue.requestedItems)
+        }
+    }
+
+    @Test
+    fun seriesResumeStartsImmediatelyAndLooksUpOnlyItsSeriesForTheNextEpisode() = runTest {
+        withMainDispatcher { dispatcher ->
+            val catalogue = RecordingResumeCatalog().apply { itemsById[MediaKind.Series to 99] = seriesFixture() }
+            val api = ResumeSeriesApi()
+            val viewModel = playbackViewModel(RecordingUserLibraryStore(), dispatcher, MediaCatalogRepository(api, catalogue))
+            val progress = playbackProgress(LibraryItemKind.Series, "ep1", "Série").copy(parentId = "99")
+
+            viewModel.selectResume(progress)
+            val started = requireNotNull(viewModel.selectedPlayback.value)
+            assertEquals(progress.positionMillis, started.startPositionMillis)
+            assertNull(started.seriesQueue)
+
+            runCurrent()
+            assertEquals(listOf(MediaKind.Series to 99), catalogue.requestedItems)
+            assertEquals(listOf(99), api.requestedSeries)
+            api.response.complete(XtreamSeriesInfoResponseDto(episodes = mapOf(
+                "2" to listOf(XtreamSeriesEpisodeDto(id = JsonPrimitive("ep2"))),
+                "1" to listOf(XtreamSeriesEpisodeDto(id = JsonPrimitive("ep1"))),
+            )))
+            advanceUntilIdle()
+
+            val loaded = requireNotNull(viewModel.selectedPlayback.value)
+            assertEquals(started.content.key, loaded.content.key)
+            assertEquals("ep2", loaded.seriesQueue?.nextEpisode?.id)
+
+            api.response = CompletableDeferred()
+            viewModel.selectResume(progress)
+            runCurrent()
+            viewModel.selectLiveChannel(channel(7, "Direct"))
+            advanceUntilIdle()
+
+            assertEquals(1, api.cancelledRequests)
+            assertEquals(7, viewModel.selectedPlayback.value?.liveChannelId)
+            assertNull(viewModel.selectedPlayback.value?.seriesQueue)
         }
     }
 
@@ -230,15 +374,60 @@ private suspend fun TestScope.withMainDispatcher(
 private fun playbackViewModel(
     store: RecordingUserLibraryStore,
     dispatcher: TestDispatcher,
+    mediaCatalogRepository: MediaCatalogRepository? = null,
 ) = PlaybackViewModel(
-    xtreamUrlFactory = XtreamUrlFactory(
-        baseUrl = "https://iptv.example.com",
-        username = "Mike",
-        password = "1234",
-    ),
+    xtreamUrlFactory = testUrlFactory,
     userLibraryRepository = UserLibraryRepository(store),
     dispatcher = dispatcher,
+    mediaCatalogRepository = mediaCatalogRepository,
 )
+
+private val testUrlFactory = XtreamUrlFactory("https://iptv.example.com", "Mike", "1234")
+
+private class RecordingResumeCatalog : MediaCatalogStore {
+    val itemsById = mutableMapOf<Pair<MediaKind, Int>, MediaItem>()
+    val requestedItems = mutableListOf<Pair<MediaKind, Int>>()
+    val movieMetadata = MutableStateFlow(CatalogMetadata())
+    val seriesMetadata = MutableStateFlow(CatalogMetadata())
+
+    override fun categories(kind: MediaKind): Flow<List<MediaCategory>> = flowOf(emptyList())
+    override fun items(kind: MediaKind): Flow<List<MediaItem>> = error("Resumes should never load the catalog")
+    override fun metadata(kind: MediaKind): Flow<CatalogMetadata> = when (kind) {
+        MediaKind.Movies -> movieMetadata
+        MediaKind.Series -> seriesMetadata
+    }
+
+    override suspend fun item(kind: MediaKind, id: Int): MediaItem? {
+        val key = kind to id
+        requestedItems.add(key)
+        return itemsById[key]
+    }
+
+    override suspend fun replaceCatalog(
+        kind: MediaKind,
+        categories: List<MediaCategory>,
+        items: List<MediaItem>,
+        refreshedAtMillis: Long,
+    ) = error("Resumes should never replace the catalog")
+
+    override suspend fun recordRefreshError(kind: MediaKind, message: String) = error("Unexpected refresh")
+}
+
+private class ResumeSeriesApi : XtreamApi by OkHttpXtreamApi(testUrlFactory, OkHttpClient()) {
+    val requestedSeries = mutableListOf<Int>()
+    var response = CompletableDeferred<XtreamSeriesInfoResponseDto>()
+    var cancelledRequests = 0
+
+    override suspend fun seriesInfo(seriesId: Int): XtreamSeriesInfoResponseDto {
+        requestedSeries.add(seriesId)
+        return try {
+            response.await()
+        } catch (cancelled: CancellationException) {
+            cancelledRequests++
+            throw cancelled
+        }
+    }
+}
 
 private fun channel(
     streamId: Int,

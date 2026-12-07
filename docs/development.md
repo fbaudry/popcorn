@@ -21,6 +21,24 @@ From the repository root:
 
 No `.env` file is required for builds. Xtream connection values are entered on first app launch.
 
+To verify Android account editing with a remote, open **Paramètres** in the top bar, then **Connexion Xtream**. Submit an incorrect password and check that the form stays open with an error. Cancel with Back or **Annuler**, then verify the previous account can still play a channel. Submit valid replacement credentials and check that the catalog and player use the new connection. Changing only the password retains favorites and progress.
+
+## Sport à la une
+
+Les calendriers des équipes suivies et de l’UEFA fonctionnent sans clé. Le flux
+optionnel API-Football peut compléter leurs statuts et requiert
+la variable d’environnement `POPCORN_API_FOOTBALL_KEY` au moment du build. Cette
+clé est intégrée à l’APK local et ne doit pas être incluse dans un APK partagé.
+Jolpica-F1 fonctionne sans clé. La clé publique de test TheSportsDB a une limite
+d’un résultat par requête TV. Une clé avec une couverture supérieure peut être
+fournie via `POPCORN_SPORTS_LISTINGS_KEY`.
+
+Le build debug accepte `POPCORN_SPORTS_PREVIEW_AT` au format UTC pour tester le
+rendu avec le vrai calendrier. Pour afficher les essais libres du GP de Las
+Vegas dans la fenêtre de test, compiler avec
+`POPCORN_SPORTS_PREVIEW_AT=2026-11-20T00:15:00Z ./gradlew :app:assembleDebug`.
+Recompiler sans la variable après l’essai pour retrouver l’horloge de l’appareil.
+
 ## Daily Validation
 
 Run the agent-friendly check script:
@@ -76,6 +94,8 @@ Instrumented tests:
 ```
 
 Instrumented tests require a connected Android device or emulator.
+The `com.popcorn.live.cache.MediaBrowseDaoTest` suite verifies the compact
+VOD catalogue with oversized legacy fields and replacements during a read.
 
 ## Fire TV Install
 
@@ -94,6 +114,11 @@ export FIRESTICK_IP=192.168.1.50
 
 Replace `192.168.1.50` with the Fire TV device IP. More details are in `docs/deployment/firestick.md`.
 
+The APK uses a square launcher icon with the Fire TV app library's gray background
+(`#5A5A5A`). The gray extends across the tile when Fire TV centers the square icon.
+The widescreen TV banner is declared separately. Check Popcorn in the Fire TV app
+library after changing the launcher artwork.
+
 ## Android Catalog Search Acceptance
 
 After `./scripts/check.sh` and `./gradlew :app:assembleDebug`, update the Fire TV
@@ -103,12 +128,16 @@ configuration and cached catalogs.
 Using only D-pad, OK, and Back:
 
 1. Open each section and confirm its full-catalog entry shows cached items even
-   when no favorites exist.
+   when no favorites exist. In Live, check that France is available when the
+   bouquet provides it, that its quality button lists the alternate streams,
+   and that Toutes les chaînes retains the original provider order.
 2. Choose a category, then search for a known title from another category.
-   Confirm the scope changes to the full section and the title is found.
+   Confirm the filter is retained and use **Chercher partout** to find the
+   title while preserving the query.
 3. Choose a category or favorites after entering a query. Confirm the scope
-   label and count reflect that explicit filter. Edit the query and confirm it
-   searches the whole section again.
+   label and count reflect that explicit filter. Edit the query and confirm
+   the filter remains selected. In Films and Séries, also check the language
+   picker when the provider exposes language labels.
 4. Check a query with different case, accents, punctuation, or word order; both
    suggestions and results must use the same matching rules.
 5. Use `Effacer la recherche`. Confirm the query clears, the keyboard closes,
@@ -147,39 +176,83 @@ and invoke the runner directly (replace the device serial):
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 adb -s FIRESTICK_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s FIRESTICK_SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s FIRESTICK_SERIAL shell am instrument -w -e class com.popcorn.live.cache.RoomMigrationBaselineTest,com.popcorn.live.cache.UserLibraryDaoTest com.popcorn.live.test/androidx.test.runner.AndroidJUnitRunner
+adb -s FIRESTICK_SERIAL shell am instrument -w -e class com.popcorn.live.cache.RoomMigrationBaselineTest,com.popcorn.live.cache.UserLibraryDaoTest,com.popcorn.live.cache.LegacyHistorySplitDaoTest com.popcorn.live.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The production user database migrates from version 1 to 2 on opening. No app-data
-reset is required. Completed episodes from before version 2 have no retained
-history and therefore cannot automatically appear as watched.
+The production user database migrates from version 1 or 2 to version 3 on
+opening. Keep app data when installing the candidate. The existing library
+stays available under the legacy owner until assignment to Chloé or Florian.
+Completed episodes from before version 2 have no retained watched history.
 
-## Android Navigation And Live Guide Acceptance
+## Profile Update Acceptance
+
+1. On a fresh install, configure Xtream and select Chloé. Relaunch and verify
+   Accueil opens for Chloé. Repeat using Florian through the top-bar profile button.
+2. With existing v1 or v2 data, postpone the assignment and verify the legacy
+   favorites, resumes and last channel remain available. Restart, confirm one
+   assignment and verify the recipient gets the complete library once.
+3. Use the same channel, movie and episode on both profiles. Toggle favorites,
+   save different positions and mark the episode watched in only one profile.
+   Switch back and verify the library reflects the selected profile.
+4. Open an unavailable live stream and return. Verify that Accueil still shows
+   the last channel that rendered. Repeat by promoting a playing preview.
+5. On isolated legacy fixtures, choose **Répartir l’historique**. Cancel one
+   preview and check the same library is still present. Confirm on another
+   fixture with a sports favorite, a general channel, a film sharing the
+   sports channel ID, a series resume and a watched episode. The sports channel
+   goes to Florian and the remaining entries go to Chloé with their original
+   positions and dates. Repeat with the last channel in each category, a
+   missing channel and an existing named library. Check both profiles after
+   reopening the app.
+
+## Android Navigation And Live Preview Acceptance
 
 After installing with `adb install -r`, check the following with D-pad, OK, Back,
 and the remote's media keys:
 
-1. Switch between Live, Films, and Séries. Each section keeps its filter, query,
+1. Switch between Accueil, Direct, Films, and Séries. Each catalog keeps its filter, query,
    sidebar position, and grid position. Open a card after scrolling and return;
    the original card should receive focus without reopening the keyboard.
-2. Search a known title with one typo in a word of at least five letters. When
-   no exact result exists, the count should say `résultats proches`. Existing
-   exact results should retain their order and short/numeric terms stay strict.
+2. From each catalog, open the magnifying glass and search a known title with
+   the on-screen keys. Expand a restricted search and verify the entered text
+   survives. Select a result below the fold. Back should restore it, then the
+   magnifying glass with the original catalog filters. With one typo in a word
+   of at least five letters and no exact match, look for `résultats proches`.
 3. Open a movie. Check its useful metadata, synopsis, full synopsis, favorite,
    resume, and play-from-beginning actions. Details failure must not prevent
    playback. Returning from playback should retain the movie page.
-4. In Live, search or filter a known channel and open Guide TV. Browse channels,
-   read now/next and the schedule, scroll programme descriptions, and return.
-   A channel without EPG must still offer Regarder. Removing the selected favorite
-   should select another remaining channel without losing navigation.
-5. Start live playback. After the controls hide, use Up/Down to zap; OK should
-   reveal controls while playback continues. Check at least three favorites in
+4. In Live, search or filter a known channel. Hold focus on its tile until the
+   video animates into the upper-right player. Press OK and verify that the
+   video grows into fullscreen and the stream continues. Press OK again while
+   it grows to reveal the commands without pausing. Press Back to restore the tile's
+   focus. Move focus up to the search icon and verify the preview closes.
+5. Start live playback from a scrolled channel tile. When the controls hide,
+   press OK once and check that they appear while playback continues. Press
+   Back once and check that the launch tile has focus. Repeat with the
+   controls hidden, after Up/Down zapping, from a grouped channel's quality
+   picker, and from a sports poster. Check at least three favorites in
    succession to ensure the last-played update does not reorder the zap queue.
 6. Press Home and return. Playback should be paused with a Reprendre action.
    An episode-end countdown must not start the next episode behind Home.
+7. In Guide TV, move vertically between rows at the same time. Open a current
+   programme, go back and verify the cell and hour are restored. A future
+   programme shows its details. A channel with missing EPG remains playable.
+8. Recheck focus and playback commands with VoiceView and with the system
+   animation scale disabled. Measure startup, channel start and zapping at
+   least once cold and once warm on the target Fire Stick.
 
-Guide data depends on provider coverage. Test both an available schedule and
-an unavailable one; neither case should block the catalog or player.
+Check the resume shelf with and without history.
+From the first column of each catalog grid, D-pad Left should expand the rail
+and focus the active sidebar entry, including a scrolled category. Check that
+the header and tiles move to the right together with the same columns and tile
+sizes. Moving focus back to the grid should collapse the rail and reveal the
+right edge again.
+In **Paramètres**, verify all three preview modes and return to the previously
+selected setting after testing. Moving focus stops preview audio. A muted
+preview should become audible as it enters fullscreen.
+
+Programme information in fullscreen playback depends on provider coverage.
+Check playback with and without available programme data.
 
 The Android product update was checked on 19 October 2026 with
 `POPCORN_FULL_CHECK=1 ./scripts/check.sh`: 128 unit tests passed, lint passed,

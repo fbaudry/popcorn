@@ -58,8 +58,11 @@ class MovieDetailsViewModel(
         )
         request = viewModelScope.launch {
             try {
-                val details = withContext(dispatcher) { repository.movieDetails(movie) }
-                if (requestId == id) mutableState.value = MovieDetailsUiState(movie, details)
+                val cached = withContext(dispatcher) { repository.itemIfReadable(MediaKind.Movies, movie.id) }
+                val available = cached?.copy(plot = cached.plot ?: movie.plot) ?: movie
+                if (requestId == id) mutableState.value = mutableState.value.copy(movie = available)
+                val details = withContext(dispatcher) { repository.movieDetails(available) }
+                if (requestId == id) mutableState.value = MovieDetailsUiState(available, details)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {

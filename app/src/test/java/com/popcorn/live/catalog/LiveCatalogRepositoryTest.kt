@@ -44,6 +44,23 @@ class LiveCatalogRepositoryTest {
     }
 
     @Test
+    fun automaticRefreshReusesRecentCacheAndManualRefreshStillBypassesIt() = runTest {
+        val store = FakeLiveCatalogStore(
+            initialChannels = listOf(LiveChannel(1, "Cached Channel", "cached", null, "live", null, 0)),
+            initialMetadata = CatalogMetadata(lastSuccessfulRefreshAt = 1_000L),
+        )
+        val repository = LiveCatalogRepository(SuccessfulXtreamApi(), store, clock = { 2_000L })
+
+        repository.refresh(force = false)
+        assertEquals(listOf(1), store.channels.value.map { it.streamId })
+        assertEquals(1_000L, store.metadata.value.lastSuccessfulRefreshAt)
+
+        repository.refresh()
+        assertEquals(listOf(36475), store.channels.value.map { it.streamId })
+        assertEquals(2_000L, store.metadata.value.lastSuccessfulRefreshAt)
+    }
+
+    @Test
     fun refreshFailurePreservesExistingCache() = runTest {
         val store = FakeLiveCatalogStore(
             initialCategories = listOf(LiveCategory("cached", "Cached", 0)),

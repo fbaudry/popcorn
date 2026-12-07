@@ -14,6 +14,12 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_items WHERE kind = :kind ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
     fun observeItems(kind: String): Flow<List<MediaItemEntity>>
 
+    @Query("SELECT * FROM media_items WHERE kind = :kind ORDER BY sortOrder ASC, name COLLATE NOCASE ASC LIMIT :limit")
+    suspend fun firstItems(kind: String, limit: Int): List<MediaItemEntity>
+
+    @Query("SELECT posterUrl FROM media_items WHERE kind = :kind AND posterUrl IS NOT NULL ORDER BY sortOrder LIMIT :limit")
+    suspend fun artworkUrls(kind: String, limit: Int): List<String>
+
     @Query("SELECT * FROM media_metadata WHERE kind = :kind LIMIT 1")
     fun observeMetadata(kind: String): Flow<MediaMetadataEntity?>
 

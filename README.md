@@ -1,7 +1,7 @@
 # Popcorn
 
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/popcorn_tv_banner.png" alt="Popcorn Android TV banner with neon logo artwork" width="640">
+  <img src="app/src/main/res/mipmap-xxxhdpi/popcorn_tv_banner.png" alt="Popcorn Android TV banner" width="640">
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   <img alt="AI built" src="https://img.shields.io/badge/AI%20built-100%25-111827?style=for-the-badge">
 </p>
 
-Popcorn is a lean TV-first streaming app built for the couch: fast catalog browsing, big remote-friendly controls, rich channel artwork, and direct playback through Android's Media3 stack.
+Popcorn is a lean TV-first streaming app built for the couch: fast catalog browsing, remote-friendly controls, rich channel artwork, and direct playback through Android's Media3 stack.
 
 It is designed for personal Xtream-compatible subscriptions. The repository does not include providers, playlists, credentials, channels, movies, series, or any media content.
 
@@ -35,21 +35,23 @@ Useful companion docs:
 
 ## Highlights
 
-- Live TV browsing with categories, search, favorites, and last-channel memory.
-- Live programme guide with now/next, schedules, and remote channel zapping.
+- Live TV browsing with categories, search, and favorites.
+- Animated live previews and remote channel zapping with now/next information in fullscreen playback.
 - Movie and series details with resume, watched episodes, and next-episode playback.
 - Local catalog search with accent handling and a bounded typo fallback.
 - Catalog scroll and focus restoration when returning from details or playback.
 - Fire TV friendly launcher assets, banner, and leanback support.
 - Local Room cache for catalogs, favorites, playback progress, and user library state.
 - Media3/ExoPlayer playback with HLS support.
-- A dark, glassy, TV-scale interface built with Jetpack Compose.
+- A dark, artwork-led TV interface built with Jetpack Compose.
 
 ## Brand Assets
 
 Popcorn ships with refreshed launcher and TV artwork for Android TV and Fire TV:
 
+- In-app wordmark: `app/src/main/res/drawable-nodpi/popcorn_brand.png`
 - Android TV banner: `app/src/main/res/drawable-nodpi/tv_banner.png`
+- TV launcher tile: `app/src/main/res/drawable-nodpi/popcorn_launcher_tile.png`
 - High-resolution banner copies: `app/src/main/res/mipmap-*/popcorn_tv_banner.png`
 - Launcher icon: `app/src/main/res/mipmap-*/ic_launcher.png`
 - Round launcher icon: `app/src/main/res/mipmap-*/ic_launcher_round.png`
@@ -76,7 +78,7 @@ Popcorn ships with refreshed launcher and TV artwork for Android TV and Fire TV:
 
 ## Configuration
 
-Popcorn no longer requires Xtream credentials at build time. Build and install the APK, then enter your Xtream base URL, username, and password on the first launch screen.
+Build and install the APK, then enter your Xtream base URL, username, and password on the first launch screen. Popcorn checks the account with the server before saving it. To edit it later, open **Paramètres** in the top bar and select **Connexion Xtream**.
 
 `.env.example` remains as local documentation for the expected values:
 

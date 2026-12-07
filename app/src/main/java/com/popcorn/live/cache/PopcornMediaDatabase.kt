@@ -16,13 +16,14 @@ import androidx.room.RoomDatabase
 )
 abstract class PopcornMediaDatabase : RoomDatabase() {
     abstract fun mediaCatalogDao(): MediaCatalogDao
+    abstract fun mediaBrowseDao(): MediaBrowseDao
 
     companion object {
-        fun create(context: Context): PopcornMediaDatabase =
+        fun create(context: Context, suffix: String = ""): PopcornMediaDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 PopcornMediaDatabase::class.java,
-                "popcorn-media.db",
+                "popcorn-media$suffix.db",
             ).build()
     }
 }

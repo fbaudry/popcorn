@@ -1,6 +1,7 @@
 package com.popcorn.live.cache
 
 import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.LibraryOwner
 import com.popcorn.live.user.PlaybackProgress
 import com.popcorn.live.user.UserLibraryStore
 import kotlinx.coroutines.flow.Flow
@@ -8,44 +9,48 @@ import kotlinx.coroutines.flow.map
 
 class RoomUserLibraryStore(
     private val dao: UserLibraryDao,
+    owner: LibraryOwner = LibraryOwner.Legacy,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : UserLibraryStore {
+    private val profileId = owner.storageKey
+
     override fun favorites(kind: LibraryItemKind): Flow<Set<String>> =
-        dao.observeFavorites(kind.storageKey).map { favorites ->
+        dao.observeFavorites(profileId, kind.storageKey).map { favorites ->
             favorites.mapTo(linkedSetOf()) { favorite -> favorite.itemId }
         }
 
     override fun progress(kind: LibraryItemKind): Flow<List<PlaybackProgress>> =
-        dao.observeProgress(kind.storageKey).map { progress ->
+        dao.observeProgress(profileId, kind.storageKey).map { progress ->
             progress.map(PlaybackProgressEntity::toDomain)
         }
 
     override fun lastPlayback(kind: LibraryItemKind): Flow<String?> =
-        dao.observeLastPlayback(kind.storageKey).map { lastPlayback ->
+        dao.observeLastPlayback(profileId, kind.storageKey).map { lastPlayback ->
             lastPlayback?.itemId
         }
 
     override fun watchedEpisodeIds(): Flow<Set<String>> =
-        dao.observeWatchedEpisodeIds().map { it.toSet() }
+        dao.observeWatchedEpisodeIds(profileId).map { it.toSet() }
 
     override suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean) {
-        dao.setEpisodeWatched(WatchedEpisodeEntity(episodeId, seriesId, clock()), watched)
+        dao.setEpisodeWatched(WatchedEpisodeEntity(profileId, episodeId, seriesId, clock()), watched)
     }
 
     override suspend fun isFavorite(kind: LibraryItemKind, itemId: String): Boolean =
-        dao.favorite(kind.storageKey, itemId) != null
+        dao.favorite(profileId, kind.storageKey, itemId) != null
 
     override suspend fun setFavorite(kind: LibraryItemKind, itemId: String, favorite: Boolean) {
         if (favorite) {
             dao.upsertFavorite(
                 FavoriteEntity(
+                    profileId = profileId,
                     kind = kind.storageKey,
                     itemId = itemId,
                     createdAtMillis = clock(),
                 ),
             )
         } else {
-            dao.deleteFavorite(kind.storageKey, itemId)
+            dao.deleteFavorite(profileId, kind.storageKey, itemId)
         }
     }
 
@@ -56,7 +61,7 @@ class RoomUserLibraryStore(
                 (progress.durationMillis * 0.9).toLong(),
             )
         dao.savePlaybackProgress(
-            progress = progress.toEntity(),
+            progress = progress.toEntity(profileId),
             keepForResume = progress.positionMillis >= MIN_RESUME_POSITION_MILLIS && !completed,
             completed = completed,
         )
@@ -65,6 +70,7 @@ class RoomUserLibraryStore(
     override suspend fun recordLastPlayback(kind: LibraryItemKind, itemId: String) {
         dao.upsertLastPlayback(
             LastPlaybackEntity(
+                profileId = profileId,
                 kind = kind.storageKey,
                 itemId = itemId,
                 updatedAtMillis = clock(),

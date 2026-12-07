@@ -4,80 +4,104 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import com.popcorn.live.R
 
-val Obsidian = Color(0xFF0C0E12)
-val SurfaceLow = Color(0xFF121720)
-val SurfaceHigh = Color(0xFF1B2230)
-val SurfaceHighest = Color(0xFF253044)
-val ElectricCyan = Color(0xFF00E5FF)
-val CyanDeep = Color(0xFF145CFF)
-val NeonViolet = Color(0xFF875BFF)
-val TextPrimary = Color(0xFFF4F7FB)
-val TextSecondary = Color(0xFFAAABB0)
-val OutlineGhost = Color(0x33F4F7FB)
+val Obsidian = Color(0xFF0D0E11)
+val SurfaceLow = Color(0xFF15181D)
+val SurfaceHigh = Color(0xFF1C2025)
+val SurfaceHighest = Color(0xFF272D34)
+val Accent = Color(0xFFD3DCE4)
+val AccentDeep = Color(0xFF343E4A)
+val LiveRed = Color(0xFFDC5364)
+val TextPrimary = Color(0xFFF3F4F2)
+val TextSecondary = Color(0xFFAEB8C2)
+val OutlineGhost = Color(0xFF333A42)
+val FocusSurface = Accent
+val FocusText = Color(0xFF11151A)
+
+val CatalogBackground = Brush.verticalGradient(
+    0f to SurfaceLow,
+    1f to Obsidian,
+)
 
 private val PopcornColors = darkColorScheme(
     background = Obsidian,
     surface = SurfaceLow,
     surfaceVariant = SurfaceHigh,
-    primary = ElectricCyan,
-    secondary = CyanDeep,
-    tertiary = NeonViolet,
+    primary = Accent,
+    secondary = AccentDeep,
+    tertiary = LiveRed,
     onBackground = TextPrimary,
     onSurface = TextPrimary,
     onSurfaceVariant = TextSecondary,
-    onPrimary = Color.Black,
+    onPrimary = FocusText,
     onSecondary = TextPrimary,
+    outline = OutlineGhost,
+    outlineVariant = OutlineGhost,
+    surfaceContainerLowest = Obsidian,
+    surfaceContainerLow = SurfaceLow,
+    surfaceContainer = SurfaceLow,
+    surfaceContainerHigh = SurfaceHigh,
+    surfaceContainerHighest = SurfaceHighest,
+)
+
+private val Geist = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal),
+    Font(R.font.geist_medium, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold),
+)
+
+private fun tvText(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(
+    fontFamily = Geist,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = height.sp,
+    letterSpacing = 0.sp,
 )
 
 private val PopcornTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Black,
-        fontSize = 34.sp,
-        lineHeight = 38.sp,
-        letterSpacing = 0.sp,
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.sp,
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.sp,
-    ),
+    displayLarge = tvText(38, 42, FontWeight.Bold),
+    displayMedium = tvText(34, 39, FontWeight.Bold),
+    displaySmall = tvText(30, 35, FontWeight.Bold),
+    headlineLarge = tvText(27, 32, FontWeight.SemiBold),
+    headlineMedium = tvText(24, 29, FontWeight.SemiBold),
+    headlineSmall = tvText(21, 26, FontWeight.SemiBold),
+    titleLarge = tvText(17, 22, FontWeight.SemiBold),
+    titleMedium = tvText(16, 21, FontWeight.SemiBold),
+    titleSmall = tvText(14, 19, FontWeight.Medium),
+    bodyLarge = tvText(15, 22),
+    bodyMedium = tvText(14, 20),
+    bodySmall = tvText(12, 17),
+    labelLarge = tvText(13, 18, FontWeight.Medium),
+    labelMedium = tvText(12, 16, FontWeight.Medium),
+    labelSmall = tvText(11, 15, FontWeight.Medium),
 )
+
+private const val TV_LAYOUT_SCALE = 0.85f
 
 @Composable
 fun PopcornTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = PopcornColors,
-        typography = PopcornTypography,
-        content = content,
-    )
+    val systemDensity = LocalDensity.current
+    val appDensity = remember(systemDensity) {
+        Density(systemDensity.density * TV_LAYOUT_SCALE, systemDensity.fontScale)
+    }
+    CompositionLocalProvider(LocalDensity provides appDensity) {
+        MaterialTheme(
+            colorScheme = PopcornColors,
+            typography = PopcornTypography,
+            content = content,
+        )
+    }
 }

@@ -17,6 +17,23 @@ data class SeriesViewingState(
     val watchedCount: Int get() = episodes.count { it.id in watchedEpisodeIds }
 }
 
+internal fun episodeFocusIndex(
+    episodes: List<SeriesEpisode>,
+    primaryEpisodeId: String?,
+    watchedEpisodeIds: Set<String>,
+    rememberedEpisodeId: String?,
+    rememberedIndex: Int,
+): Int {
+    if (episodes.isEmpty()) return -1
+    if (rememberedEpisodeId != null) {
+        val currentIndex = episodes.indexOfFirst { it.id == rememberedEpisodeId }
+        return if (currentIndex >= 0) currentIndex else rememberedIndex.coerceIn(0, episodes.lastIndex)
+    }
+    val primaryIndex = episodes.indexOfFirst { it.id == primaryEpisodeId }
+    if (primaryIndex >= 0) return primaryIndex
+    return episodes.indexOfFirst { it.id !in watchedEpisodeIds }.coerceAtLeast(0)
+}
+
 fun seriesViewingState(
     seriesId: Int,
     episodes: List<SeriesEpisode>,

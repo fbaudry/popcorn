@@ -1,0 +1,102 @@
+package com.popcorn.live.cache
+
+import androidx.room.Dao
+import androidx.room.Query
+import androidx.room.Transaction
+import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.MediaKind
+
+private const val TITLE_BATCH_SIZE = 256
+
+private const val TITLE_COLUMNS = """
+    id,
+    CASE WHEN length(CAST(name AS BLOB)) <= 4096 THEN name ELSE substr(name, 1, 1024) END AS name,
+    CASE WHEN length(CAST(categoryId AS BLOB)) <= 256 THEN categoryId ELSE substr(categoryId, 1, 64) END AS categoryId,
+    CASE WHEN length(CAST(releaseDate AS BLOB)) <= 128 THEN releaseDate END AS releaseDate,
+    CASE WHEN length(CAST(containerExtension AS BLOB)) <= 32 THEN containerExtension END AS containerExtension,
+    sortOrder
+"""
+
+private const val CARD_COLUMNS = """
+    $TITLE_COLUMNS,
+    CASE WHEN length(CAST(posterUrl AS BLOB)) <= 8192 THEN posterUrl END AS posterUrl,
+    CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre,
+    CASE WHEN length(CAST(rating AS BLOB)) <= 64 THEN rating END AS rating
+"""
+
+@Dao
+abstract class MediaBrowseDao {
+    @Query("SELECT $TITLE_COLUMNS FROM media_items WHERE kind = :kind AND id > :afterId ORDER BY id LIMIT $TITLE_BATCH_SIZE")
+    protected abstract suspend fun titlesAfterId(kind: String, afterId: Long): List<MediaTitleRow>
+
+    @Transaction
+    open suspend fun scanTitles(kind: MediaKind, consume: (MediaItem) -> Unit) {
+        var afterId = Long.MIN_VALUE
+        do {
+            val page = titlesAfterId(kind.storageKey, afterId)
+            if (page.isEmpty()) return
+            for (row in page) consume(row.toDomain(kind))
+            afterId = page.last().id.toLong()
+        } while (page.size == TITLE_BATCH_SIZE)
+    }
+
+    @Query(
+        """
+        SELECT $CARD_COLUMNS, NULL AS plot FROM media_items WHERE kind = :kind
+        ORDER BY sortOrder, media_items.name COLLATE NOCASE, id LIMIT :limit
+        """,
+    )
+    abstract suspend fun firstCards(kind: String, limit: Int): List<MediaCardRow>
+
+    @Query(
+        """
+        SELECT posterUrl FROM media_items
+        WHERE kind = :kind AND posterUrl IS NOT NULL AND length(CAST(posterUrl AS BLOB)) <= 8192
+        ORDER BY sortOrder, name COLLATE NOCASE, id LIMIT MAX(0, :limit)
+        """,
+    )
+    abstract suspend fun artworkUrls(kind: String, limit: Int): List<String>
+
+    @Query(
+        """
+        SELECT $CARD_COLUMNS,
+               CASE WHEN length(CAST(plot AS BLOB)) <= 65536 THEN plot ELSE substr(plot, 1, 16384) END AS plot
+        FROM media_items WHERE kind = :kind AND id = :id
+        """,
+    )
+    abstract suspend fun item(kind: String, id: Int): MediaCardRow?
+}
+
+data class MediaTitleRow(
+    val id: Int,
+    val name: String,
+    val categoryId: String,
+    val releaseDate: String?,
+    val containerExtension: String?,
+    val sortOrder: Int,
+) {
+    internal fun toDomain(kind: MediaKind) = MediaItem(
+        id = id, kind = kind, name = name, categoryId = categoryId,
+        posterUrl = null, plot = null, genre = null, rating = null,
+        releaseDate = releaseDate, containerExtension = containerExtension, sortOrder = sortOrder,
+    )
+}
+
+data class MediaCardRow(
+    val id: Int,
+    val name: String,
+    val categoryId: String,
+    val releaseDate: String?,
+    val containerExtension: String?,
+    val sortOrder: Int,
+    val posterUrl: String?,
+    val genre: String?,
+    val rating: String?,
+    val plot: String?,
+) {
+    internal fun toDomain(kind: MediaKind) = MediaItem(
+        id = id, kind = kind, name = name, categoryId = categoryId,
+        posterUrl = posterUrl, plot = plot, genre = genre, rating = rating,
+        releaseDate = releaseDate, containerExtension = containerExtension, sortOrder = sortOrder,
+    )
+}

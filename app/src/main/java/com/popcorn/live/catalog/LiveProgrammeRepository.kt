@@ -115,15 +115,17 @@ class LiveProgrammeRepository(
             fullFailed = true
             emptyList()
         }
-        if (full.isNotEmpty()) return full
+        val now = clock()
+        if (full.any { it.startAtMillis <= now && now < it.endAtMillis }) return full
         return try {
-            normalize(api.shortEpg(streamId))
+            val short = normalize(api.shortEpg(streamId))
+            (short + full).distinctBy { it.startAtMillis }.sortedBy { it.startAtMillis }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (exception: Exception) {
             if (fullFailed) throw exception
-            // A successfully empty full schedule remains a valid unavailable EPG.
-            emptyList()
+            // Keep the full schedule even when it has no current listing.
+            full
         }
     }
 

@@ -14,6 +14,9 @@ interface LiveCatalogDao {
     @Query("SELECT * FROM live_channels ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
     fun observeChannels(): Flow<List<LiveChannelEntity>>
 
+    @Query("SELECT streamIcon FROM live_channels WHERE streamIcon IS NOT NULL ORDER BY sortOrder LIMIT :limit")
+    suspend fun artworkUrls(limit: Int): List<String>
+
     @Query("SELECT * FROM catalog_metadata WHERE id = 'catalog' LIMIT 1")
     fun observeMetadata(): Flow<CatalogMetadataEntity?>
 

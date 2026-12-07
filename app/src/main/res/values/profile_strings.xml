@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_chloe">Chloé</string>
+    <string name="profile_florian">Florian</string>
+    <string name="profile_choose">Qui regarde ?</string>
+    <string name="profile_switch_title">Changer de profil</string>
+    <string name="profile_active">Profil actif</string>
+    <string name="profile_close">Fermer</string>
+    <string name="profile_back">Retour</string>
+    <string name="profile_import_title">Qui garde l’historique actuel ?</string>
+    <string name="profile_import_summary">Attribue les favoris, les reprises et les épisodes déjà vus à un profil ou répartis-les.</string>
+    <string name="profile_import_confirm_title">Attribuer l’historique à %1$s ?</string>
+    <string name="profile_import_confirm_summary">Les favoris, les reprises, les épisodes vus et la dernière chaîne seront rattachés à ce profil.</string>
+    <string name="profile_import_cancel">Annuler</string>
+    <string name="profile_import_confirm">Attribuer l’historique</string>
+    <string name="profile_import_in_progress">Attribution de l’historique…</string>
+    <string name="profile_split_history">Répartir l’historique</string>
+    <string name="profile_split_confirm_title">Répartir l’historique ?</string>
+    <string name="profile_split_chloe_summary">Films, séries et chaînes hors sport</string>
+    <string name="profile_split_florian_summary">Chaînes sportives</string>
+    <string name="profile_split_preview_loading">Calcul de la répartition…</string>
+    <string name="profile_split_preview_error">Impossible de calculer la répartition.</string>
+    <string name="profile_split_in_progress">Répartition de l’historique…</string>
+    <string name="profile_split_retry">Réessayer</string>
+    <plurals name="profile_split_entry_count">
+        <item quantity="one">%1$d élément</item>
+        <item quantity="other">%1$d éléments</item>
+    </plurals>
+    <plurals name="profile_split_unknown_channels">
+        <item quantity="one">%1$d chaîne introuvable dans le catalogue sera rattachée à Chloé.</item>
+        <item quantity="other">%1$d chaînes introuvables dans le catalogue seront rattachées à Chloé.</item>
+    </plurals>
+</resources>

@@ -1,13 +1,22 @@
 package com.popcorn.live.cache
 
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.LibraryOwner
 import com.popcorn.live.user.PlaybackProgress
+import com.popcorn.live.user.ProfileId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -74,7 +83,7 @@ class UserLibraryDaoTest {
     }
 
     @Test
-    fun storesFavoritesProgressAndLastPlayback() = runBlocking {
+    fun keepsFavoritesProgressLastPlaybackAndWatchedEpisodesSeparate() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(),
             PopcornUserDatabase::class.java,
@@ -82,38 +91,123 @@ class UserLibraryDaoTest {
 
         try {
             val dao = db.userLibraryDao()
+            val chloe = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Chloe))
+            val florian = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Florian))
+            val progress = PlaybackProgress(
+                LibraryItemKind.Series, "episode-1", "42", "Une histoire", null, "mp4",
+                90_000L, 2_400_000L, 100L,
+            )
+            val florianProgress = progress.copy(positionMillis = 240_000L, updatedAtMillis = 200L)
+            chloe.setFavorite(LibraryItemKind.Movies, "51", true)
+            florian.setFavorite(LibraryItemKind.Movies, "51", true)
+            assertTrue(chloe.isFavorite(LibraryItemKind.Movies, "51"))
+            chloe.setFavorite(LibraryItemKind.Movies, "51", false)
+            assertEquals(emptySet<String>(), chloe.favorites(LibraryItemKind.Movies).first())
+            assertEquals(setOf("51"), florian.favorites(LibraryItemKind.Movies).first())
 
-            dao.upsertFavorite(
-                FavoriteEntity(
-                    kind = "movies",
-                    itemId = "42",
-                    createdAtMillis = 100L,
-                ),
+            chloe.recordProgress(progress)
+            florian.recordProgress(florianProgress)
+            assertEquals(listOf(progress), chloe.progress(LibraryItemKind.Series).first())
+            assertEquals(listOf(florianProgress), florian.progress(LibraryItemKind.Series).first())
+
+            chloe.recordLastPlayback(LibraryItemKind.Live, "7")
+            florian.recordLastPlayback(LibraryItemKind.Live, "8")
+            assertEquals("7", chloe.lastPlayback(LibraryItemKind.Live).first())
+            assertEquals("8", florian.lastPlayback(LibraryItemKind.Live).first())
+
+            chloe.setEpisodeWatched("42", "episode-1", true)
+            assertEquals(setOf("episode-1"), chloe.watchedEpisodeIds().first())
+            assertEquals(emptyList<PlaybackProgress>(), chloe.progress(LibraryItemKind.Series).first())
+            assertEquals(emptySet<String>(), florian.watchedEpisodeIds().first())
+            assertEquals(listOf(florianProgress), florian.progress(LibraryItemKind.Series).first())
+
+            florian.recordProgress(florianProgress.copy(positionMillis = 2_400_000L))
+            chloe.setEpisodeWatched("42", "episode-1", false)
+            assertEquals(emptySet<String>(), chloe.watchedEpisodeIds().first())
+            assertEquals(setOf("episode-1"), florian.watchedEpisodeIds().first())
+            assertEquals(emptyList<PlaybackProgress>(), florian.progress(LibraryItemKind.Series).first())
+            assertFalse(dao.hasPendingLegacy())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun refusesToMergeIntoAnExistingLibraryAndOnlyOneConcurrentClaimSucceeds() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), PopcornUserDatabase::class.java,
+        ).build()
+
+        try {
+            val dao = db.userLibraryDao()
+            val legacy = RoomUserLibraryStore(dao)
+            val chloe = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Chloe))
+            val florian = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Florian))
+            val chloeId = ProfileId.Chloe.storageKey
+            val florianId = ProfileId.Florian.storageKey
+            assertEquals(LegacyClaimResult.NoPendingHistory, dao.claimLegacy(chloeId))
+            legacy.recordLastPlayback(LibraryItemKind.Live, "7")
+            chloe.setFavorite(LibraryItemKind.Movies, "51", true)
+            assertEquals(LegacyClaimResult.TargetNotEmpty, dao.claimLegacy(chloeId))
+            assertEquals("7", legacy.lastPlayback(LibraryItemKind.Live).first())
+            assertNull(chloe.lastPlayback(LibraryItemKind.Live).first())
+            assertTrue(dao.hasPendingLegacy())
+
+            chloe.setFavorite(LibraryItemKind.Movies, "51", false)
+            val (chloeResult, florianResult) = awaitAll(
+                async { dao.claimLegacy(chloeId) },
+                async { dao.claimLegacy(florianId) },
             )
-            dao.upsertProgress(
-                PlaybackProgressEntity(
-                    kind = "movies",
-                    itemId = "42",
-                    parentId = null,
-                    title = "Movie One",
-                    imageUrl = "https://example.com/movie.jpg",
-                    containerExtension = "mkv",
-                    positionMillis = 60_000L,
-                    durationMillis = 120_000L,
-                    updatedAtMillis = 200L,
-                ),
+            assertEquals(
+                setOf(LegacyClaimResult.Claimed, LegacyClaimResult.NoPendingHistory), setOf(chloeResult, florianResult),
             )
-            dao.upsertLastPlayback(
-                LastPlaybackEntity(
-                    kind = "live",
-                    itemId = "36475",
-                    updatedAtMillis = 300L,
-                ),
+            assertEquals(
+                if (chloeResult == LegacyClaimResult.Claimed) "7" else null, chloe.lastPlayback(LibraryItemKind.Live).first(),
+            )
+            assertEquals(
+                if (florianResult == LegacyClaimResult.Claimed) "7" else null, florian.lastPlayback(LibraryItemKind.Live).first(),
+            )
+            assertFalse(dao.hasPendingLegacy())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun failedClaimRollsBackTablesAlreadyTransferred() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), PopcornUserDatabase::class.java,
+        ).build()
+
+        try {
+            val dao = db.userLibraryDao()
+            val legacy = RoomUserLibraryStore(dao)
+            val chloe = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Chloe))
+            legacy.setFavorite(LibraryItemKind.Movies, "51", true)
+            legacy.recordLastPlayback(LibraryItemKind.Live, "7")
+            db.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER reject_claim BEFORE UPDATE OF profileId ON last_playback
+                BEGIN
+                    SELECT RAISE(ABORT, 'claim failed');
+                END
+                """.trimIndent(),
             )
 
-            assertEquals(listOf("42"), dao.observeFavorites("movies").first().map { row -> row.itemId })
-            assertEquals("Movie One", dao.observeProgress("movies").first().single().title)
-            assertEquals("36475", dao.observeLastPlayback("live").first()?.itemId)
+            try {
+                dao.claimLegacy(ProfileId.Chloe.storageKey)
+                fail("Claim must report the database failure")
+            } catch (_: SQLiteConstraintException) {
+                assertEquals(setOf("51"), legacy.favorites(LibraryItemKind.Movies).first())
+                assertEquals(emptySet<String>(), chloe.favorites(LibraryItemKind.Movies).first())
+                assertEquals("7", legacy.lastPlayback(LibraryItemKind.Live).first())
+                assertTrue(dao.hasPendingLegacy())
+            }
+
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_claim")
+            assertEquals(LegacyClaimResult.Claimed, dao.claimLegacy(ProfileId.Chloe.storageKey))
+            assertEquals(setOf("51"), chloe.favorites(LibraryItemKind.Movies).first())
+            assertEquals("7", chloe.lastPlayback(LibraryItemKind.Live).first())
         } finally {
             db.close()
         }

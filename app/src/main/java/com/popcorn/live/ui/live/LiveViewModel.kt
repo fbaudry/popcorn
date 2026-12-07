@@ -7,12 +7,22 @@ import com.popcorn.live.catalog.CatalogSearchQuery
 import com.popcorn.live.catalog.LiveCatalogRepository
 import com.popcorn.live.catalog.LiveCategory
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveChannelVariant
+import com.popcorn.live.catalog.LiveChannelOrganization
+import com.popcorn.live.catalog.LiveChannelOrganization.Section
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.LiveProgrammeRepository
+import com.popcorn.live.catalog.SearchCatalogResult
 import com.popcorn.live.catalog.SearchableCatalog
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.CatalogMenuItem
 import com.popcorn.live.ui.navigation.CatalogMenuItemType
+import com.popcorn.live.sports.SportsEvent
+import com.popcorn.live.sports.SportsPhase
+import com.popcorn.live.sports.SportsPoster
+import com.popcorn.live.sports.SportsRepository
+import com.popcorn.live.sports.networkKey
+import com.popcorn.live.sports.sportsBroadcastChannels
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.UserLibraryRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,14 +32,17 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withContext
 
 class LiveViewModel(
@@ -37,32 +50,54 @@ class LiveViewModel(
     private val userLibraryRepository: UserLibraryRepository,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val programmeRepository: LiveProgrammeRepository? = null,
+    private val sportsRepository: SportsRepository? = null,
+    private val sportsClock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     val programmeGuides: StateFlow<Map<Int, LiveProgrammeGuide>> =
         programmeRepository?.guides ?: MutableStateFlow<Map<Int, LiveProgrammeGuide>>(emptyMap()).asStateFlow()
     private var programmeDebounce: Job? = null
+    private var programmeWindow: Job? = null
     private val programmeLoads = mutableMapOf<Int, Job>()
 
-    fun loadProgrammes(streamId: Int, forceRefresh: Boolean = false) {
-        val programmes = programmeRepository ?: return
+    fun loadProgrammes(streamId: Int) {
+        if (programmeRepository == null) return
         programmeDebounce?.cancel()
         programmeDebounce = viewModelScope.launch {
-            if (!forceRefresh) delay(180)
-            if (programmeLoads[streamId]?.isActive == true) return@launch
-            // A started request may serve the player immediately after the guide.
-            // Only cancel the focus debounce; let in-flight requests finish into the cache.
-            val load = viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    withContext(dispatcher) { programmes.load(streamId, forceRefresh) }
-                } finally {
-                    programmeLoads.remove(streamId)
-                }
-            }
-            programmeLoads[streamId] = load
-            load.start()
+            delay(180)
+            startProgrammeLoad(streamId)
         }
     }
-    private val selectedMenuItemId = MutableStateFlow(CatalogMenuIds.ALL)
+
+    fun loadProgrammeWindow(streamIds: List<Int>) {
+        if (programmeRepository == null) return
+        val channels = streamIds.asSequence().filter { it > 0 }.distinct().take(12).toList()
+        programmeWindow?.cancel()
+        programmeWindow = viewModelScope.launch {
+            // Cancel queued windows, not a coalesced request the player may be waiting for.
+            delay(180)
+            programmeLoads.values.toList().joinAll()
+            channels.chunked(3).forEach { batch ->
+                batch.mapNotNull(::startProgrammeLoad).joinAll()
+            }
+        }
+    }
+
+    private fun startProgrammeLoad(streamId: Int): Job? {
+        val programmes = programmeRepository ?: return null
+        programmeLoads[streamId]?.takeIf(Job::isActive)?.let { return it }
+        // A repeated player refresh keeps the request already in flight.
+        val load = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                withContext(dispatcher) { programmes.load(streamId) }
+            } finally {
+                programmeLoads.remove(streamId)
+            }
+        }
+        programmeLoads[streamId] = load
+        load.start()
+        return load
+    }
+    private val selectedMenuItemId = MutableStateFlow<String?>(null)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val controls = combine(
@@ -77,27 +112,44 @@ class LiveViewModel(
         )
     }
 
+    private val catalog = combine(
+        repository.categories.distinctUntilChanged(),
+        repository.channels.distinctUntilChanged(),
+    ) { categories, channels ->
+        LiveCatalogIndex(categories, channels)
+    }.flowOn(dispatcher).shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
     val uiState = combine(
-        repository.categories,
-        repository.channels.distinctUntilChanged().map { channels -> SearchableCatalog(channels, LiveChannel::name) },
+        catalog,
         repository.metadata,
         userLibraryRepository.favorites(LibraryItemKind.Live),
         userLibraryRepository.lastPlayback(LibraryItemKind.Live),
         controls,
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        buildUiState(
-            categories = values[0] as List<LiveCategory>,
-            catalog = values[1] as SearchableCatalog<LiveChannel>,
-            metadata = values[2] as CatalogMetadata,
-            favoriteIds = values[3] as Set<String>,
-            lastPlaybackId = values[4] as String?,
-            controls = values[5] as LiveControls,
-        )
-    }.flowOn(dispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, LiveUiState())
+        ::buildUiState,
+    ).flowOn(dispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, LiveUiState())
+
+    private val sportsEvents = MutableStateFlow<Pair<Long, List<SportsEvent>>>(0L to emptyList())
+    internal val sportsPosters = combine(catalog, sportsEvents) { index, (now, events) ->
+        if (events.isEmpty()) return@combine emptyList()
+        val channels = sportsBroadcastChannels(index.organization)
+        events.mapNotNull { event ->
+            val phase = event.phaseAt(now) ?: return@mapNotNull null
+            SportsPoster(event, phase, event.network?.let { channels[networkKey(it)] })
+        }.sortedWith(compareBy({ it.phase == SportsPhase.Upcoming }, { it.event.startsAt }))
+    }.flowOn(dispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         refresh(silent = true)
+    }
+
+    internal suspend fun refreshSportsWhileVisible() {
+        val sports = sportsRepository ?: return
+        while (true) {
+            val now = sportsClock()
+            val events = sports.load(now)
+            sportsEvents.value = sportsClock() to events
+            delay(15_000)
+        }
     }
 
     fun onMenuItemSelected(menuItemId: String) {
@@ -109,10 +161,23 @@ class LiveViewModel(
     }
 
     fun onSearchChanged(query: String) {
-        if (query.isNotBlank()) {
-            selectedMenuItemId.value = CatalogMenuIds.ALL
+        if (query.isNotBlank() && selectedMenuItemId.value == null) {
+            selectedMenuItemId.value = uiState.value.selectedMenuItemId
         }
         searchQuery.value = query
+    }
+
+    fun searchEverywhere() {
+        onMenuItemSelected(CatalogMenuIds.ALL)
+    }
+
+    internal fun searchResults(query: String, menuId: String): Flow<SearchCatalogResult<LiveChannel>> {
+        val search = CatalogSearchQuery(query)
+        if (search.isBlank) return flowOf(SearchCatalogResult(emptyList()))
+        return combine(catalog, userLibraryRepository.favorites(LibraryItemKind.Live)) { index, favorites ->
+            val selection = index.selectChannels(search, menuId, favorites.mapNotNull(String::toIntOrNull).toSet())
+            SearchCatalogResult(selection.channels, selection.isApproximate)
+        }.flowOn(dispatcher)
     }
 
     fun refresh(silent: Boolean = false) {
@@ -123,7 +188,7 @@ class LiveViewModel(
 
             try {
                 withContext(dispatcher) {
-                    repository.refresh()
+                    repository.refresh(force = !silent)
                 }
             } finally {
                 if (!silent) {
@@ -134,6 +199,9 @@ class LiveViewModel(
     }
 
     fun toggleFavorite(channel: LiveChannel) {
+        if (selectedMenuItemId.value == null) {
+            selectedMenuItemId.value = uiState.value.selectedMenuItemId
+        }
         viewModelScope.launch {
             withContext(dispatcher) {
                 userLibraryRepository.toggleFavorite(
@@ -153,49 +221,42 @@ class LiveViewModel(
     }
 
     private fun buildUiState(
-        categories: List<LiveCategory>,
-        catalog: SearchableCatalog<LiveChannel>,
+        catalog: LiveCatalogIndex,
         metadata: CatalogMetadata,
         favoriteIds: Set<String>,
         lastPlaybackId: String?,
         controls: LiveControls,
     ): LiveUiState {
-        val channels = catalog.items
-        val menuItems = liveMenuItems(categories)
-        val selectedMenuId = controls.selectedMenuItemId
-            .takeIf { id -> menuItems.any { item -> item.id == id } }
-            ?: CatalogMenuIds.ALL
-        val selectedCategoryId = CatalogMenuIds.categoryId(selectedMenuId)
+        val menuItems = catalog.menuItems
         val favoriteChannelIds = favoriteIds.mapNotNull(String::toIntOrNull).toSet()
+        val selectedMenuId = controls.selectedMenuItemId
+            ?.takeIf { id -> menuItems.any { item -> item.id == id } }
+            ?: when {
+                favoriteChannelIds.isNotEmpty() && catalog.search.items.any { it.streamId in favoriteChannelIds } ->
+                    CatalogMenuIds.FAVORITES
+                catalog.organization.groups(Section.France).isNotEmpty() -> FRANCE_MENU
+                else -> CatalogMenuIds.ALL
+            }
+        val selectedCategoryId = CatalogMenuIds.categoryId(selectedMenuId)
+        val lastLiveChannelId = lastPlaybackId?.toIntOrNull()
         val query = CatalogSearchQuery(controls.searchQuery)
-        val searchResult = catalog.search(query)
-        val visibleChannels = searchResult.items
-            .filter { channel ->
-                when {
-                    selectedMenuId == CatalogMenuIds.FAVORITES -> channel.streamId in favoriteChannelIds
-                    selectedCategoryId != null -> channel.categoryId == selectedCategoryId
-                    else -> true
-                }
-            }
-            .let { filteredChannels ->
-                val lastLiveChannelId = lastPlaybackId?.toIntOrNull()
-                if (selectedMenuId == CatalogMenuIds.FAVORITES && lastLiveChannelId != null) {
-                    filteredChannels.sortedByDescending { channel -> channel.streamId == lastLiveChannelId }
-                } else {
-                    filteredChannels
-                }
-            }
+        val selection = catalog.selectChannels(query, selectedMenuId, favoriteChannelIds)
+        val visibleChannels = if (selectedMenuId == CatalogMenuIds.FAVORITES) {
+            selection.channels.sortedByDescending { it.streamId == lastLiveChannelId }
+        } else selection.channels
 
         return LiveUiState(
-            categories = categories,
+            categories = catalog.categories,
             menuItems = menuItems,
             visibleChannels = visibleChannels,
+            variantsByChannelId = selection.variants,
             favoriteChannelIds = favoriteChannelIds,
-            lastLiveChannelId = lastPlaybackId?.toIntOrNull(),
+            lastLiveChannelId = lastLiveChannelId,
+            lastLiveChannel = lastLiveChannelId?.let { id -> catalog.search.items.firstOrNull { it.streamId == id } },
             selectedMenuItemId = selectedMenuId,
             selectedCategoryId = selectedCategoryId,
             searchQuery = controls.searchQuery,
-            isApproximateSearch = searchResult.isApproximate && visibleChannels.isNotEmpty(),
+            isApproximateSearch = selection.isApproximate,
             searchSuggestions = searchSuggestions(
                 query = query,
                 names = visibleChannels.map { channel -> channel.name },
@@ -203,31 +264,10 @@ class LiveViewModel(
             metadata = metadata,
             isRefreshing = controls.isRefreshing,
             blockingError = metadata.lastRefreshError.takeIf {
-                categories.isEmpty() && channels.isEmpty()
+                catalog.categories.isEmpty() && catalog.search.items.isEmpty()
             },
         )
     }
-
-    private fun liveMenuItems(categories: List<LiveCategory>): List<CatalogMenuItem> =
-        listOf(
-            CatalogMenuItem(
-                id = CatalogMenuIds.ALL,
-                title = "Toutes les chaînes",
-                type = CatalogMenuItemType.All,
-            ),
-            CatalogMenuItem(
-                id = CatalogMenuIds.FAVORITES,
-                title = "Favoris",
-                type = CatalogMenuItemType.Favorites,
-            ),
-        ) + categories.map { category ->
-            CatalogMenuItem(
-                id = CatalogMenuIds.category(category.id),
-                title = category.name,
-                type = CatalogMenuItemType.Category,
-                categoryId = category.id,
-            )
-        }
 
     private fun searchSuggestions(
         query: CatalogSearchQuery,
@@ -250,7 +290,70 @@ class LiveViewModel(
 }
 
 private data class LiveControls(
-    val selectedMenuItemId: String,
+    val selectedMenuItemId: String?,
     val searchQuery: String,
     val isRefreshing: Boolean,
+)
+
+private const val FRANCE_MENU = "organized:france"
+private val ORGANIZED_SECTIONS = linkedMapOf(
+    FRANCE_MENU to Section.France,
+    "organized:sport" to Section.Sport,
+    "organized:events" to Section.Events,
+    "organized:cinema" to Section.Cinema,
+)
+
+private class LiveCatalogIndex(val categories: List<LiveCategory>, channels: List<LiveChannel>) {
+    val search = SearchableCatalog(channels, LiveChannel::name)
+    val organization = LiveChannelOrganization(categories, channels)
+    val menuItems = buildList {
+        add(CatalogMenuItem(CatalogMenuIds.FAVORITES, "Favoris", CatalogMenuItemType.Favorites))
+        ORGANIZED_SECTIONS.forEach { (id, section) ->
+            if (organization.groups(section).isNotEmpty()) {
+                add(CatalogMenuItem(id, section.title, CatalogMenuItemType.Category))
+            }
+        }
+        (organization.providerCategories + organization.platformCategories).forEach { category ->
+            add(CatalogMenuItem(
+                id = CatalogMenuIds.category(category.id),
+                title = category.name,
+                type = CatalogMenuItemType.Category,
+                categoryId = category.id,
+            ))
+        }
+        add(CatalogMenuItem(CatalogMenuIds.ALL, "Toutes les chaînes", CatalogMenuItemType.All))
+    }
+
+    fun selectChannels(query: CatalogSearchQuery, menuId: String, favoriteIds: Set<Int>): LiveChannelSelection {
+        val groups = ORGANIZED_SECTIONS[menuId]?.let(organization::groups)
+        val categoryId = CatalogMenuIds.categoryId(menuId)
+        val matches = when {
+            groups != null && query.isBlank -> SearchCatalogResult(emptyList())
+            groups != null -> {
+                val streamIds = groups.asSequence().flatMap { it.variants.asSequence() }
+                    .mapTo(mutableSetOf()) { it.channel.streamId }
+                search.search(query) { it.streamId in streamIds }
+            }
+            menuId == CatalogMenuIds.FAVORITES -> search.search(query) { it.streamId in favoriteIds }
+            categoryId != null -> search.search(query) { it.categoryId == categoryId }
+            else -> search.search(query)
+        }
+        val visibleGroups = if (groups != null && !query.isBlank) {
+            val ids = matches.items.mapTo(mutableSetOf()) { it.streamId }
+            groups.filter { group -> group.variants.any { it.channel.streamId in ids } }
+        } else groups
+        val visible = visibleGroups?.map { it.channel } ?: matches.items
+        return LiveChannelSelection(
+            channels = visible,
+            variants = visibleGroups.orEmpty().filter { it.variants.size > 1 }
+                .associate { it.channel.streamId to it.variants },
+            isApproximate = matches.isApproximate && visible.isNotEmpty(),
+        )
+    }
+}
+
+private data class LiveChannelSelection(
+    val channels: List<LiveChannel>,
+    val variants: Map<Int, List<LiveChannelVariant>>,
+    val isApproximate: Boolean,
 )

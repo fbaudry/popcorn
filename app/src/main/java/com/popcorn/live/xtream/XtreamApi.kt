@@ -1,11 +1,18 @@
 package com.popcorn.live.xtream
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+
+internal class XtreamHttpException(val code: Int) : IOException("Xtream request failed with HTTP $code")
 
 interface XtreamApi {
     suspend fun account(): XtreamAccountResponseDto
@@ -29,6 +36,27 @@ class OkHttpXtreamApi(
 ) : XtreamApi {
     override suspend fun account(): XtreamAccountResponseDto =
         getJson(urlFactory.accountInfoUrl())
+
+    internal suspend fun accountForConnectionCheck(): XtreamAccountResponseDto =
+        suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url(urlFactory.accountInfoUrl()).get().build()
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = try {
+                        Result.success(response.use { decodeJson<XtreamAccountResponseDto>(it) })
+                    } catch (failure: Exception) {
+                        Result.failure(failure)
+                    }
+                    continuation.resumeWith(result)
+                }
+            })
+        }
 
     override suspend fun liveCategories(): List<XtreamLiveCategoryDto> =
         getJson(urlFactory.liveCategoriesUrl())
@@ -62,12 +90,13 @@ class OkHttpXtreamApi(
 
     private suspend inline fun <reified T> getJson(url: String): T = withContext(ioDispatcher) {
         val request = Request.Builder().url(url).get().build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                error("Xtream request failed with HTTP ${response.code}")
-            }
+        client.newCall(request).execute().use { decodeJson<T>(it) }
+    }
 
-            json.decodeFromString<T>(response.body.string())
+    private inline fun <reified T> decodeJson(response: Response): T {
+        if (!response.isSuccessful) {
+            throw XtreamHttpException(response.code)
         }
+        return json.decodeFromString(response.body.string())
     }
 }
