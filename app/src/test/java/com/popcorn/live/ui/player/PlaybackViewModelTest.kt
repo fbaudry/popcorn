@@ -186,22 +186,22 @@ class PlaybackViewModelTest {
     @Test
     fun retiringDrainsTheFinalPositionAndRejectsLateCallbacksAfterProfileSwitch() = runTest {
         withMainDispatcher { dispatcher ->
-            val chloe = RecordingUserLibraryStore()
-            val florian = RecordingUserLibraryStore()
-            val oldPlayer = playbackViewModel(chloe, dispatcher)
+            val firstOwner = RecordingUserLibraryStore()
+            val secondOwner = RecordingUserLibraryStore()
+            val oldPlayer = playbackViewModel(firstOwner, dispatcher)
             val episode = SeriesEpisode("same-id", "Départ", 1, 1, "mp4")
             oldPlayer.selectEpisode(seriesFixture(), episode)
             val oldPlayback = oldPlayer.selectedPlayback.value!!
             oldPlayer.closePlayback()
             oldPlayer.recordPlaybackProgress(oldPlayback, 95_000L, 2_400_000L, terminal = true)
             oldPlayer.retire()
-            assertEquals(95_000L, chloe.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
+            assertEquals(95_000L, firstOwner.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
 
-            val secondPlayer = playbackViewModel(florian, dispatcher)
+            val secondPlayer = playbackViewModel(secondOwner, dispatcher)
             secondPlayer.selectEpisode(seriesFixture(), episode)
             secondPlayer.recordPlaybackProgress(secondPlayer.selectedPlayback.value!!, 150_000L, 2_400_000L)
 
-            val newPlayer = playbackViewModel(chloe, dispatcher)
+            val newPlayer = playbackViewModel(firstOwner, dispatcher)
             newPlayer.selectEpisode(seriesFixture(), episode)
             val newPlayback = newPlayer.selectedPlayback.value!!
             newPlayer.recordPlaybackProgress(newPlayback, 160_000L, 2_400_000L)
@@ -209,9 +209,9 @@ class PlaybackViewModelTest {
             oldPlayer.onPlaybackEnded(oldPlayback)
 
             advanceUntilIdle()
-            assertEquals(160_000L, chloe.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
-            assertEquals(150_000L, florian.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
-            assertTrue(chloe.watched.value.isEmpty())
+            assertEquals(160_000L, firstOwner.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
+            assertEquals(150_000L, secondOwner.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
+            assertTrue(firstOwner.watched.value.isEmpty())
         }
     }
 

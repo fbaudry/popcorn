@@ -25,13 +25,8 @@ To verify Android account editing with a remote, open **Paramètres** in the top
 
 ## Sport à la une
 
-Les calendriers des équipes suivies et de l’UEFA fonctionnent sans clé. Le flux
-optionnel API-Football peut compléter leurs statuts et requiert
-la variable d’environnement `POPCORN_API_FOOTBALL_KEY` au moment du build. Cette
-clé est intégrée à l’APK local et ne doit pas être incluse dans un APK partagé.
-Jolpica-F1 fonctionne sans clé. La clé publique de test TheSportsDB a une limite
-d’un résultat par requête TV. Une clé avec une couverture supérieure peut être
-fournie via `POPCORN_SPORTS_LISTINGS_KEY`.
+Cette édition ignore les clés privées de l’environnement. Elle utilise la clé
+publique de test TheSportsDB et désactive le flux optionnel API-Football.
 
 Le build debug accepte `POPCORN_SPORTS_PREVIEW_AT` au format UTC pour tester le
 rendu avec le vrai calendrier. Pour afficher les essais libres du GP de Las
@@ -176,34 +171,19 @@ and invoke the runner directly (replace the device serial):
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 adb -s FIRESTICK_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s FIRESTICK_SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s FIRESTICK_SERIAL shell am instrument -w -e class com.popcorn.live.cache.RoomMigrationBaselineTest,com.popcorn.live.cache.UserLibraryDaoTest,com.popcorn.live.cache.LegacyHistorySplitDaoTest com.popcorn.live.test/androidx.test.runner.AndroidJUnitRunner
+adb -s FIRESTICK_SERIAL shell am instrument -w -e class com.popcorn.live.cache.RoomMigrationBaselineTest,com.popcorn.live.cache.UserLibraryDaoTest,com.popcorn.live.cache.LegacyHistorySplitDaoTest com.popcorn.live.publictv.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 The production user database migrates from version 1 or 2 to version 3 on
 opening. Keep app data when installing the candidate. The existing library
-stays available under the legacy owner until assignment to Chloé or Florian.
-Completed episodes from before version 2 have no retained watched history.
+stays available under the legacy owner.
 
-## Profile Update Acceptance
+## Single-library acceptance
 
-1. On a fresh install, configure Xtream and select Chloé. Relaunch and verify
-   Accueil opens for Chloé. Repeat using Florian through the top-bar profile button.
-2. With existing v1 or v2 data, postpone the assignment and verify the legacy
-   favorites, resumes and last channel remain available. Restart, confirm one
-   assignment and verify the recipient gets the complete library once.
-3. Use the same channel, movie and episode on both profiles. Toggle favorites,
-   save different positions and mark the episode watched in only one profile.
-   Switch back and verify the library reflects the selected profile.
-4. Open an unavailable live stream and return. Verify that Accueil still shows
-   the last channel that rendered. Repeat by promoting a playing preview.
-5. On isolated legacy fixtures, choose **Répartir l’historique**. Cancel one
-   preview and check the same library is still present. Confirm on another
-   fixture with a sports favorite, a general channel, a film sharing the
-   sports channel ID, a series resume and a watched episode. The sports channel
-   goes to Florian and the remaining entries go to Chloé with their original
-   positions and dates. Repeat with the last channel in each category, a
-   missing channel and an existing named library. Check both profiles after
-   reopening the app.
+1. Install alongside the personal edition. Verify the new installation asks for credentials.
+2. Configure a test account. Check that startup opens Accueil without a selector.
+3. Navigate from search to settings with the remote. Check that no avatar appears.
+4. Add a favorite, restart and check that the favorite persists for this account.
 
 ## Android Navigation And Live Preview Acceptance
 

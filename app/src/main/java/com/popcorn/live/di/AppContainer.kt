@@ -2,7 +2,6 @@ package com.popcorn.live.di
 
 import android.content.Context
 import com.popcorn.live.BuildConfig
-import com.popcorn.live.cache.LegacyHistorySplitDao
 import com.popcorn.live.cache.PopcornDatabase
 import com.popcorn.live.cache.PopcornMediaDatabase
 import com.popcorn.live.cache.PopcornUserDatabase
@@ -14,17 +13,13 @@ import com.popcorn.live.catalog.LiveCatalogRepository
 import com.popcorn.live.catalog.LiveProgrammeRepository
 import com.popcorn.live.catalog.MediaCatalogRepository
 import com.popcorn.live.catalog.MediaKind
-import com.popcorn.live.catalog.isSportsChannel
 import com.popcorn.live.config.LivePreviewPreferences
-import com.popcorn.live.config.ProfilePreferences
 import com.popcorn.live.config.SharedPreferencesXtreamConnectionConfigRepository
 import com.popcorn.live.config.XtreamConnectionConfig
 import com.popcorn.live.config.accountKey
 import com.popcorn.live.sports.SportsRepository
 import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.user.LibraryOwner
-import com.popcorn.live.user.LegacyHistorySplitPreview
-import com.popcorn.live.user.ProfileId
 import com.popcorn.live.xtream.OkHttpXtreamApi
 import com.popcorn.live.xtream.XtreamConnectionException
 import com.popcorn.live.xtream.verifyXtreamAccount
@@ -36,7 +31,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -58,7 +52,6 @@ class AppContainer(
 ) {
     val xtreamConnectionConfigRepository = SharedPreferencesXtreamConnectionConfigRepository(context)
     val livePreviewPreferences = LivePreviewPreferences(context)
-    val profilePreferences = ProfilePreferences(context)
 
     private val accountDatabases = mutableMapOf<String, AccountDatabases>()
     private val connectionClient = httpClient.newBuilder()
@@ -148,8 +141,6 @@ class AppContainer(
             sportsRepository = sportsRepository,
             accountKey = config.accountKey(),
             userLibraryDao = databases.user.userLibraryDao(),
-            legacyHistorySplitDao = databases.user.legacyHistorySplitDao(),
-            ioDispatcher = ioDispatcher,
             liveArtworkUrls = liveCatalogDao::artworkUrls,
             mediaArtworkUrls = { kind, limit -> mediaBrowseDao.artworkUrls(kind.storageKey, limit) },
         )
@@ -169,8 +160,6 @@ data class XtreamServices(
     val liveProgrammeRepository: LiveProgrammeRepository,
     val accountKey: String,
     private val userLibraryDao: UserLibraryDao,
-    private val legacyHistorySplitDao: LegacyHistorySplitDao,
-    private val ioDispatcher: CoroutineDispatcher,
     internal val liveArtworkUrls: suspend (Int) -> List<String>,
     internal val mediaArtworkUrls: suspend (MediaKind, Int) -> List<String>,
     internal val sportsRepository: SportsRepository? = null,
@@ -178,37 +167,4 @@ data class XtreamServices(
     val userLibraryRepository = library(LibraryOwner.Legacy)
 
     internal fun library(owner: LibraryOwner) = UserLibraryRepository(RoomUserLibraryStore(userLibraryDao, owner))
-
-    internal suspend fun hasPendingLegacy() = userLibraryDao.hasPendingLegacy()
-
-    internal suspend fun claimLegacy(profile: ProfileId) = userLibraryDao.claimLegacy(profile.storageKey)
-
-    internal suspend fun previewLegacySplit(): LegacyHistorySplitPreview = withContext(ioDispatcher) {
-        val legacyLiveIds = legacyHistorySplitDao.legacyLiveChannelIds()
-        val sportsChannelIds = mutableListOf<String>()
-        var unknownChannelCount = 0
-        if (legacyLiveIds.isNotEmpty()) {
-            var channels = liveCatalogRepository.channels.first()
-            if (channels.isEmpty()) {
-                liveCatalogRepository.refresh(force = false)
-                channels = liveCatalogRepository.channels.first()
-            }
-            check(channels.isNotEmpty()) { "Live catalogue unavailable for history assignment" }
-            val categoryNames = liveCatalogRepository.categories.first().associate { it.id to it.name }
-            val channelsById = channels.associateBy { it.streamId.toString() }
-            for (id in legacyLiveIds) {
-                val channel = channelsById[id]
-                if (channel == null) {
-                    unknownChannelCount++
-                } else if (isSportsChannel(channel, categoryNames[channel.categoryId])) {
-                    sportsChannelIds.add(id)
-                }
-            }
-        }
-        val counts = legacyHistorySplitDao.previewLegacySplit(sportsChannelIds)
-        LegacyHistorySplitPreview(sportsChannelIds, counts.chloe, counts.florian, unknownChannelCount)
-    }
-
-    internal suspend fun splitLegacy(preview: LegacyHistorySplitPreview) =
-        legacyHistorySplitDao.splitLegacy(preview.sportsChannelIds)
 }

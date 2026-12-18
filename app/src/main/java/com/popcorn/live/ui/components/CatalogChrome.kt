@@ -1,9 +1,10 @@
 package com.popcorn.live.ui.components
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -44,21 +45,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -75,9 +72,6 @@ import com.popcorn.live.ui.navigation.CatalogMenuLabel
 import com.popcorn.live.ui.navigation.SectionSelector
 import com.popcorn.live.ui.navigation.catalogCategoryEmoji
 import com.popcorn.live.ui.navigation.catalogMenuLabel
-import com.popcorn.live.ui.profile.LocalCatalogProfile
-import com.popcorn.live.ui.profile.profileAvatar
-import com.popcorn.live.ui.profile.profileLabel
 import com.popcorn.live.ui.theme.FocusSurface
 import com.popcorn.live.ui.theme.OutlineGhost
 import com.popcorn.live.ui.theme.SurfaceHighest
@@ -95,7 +89,6 @@ fun CatalogTopBar(
     onSectionSelected: (AppSection) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val profile = LocalCatalogProfile.current
     val search = LocalCatalogSearch.current
     Row(
         modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -123,40 +116,6 @@ fun CatalogTopBar(
                 )
             }
             CatalogIconButton(Icons.Rounded.Settings, "Paramètres", onOpenSettings)
-            if (profile != null) {
-                val viewer = profile.profile
-                if (viewer == null) {
-                    TvActionButton(
-                        label = "Profils",
-                        onClick = profile.open,
-                        modifier = Modifier.focusRequester(profile.focus),
-                        textStyle = MaterialTheme.typography.labelLarge,
-                    )
-                } else {
-                    var focused by remember { mutableStateOf(false) }
-                    val shape = RoundedCornerShape(8.dp)
-                    val label = profileLabel(viewer)
-                    Row(
-                        modifier = Modifier
-                            .focusRequester(profile.focus)
-                            .onFocusChanged { focused = it.hasFocus }
-                            .heightIn(min = 40.dp)
-                            .background(if (focused) SurfaceHighest else Color.Transparent, shape)
-                            .border(1.5.dp, if (focused) FocusSurface else OutlineGhost, shape)
-                            .clickable(role = Role.Button, onClickLabel = "Changer de profil", onClick = profile.open)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Image(
-                            painterResource(profileAvatar(viewer)),
-                            contentDescription = null,
-                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(4.dp)),
-                        )
-                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
         }
     }
 }

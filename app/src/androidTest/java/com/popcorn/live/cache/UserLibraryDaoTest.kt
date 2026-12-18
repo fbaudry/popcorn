@@ -91,41 +91,41 @@ class UserLibraryDaoTest {
 
         try {
             val dao = db.userLibraryDao()
-            val chloe = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Chloe))
-            val florian = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Florian))
+            val firstOwner = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.First))
+            val secondOwner = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Second))
             val progress = PlaybackProgress(
                 LibraryItemKind.Series, "episode-1", "42", "Une histoire", null, "mp4",
                 90_000L, 2_400_000L, 100L,
             )
-            val florianProgress = progress.copy(positionMillis = 240_000L, updatedAtMillis = 200L)
-            chloe.setFavorite(LibraryItemKind.Movies, "51", true)
-            florian.setFavorite(LibraryItemKind.Movies, "51", true)
-            assertTrue(chloe.isFavorite(LibraryItemKind.Movies, "51"))
-            chloe.setFavorite(LibraryItemKind.Movies, "51", false)
-            assertEquals(emptySet<String>(), chloe.favorites(LibraryItemKind.Movies).first())
-            assertEquals(setOf("51"), florian.favorites(LibraryItemKind.Movies).first())
+            val secondOwnerProgress = progress.copy(positionMillis = 240_000L, updatedAtMillis = 200L)
+            firstOwner.setFavorite(LibraryItemKind.Movies, "51", true)
+            secondOwner.setFavorite(LibraryItemKind.Movies, "51", true)
+            assertTrue(firstOwner.isFavorite(LibraryItemKind.Movies, "51"))
+            firstOwner.setFavorite(LibraryItemKind.Movies, "51", false)
+            assertEquals(emptySet<String>(), firstOwner.favorites(LibraryItemKind.Movies).first())
+            assertEquals(setOf("51"), secondOwner.favorites(LibraryItemKind.Movies).first())
 
-            chloe.recordProgress(progress)
-            florian.recordProgress(florianProgress)
-            assertEquals(listOf(progress), chloe.progress(LibraryItemKind.Series).first())
-            assertEquals(listOf(florianProgress), florian.progress(LibraryItemKind.Series).first())
+            firstOwner.recordProgress(progress)
+            secondOwner.recordProgress(secondOwnerProgress)
+            assertEquals(listOf(progress), firstOwner.progress(LibraryItemKind.Series).first())
+            assertEquals(listOf(secondOwnerProgress), secondOwner.progress(LibraryItemKind.Series).first())
 
-            chloe.recordLastPlayback(LibraryItemKind.Live, "7")
-            florian.recordLastPlayback(LibraryItemKind.Live, "8")
-            assertEquals("7", chloe.lastPlayback(LibraryItemKind.Live).first())
-            assertEquals("8", florian.lastPlayback(LibraryItemKind.Live).first())
+            firstOwner.recordLastPlayback(LibraryItemKind.Live, "7")
+            secondOwner.recordLastPlayback(LibraryItemKind.Live, "8")
+            assertEquals("7", firstOwner.lastPlayback(LibraryItemKind.Live).first())
+            assertEquals("8", secondOwner.lastPlayback(LibraryItemKind.Live).first())
 
-            chloe.setEpisodeWatched("42", "episode-1", true)
-            assertEquals(setOf("episode-1"), chloe.watchedEpisodeIds().first())
-            assertEquals(emptyList<PlaybackProgress>(), chloe.progress(LibraryItemKind.Series).first())
-            assertEquals(emptySet<String>(), florian.watchedEpisodeIds().first())
-            assertEquals(listOf(florianProgress), florian.progress(LibraryItemKind.Series).first())
+            firstOwner.setEpisodeWatched("42", "episode-1", true)
+            assertEquals(setOf("episode-1"), firstOwner.watchedEpisodeIds().first())
+            assertEquals(emptyList<PlaybackProgress>(), firstOwner.progress(LibraryItemKind.Series).first())
+            assertEquals(emptySet<String>(), secondOwner.watchedEpisodeIds().first())
+            assertEquals(listOf(secondOwnerProgress), secondOwner.progress(LibraryItemKind.Series).first())
 
-            florian.recordProgress(florianProgress.copy(positionMillis = 2_400_000L))
-            chloe.setEpisodeWatched("42", "episode-1", false)
-            assertEquals(emptySet<String>(), chloe.watchedEpisodeIds().first())
-            assertEquals(setOf("episode-1"), florian.watchedEpisodeIds().first())
-            assertEquals(emptyList<PlaybackProgress>(), florian.progress(LibraryItemKind.Series).first())
+            secondOwner.recordProgress(secondOwnerProgress.copy(positionMillis = 2_400_000L))
+            firstOwner.setEpisodeWatched("42", "episode-1", false)
+            assertEquals(emptySet<String>(), firstOwner.watchedEpisodeIds().first())
+            assertEquals(setOf("episode-1"), secondOwner.watchedEpisodeIds().first())
+            assertEquals(emptyList<PlaybackProgress>(), secondOwner.progress(LibraryItemKind.Series).first())
             assertFalse(dao.hasPendingLegacy())
         } finally {
             db.close()
@@ -141,31 +141,31 @@ class UserLibraryDaoTest {
         try {
             val dao = db.userLibraryDao()
             val legacy = RoomUserLibraryStore(dao)
-            val chloe = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Chloe))
-            val florian = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Florian))
-            val chloeId = ProfileId.Chloe.storageKey
-            val florianId = ProfileId.Florian.storageKey
-            assertEquals(LegacyClaimResult.NoPendingHistory, dao.claimLegacy(chloeId))
+            val firstOwner = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.First))
+            val secondOwner = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Second))
+            val firstOwnerId = ProfileId.First.storageKey
+            val secondOwnerId = ProfileId.Second.storageKey
+            assertEquals(LegacyClaimResult.NoPendingHistory, dao.claimLegacy(firstOwnerId))
             legacy.recordLastPlayback(LibraryItemKind.Live, "7")
-            chloe.setFavorite(LibraryItemKind.Movies, "51", true)
-            assertEquals(LegacyClaimResult.TargetNotEmpty, dao.claimLegacy(chloeId))
+            firstOwner.setFavorite(LibraryItemKind.Movies, "51", true)
+            assertEquals(LegacyClaimResult.TargetNotEmpty, dao.claimLegacy(firstOwnerId))
             assertEquals("7", legacy.lastPlayback(LibraryItemKind.Live).first())
-            assertNull(chloe.lastPlayback(LibraryItemKind.Live).first())
+            assertNull(firstOwner.lastPlayback(LibraryItemKind.Live).first())
             assertTrue(dao.hasPendingLegacy())
 
-            chloe.setFavorite(LibraryItemKind.Movies, "51", false)
-            val (chloeResult, florianResult) = awaitAll(
-                async { dao.claimLegacy(chloeId) },
-                async { dao.claimLegacy(florianId) },
+            firstOwner.setFavorite(LibraryItemKind.Movies, "51", false)
+            val (firstOwnerResult, secondOwnerResult) = awaitAll(
+                async { dao.claimLegacy(firstOwnerId) },
+                async { dao.claimLegacy(secondOwnerId) },
             )
             assertEquals(
-                setOf(LegacyClaimResult.Claimed, LegacyClaimResult.NoPendingHistory), setOf(chloeResult, florianResult),
+                setOf(LegacyClaimResult.Claimed, LegacyClaimResult.NoPendingHistory), setOf(firstOwnerResult, secondOwnerResult),
             )
             assertEquals(
-                if (chloeResult == LegacyClaimResult.Claimed) "7" else null, chloe.lastPlayback(LibraryItemKind.Live).first(),
+                if (firstOwnerResult == LegacyClaimResult.Claimed) "7" else null, firstOwner.lastPlayback(LibraryItemKind.Live).first(),
             )
             assertEquals(
-                if (florianResult == LegacyClaimResult.Claimed) "7" else null, florian.lastPlayback(LibraryItemKind.Live).first(),
+                if (secondOwnerResult == LegacyClaimResult.Claimed) "7" else null, secondOwner.lastPlayback(LibraryItemKind.Live).first(),
             )
             assertFalse(dao.hasPendingLegacy())
         } finally {
@@ -182,7 +182,7 @@ class UserLibraryDaoTest {
         try {
             val dao = db.userLibraryDao()
             val legacy = RoomUserLibraryStore(dao)
-            val chloe = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.Chloe))
+            val firstOwner = RoomUserLibraryStore(dao, LibraryOwner.Named(ProfileId.First))
             legacy.setFavorite(LibraryItemKind.Movies, "51", true)
             legacy.recordLastPlayback(LibraryItemKind.Live, "7")
             db.openHelper.writableDatabase.execSQL(
@@ -195,19 +195,19 @@ class UserLibraryDaoTest {
             )
 
             try {
-                dao.claimLegacy(ProfileId.Chloe.storageKey)
+                dao.claimLegacy(ProfileId.First.storageKey)
                 fail("Claim must report the database failure")
             } catch (_: SQLiteConstraintException) {
                 assertEquals(setOf("51"), legacy.favorites(LibraryItemKind.Movies).first())
-                assertEquals(emptySet<String>(), chloe.favorites(LibraryItemKind.Movies).first())
+                assertEquals(emptySet<String>(), firstOwner.favorites(LibraryItemKind.Movies).first())
                 assertEquals("7", legacy.lastPlayback(LibraryItemKind.Live).first())
                 assertTrue(dao.hasPendingLegacy())
             }
 
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_claim")
-            assertEquals(LegacyClaimResult.Claimed, dao.claimLegacy(ProfileId.Chloe.storageKey))
-            assertEquals(setOf("51"), chloe.favorites(LibraryItemKind.Movies).first())
-            assertEquals("7", chloe.lastPlayback(LibraryItemKind.Live).first())
+            assertEquals(LegacyClaimResult.Claimed, dao.claimLegacy(ProfileId.First.storageKey))
+            assertEquals(setOf("51"), firstOwner.favorites(LibraryItemKind.Movies).first())
+            assertEquals("7", firstOwner.lastPlayback(LibraryItemKind.Live).first())
         } finally {
             db.close()
         }

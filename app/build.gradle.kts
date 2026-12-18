@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val footballApiKey = providers.environmentVariable("POPCORN_API_FOOTBALL_KEY").orElse("")
-val sportsListingsKey = providers.environmentVariable("POPCORN_SPORTS_LISTINGS_KEY").orElse("123")
+val footballApiKey = providers.provider { "" }
+val sportsListingsKey = providers.provider { "123" }
 val sportsPreviewAt = providers.environmentVariable("POPCORN_SPORTS_PREVIEW_AT").orElse("")
 
 android {
@@ -14,7 +14,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.popcorn.live"
+        applicationId = "com.popcorn.live.publictv"
         minSdk = 23
         targetSdk = 36
         versionCode = 3

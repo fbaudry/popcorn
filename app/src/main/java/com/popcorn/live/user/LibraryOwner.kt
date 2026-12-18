@@ -1,8 +1,8 @@
 package com.popcorn.live.user
 
 enum class ProfileId(val storageKey: String) {
-    Chloe("chloe"),
-    Florian("florian"),
+    First("firstOwner"),
+    Second("secondOwner"),
 }
 
 sealed interface LibraryOwner {

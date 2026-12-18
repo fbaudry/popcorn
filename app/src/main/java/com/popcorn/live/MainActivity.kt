@@ -1,5 +1,7 @@
 package com.popcorn.live
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,12 +20,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -79,7 +79,7 @@ import com.popcorn.live.ui.player.LiveChannelControls
 import com.popcorn.live.ui.player.LiveZapChannel
 import com.popcorn.live.ui.player.PlaybackViewModel
 import com.popcorn.live.ui.player.PlayerScreen
-import com.popcorn.live.ui.profile.ProfileHost
+import com.popcorn.live.user.LibraryOwner
 import com.popcorn.live.ui.settings.SettingsScreen
 import com.popcorn.live.ui.startup.StartupSplash
 import com.popcorn.live.ui.theme.PopcornTheme
@@ -122,11 +122,11 @@ class MainActivity : ComponentActivity() {
                 val activeServices = services
                 if (activeServices != null) {
                     key(activeServices.accountKey) {
-                        ProfileHost(
-                            services = activeServices,
-                            preferences = container.profilePreferences,
-                            session = catalogSession,
-                        ) { catalog, profilePickerOpen ->
+                        LaunchedEffect(activeServices) {
+                            catalogSession.activate(activeServices, LibraryOwner.Legacy)
+                        }
+                        val currentCatalog by catalogSession.catalog.collectAsStateWithLifecycle()
+                        currentCatalog?.takeIf { it.services === activeServices }?.let { catalog ->
                             WarmCatalogOnStartup(catalog)
                             val liveState by catalog.live.uiState.collectAsStateWithLifecycle()
                             val showStartupSplash = !startupFinished
@@ -146,7 +146,6 @@ class MainActivity : ComponentActivity() {
                                         mediaCatalogRepository = catalog.services.mediaCatalogRepository,
                                         onOpenSettings = { showSettings = true },
                                         previewMode = previewMode,
-                                        profilePickerOpen = profilePickerOpen,
                                     )
                                 }
                                 if (showStartupSplash) {
@@ -215,7 +214,6 @@ private fun PopcornAppContent(
     mediaCatalogRepository: MediaCatalogRepository,
     onOpenSettings: () -> Unit,
     previewMode: LivePreviewMode,
-    profilePickerOpen: Boolean,
 ) {
     var selectedSection by rememberSaveable { mutableStateOf(AppSection.Home) }
     val catalogStates = rememberSaveableStateHolder()
@@ -240,8 +238,8 @@ private fun PopcornAppContent(
     val searchTrigger = remember { FocusRequester() }
     var restoreSearchTrigger by remember { mutableStateOf(false) }
     val searchVisible = searchSection != null && !searchInDetails && playback == null
-    LaunchedEffect(profilePickerOpen, searchVisible) {
-        if (profilePickerOpen || searchVisible) previewRequest = null
+    LaunchedEffect(searchVisible) {
+        if (searchVisible) previewRequest = null
     }
     val openSearch = CatalogSearchAction(
         focus = searchTrigger,

@@ -10,21 +10,19 @@ On first launch and when editing **Connexion Xtream** in **Paramètres**, `Confi
 
 Room files for the catalogs and library are scoped by server URL and username. Changing only the password keeps the same local data. For an existing installation, its original account keeps the existing Room files. Other accounts use files suffixed with a hash of the server URL and username.
 
-For a configured account, `ProfileHost` opens the last selected profile or asks
-who is watching. An installation with existing history first offers to assign it.
-`CatalogSessionViewModel` owns a ViewModel store per active account and library
-owner. Switching drains accepted player writes before creating a new session.
-Account services and catalog caches are shared by the two profiles. Each session
-has its own library repository, filters, search drafts and navigation state.
+The single-library edition uses application ID `com.popcorn.live.publictv`.
+For each configured account, MainActivity activates the same library key
+(`legacy`) directly. CatalogSessionViewModel drains pending writes before
+switching accounts. This installation has its own preferences and Room files.
 
-After profile selection, the splash covers the catalog while Live reads Room and
+On launch, the splash covers the catalog while Live reads Room and
 checks for a refresh. Once Live has a displayable result, including an empty
 catalog or a refresh error, the splash fades to **Accueil**. Film and series sync
 and artwork loading can continue in the background.
 
 `PopcornAppContent` switches between four sections:
 
-- Accueil: `HomeScreen`, with the profile's resumes and last channel.
+- Accueil: `HomeScreen`, with the account's resumes and last channel.
 - Direct: `LiveViewModel`, `LiveScreen` and `LiveGuideScreen`.
 - Movies: `MoviesViewModel`, `MovieDetailsViewModel`, and `MediaScreen`.
 - Series: `SeriesViewModel` plus `MediaScreen` with details and episodes.
@@ -70,7 +68,6 @@ chaîne retrouvée dans le catalogue du compte.
 - `ui.live`: live TV state, ViewModel, channels, programmes and guide.
 - `ui.media`: movie/series state, ViewModel, and shared catalog screen.
 - `ui.player`: Media3 playback screen and playback selection logic.
-- `ui.profile`: profile selection, switching and history attribution.
 - `ui.navigation`: app section and catalog menu models.
 - `ui.components`: reusable UI components.
 - `ui.theme`: Popcorn TV color and typography tokens.
@@ -193,18 +190,9 @@ remains resumable. Watched history predating this migration cannot be reconstruc
 because version 1 deleted completed progress.
 
 `PopcornUserDatabase.MIGRATION_2_3` adds `profileId` to the keys of all four
-library tables. Migration keeps existing rows under `legacy`. The selector can
-assign all rows to one profile or preview a split between Chloé and Florian.
-The split checks the account's cached Direct catalog by exact stream ID.
-Dedicated sports channels go to Florian. Films, series, episodes marked as
-watched and all other channels go to Chloé. The preview reports channels
-missing from the catalog, which are kept under Chloé. If Direct data is needed
-and the cache is empty, the app loads the catalog before it can offer a split.
+library tables. Migration keeps existing rows under `legacy`. This edition uses that
+key for all new writes too. No assignment or transfer is exposed.
 
-The app stops and drains the legacy session, confirms the preview is current
-and moves rows in a single transaction. A target with existing data blocks
-the assignment. Deferring keeps the `legacy` library usable. Profile selection
-is stored per Xtream account in `popcorn_profiles`.
 
 Schemas are exported in `app/schemas`. Keep these files in sync with entity changes. Add migrations when a schema changes after data may already exist on a device.
 
@@ -224,7 +212,7 @@ Remaining provider categories stay in provider order and the platform categories
 appear after them. Toutes les chaînes displays the complete catalog in provider
 order with separate streams. No stored channel IDs or catalog data are rewritten.
 
-The top bar offers section navigation, search, settings and the profile drawer.
+The top bar offers section navigation, search and settings.
 Settings opens account editing and the device-wide live preview mode.
 After navigation input, a directly focused Live tile can start one preview player
 after three seconds. The first video frame animates from that tile to a 16:9

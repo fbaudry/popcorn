@@ -1,11 +1,8 @@
 package com.popcorn.live.di
 
 import android.content.Context
-import com.popcorn.live.cache.LegacyClaimResult
 import com.popcorn.live.config.XtreamConnectionConfig
 import com.popcorn.live.user.LibraryItemKind
-import com.popcorn.live.user.LibraryOwner
-import com.popcorn.live.user.ProfileId
 import com.popcorn.live.xtream.XtreamConnectionException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -110,36 +107,21 @@ class AppContainerTest {
     }
 
     @Test
-    fun profileChoiceAndClaimedHistorySurviveRecreatingTheContainer() = runTest {
+    fun singleLibrarySurvivesRestartAndRemainsScopedToTheAccount() = runTest {
         val client = accountClient { 1 }
         val container = AppContainer(context, httpClient = client)
         val config = XtreamConnectionConfig("https://iptv.example.com", "ProfileAccount", "1234")
         container.saveXtreamConnectionConfig(config)
         val services = requireNotNull(container.services.value)
         services.userLibraryRepository.toggleFavorite(LibraryItemKind.Live, "42")
-        assertEquals(true, services.hasPendingLegacy())
-        assertEquals(LegacyClaimResult.Claimed, services.claimLegacy(ProfileId.Chloe))
-        container.profilePreferences.saveLastProfile(services.accountKey, ProfileId.Chloe)
 
         val restarted = AppContainer(context, httpClient = client)
         val restored = requireNotNull(restarted.services.value)
-        assertEquals(ProfileId.Chloe, restarted.profilePreferences.lastProfile(restored.accountKey))
-        assertEquals(false, restored.hasPendingLegacy())
-        assertEquals(
-            setOf("42"),
-            restored.library(LibraryOwner.Named(ProfileId.Chloe)).favorites(LibraryItemKind.Live).first(),
-        )
-        assertEquals(
-            emptySet<String>(),
-            restored.library(LibraryOwner.Named(ProfileId.Florian)).favorites(LibraryItemKind.Live).first(),
-        )
-        restarted.saveXtreamConnectionConfig(config.copy(username = "OtherProfileAccount"))
+        assertEquals(setOf("42"), restored.userLibraryRepository.favorites(LibraryItemKind.Live).first())
+
+        restarted.saveXtreamConnectionConfig(config.copy(username = "OtherAccount"))
         val other = requireNotNull(restarted.services.value)
-        assertNull(restarted.profilePreferences.lastProfile(other.accountKey))
-        assertEquals(
-            emptySet<String>(),
-            other.library(LibraryOwner.Named(ProfileId.Chloe)).favorites(LibraryItemKind.Live).first(),
-        )
+        assertEquals(emptySet<String>(), other.userLibraryRepository.favorites(LibraryItemKind.Live).first())
     }
 
     private fun accountClient(authFor: (password: String?) -> Int): OkHttpClient =

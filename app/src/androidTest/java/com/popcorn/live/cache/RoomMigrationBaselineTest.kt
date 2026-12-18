@@ -105,32 +105,32 @@ class RoomMigrationBaselineTest {
             USER_DATABASE_V2_NAME, 3, true, PopcornUserDatabase.MIGRATION_2_3,
         ).close()
 
-        val chloeId = ProfileId.Chloe.storageKey
-        val florianId = ProfileId.Florian.storageKey
+        val firstOwnerId = ProfileId.First.storageKey
+        val secondOwnerId = ProfileId.Second.storageKey
         withUserDatabase(USER_DATABASE_V2_NAME) { database ->
             val dao = database.userLibraryDao()
             assertTrue(dao.hasPendingLegacy())
-            assertEquals(emptyList<FavoriteEntity>(), dao.observeFavorites(chloeId, "movies").first())
-            assertEquals(emptyList<String>(), dao.observeWatchedEpisodeIds(florianId).first())
+            assertEquals(emptyList<FavoriteEntity>(), dao.observeFavorites(firstOwnerId, "movies").first())
+            assertEquals(emptyList<String>(), dao.observeWatchedEpisodeIds(secondOwnerId).first())
             // Going back from the prompt leaves this database pending.
         }
 
         withUserDatabase(USER_DATABASE_V2_NAME) { database ->
             val dao = database.userLibraryDao()
             assertTrue(dao.hasPendingLegacy())
-            assertEquals(LegacyClaimResult.Claimed, dao.claimLegacy(chloeId))
+            assertEquals(LegacyClaimResult.Claimed, dao.claimLegacy(firstOwnerId))
             assertFalse(dao.hasPendingLegacy())
-            assertEquals(LegacyClaimResult.NoPendingHistory, dao.claimLegacy(florianId))
-            assertEquals(listOf(FavoriteEntity(chloeId, "movies", "51", 101L)), dao.observeFavorites(chloeId, "movies").first())
+            assertEquals(LegacyClaimResult.NoPendingHistory, dao.claimLegacy(secondOwnerId))
+            assertEquals(listOf(FavoriteEntity(firstOwnerId, "movies", "51", 101L)), dao.observeFavorites(firstOwnerId, "movies").first())
             assertEquals(
-                listOf(PlaybackProgressEntity(chloeId, "movies", "51", null, "Un film", "https://example.com/film.jpg", null, 125_000L, 5_400_000L, 201L)),
-                dao.observeProgress(chloeId, "movies").first(),
+                listOf(PlaybackProgressEntity(firstOwnerId, "movies", "51", null, "Un film", "https://example.com/film.jpg", null, 125_000L, 5_400_000L, 201L)),
+                dao.observeProgress(firstOwnerId, "movies").first(),
             )
-            assertEquals(LastPlaybackEntity(chloeId, "live", "8", 301L), dao.observeLastPlayback(chloeId, "live").first())
+            assertEquals(LastPlaybackEntity(firstOwnerId, "live", "8", 301L), dao.observeLastPlayback(firstOwnerId, "live").first())
             database.openHelper.readableDatabase.query("SELECT profileId, episodeId, seriesId, watchedAtMillis FROM watched_episodes").use { cursor ->
                 assertEquals(1, cursor.count)
                 assertTrue(cursor.moveToFirst())
-                assertEquals(chloeId, cursor.getString(0))
+                assertEquals(firstOwnerId, cursor.getString(0))
                 assertEquals("episode-2", cursor.getString(1))
                 assertEquals("43", cursor.getString(2))
                 assertEquals(401L, cursor.getLong(3))

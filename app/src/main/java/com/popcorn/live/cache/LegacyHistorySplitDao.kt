@@ -6,7 +6,7 @@ import androidx.room.Transaction
 import com.popcorn.live.user.LibraryOwner
 import com.popcorn.live.user.ProfileId
 
-data class LegacySplitCounts(val chloe: Int, val florian: Int)
+data class LegacySplitCounts(val firstOwner: Int, val secondOwner: Int)
 
 @Dao
 abstract class LegacyHistorySplitDao {
@@ -15,31 +15,31 @@ abstract class LegacyHistorySplitDao {
     @Transaction
     open suspend fun previewLegacySplit(sportsChannelIds: List<String>): LegacySplitCounts {
         val sports = sportsChannelIds.toHashSet()
-        val florian = legacyLiveRowItemIds().count { it in sports }
+        val secondOwner = legacyLiveRowItemIds().count { it in sports }
         val total = libraryRowCount(LibraryOwner.Legacy.storageKey)
-        return LegacySplitCounts(chloe = total - florian, florian = florian)
+        return LegacySplitCounts(firstOwner = total - secondOwner, secondOwner = secondOwner)
     }
 
     @Transaction
     open suspend fun splitLegacy(sportsChannelIds: List<String>): LegacyClaimResult {
         val legacy = LibraryOwner.Legacy.storageKey
-        val chloe = ProfileId.Chloe.storageKey
-        val florian = ProfileId.Florian.storageKey
+        val firstOwner = ProfileId.First.storageKey
+        val secondOwner = ProfileId.Second.storageKey
         if (libraryRowCount(legacy) == 0) return LegacyClaimResult.NoPendingHistory
-        if (libraryRowCount(chloe) != 0 || libraryRowCount(florian) != 0) {
+        if (libraryRowCount(firstOwner) != 0 || libraryRowCount(secondOwner) != 0) {
             return LegacyClaimResult.TargetNotEmpty
         }
 
         // Keep each statement below the 999-bind limit on older Android SQLite versions.
         sportsChannelIds.distinct().chunked(900).forEach { ids ->
-            transferLiveFavorites(legacy, florian, ids)
-            transferLiveProgress(legacy, florian, ids)
-            transferLiveLastPlayback(legacy, florian, ids)
+            transferLiveFavorites(legacy, secondOwner, ids)
+            transferLiveProgress(legacy, secondOwner, ids)
+            transferLiveLastPlayback(legacy, secondOwner, ids)
         }
-        transferFavorites(legacy, chloe)
-        transferProgress(legacy, chloe)
-        transferLastPlayback(legacy, chloe)
-        transferWatchedEpisodes(legacy, chloe)
+        transferFavorites(legacy, firstOwner)
+        transferProgress(legacy, firstOwner)
+        transferLastPlayback(legacy, firstOwner)
+        transferWatchedEpisodes(legacy, firstOwner)
         return LegacyClaimResult.Claimed
     }
 
