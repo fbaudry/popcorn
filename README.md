@@ -1,153 +1,96 @@
-# Popcorn
-
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/popcorn_tv_banner.png" alt="Popcorn Android TV banner" width="640">
+  <img src="docs/readme/popcorn.jpg" width="100%" alt="Popcorn — On regarde quoi ce soir ? TV en direct, films et séries">
 </p>
 
 <p align="center">
-  <strong>A polished Android TV and Fire TV client for Xtream-compatible live TV, movies, and series.</strong>
+  <strong>Ton lecteur IPTV pour Android TV et Fire TV</strong><br>
+  Retrouve le catalogue de ton compte Xtream. Popcorn ne fournit ni abonnement ni contenu.
 </p>
 
 <p align="center">
-  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white">
-  <img alt="Android TV" src="https://img.shields.io/badge/Android%20TV-Fire%20TV-3DDC84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-TV-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white">
-  <img alt="AI built" src="https://img.shields.io/badge/AI%20built-100%25-111827?style=for-the-badge">
+  <a href="https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk"><img src="docs/readme/telecharger.png" width="276" alt="Télécharger Popcorn pour Android TV et Fire TV (APK)"></a>
 </p>
 
-Popcorn is a lean TV-first streaming app built for the couch: fast catalog browsing, remote-friendly controls, rich channel artwork, and direct playback through Android's Media3 stack.
+<p align="center">
+  Code Downloader <strong>5799750</strong> · <a href="#installation">Installation</a>
+</p>
 
-It is designed for personal Xtream-compatible subscriptions. The repository does not include providers, playlists, credentials, channels, movies, series, or any media content.
+## En direct ou à la demande
 
-## Built With AI
+Sur la grille TV, repère en un coup d’œil les programmes en cours et à venir. Envie d’un film ? Parcours les affiches ou tape les premières lettres du titre. Appuie sur **OK** pour ouvrir la fiche ou choisir ta version.
 
-This project is also an experiment in AI-native software development. The application was written entirely through AI assistance and prompts, without manually typing a single line of application code.
+<p align="center">
+  <img src="docs/readme/tv.webp" width="49%" alt="TV en direct avec les chaînes par catégorie, le programme en cours et celui à suivre">
+  <img src="docs/readme/films.webp" width="49%" alt="Catalogue de films avec le résumé du film sélectionné et les affiches des nouveautés">
+</p>
 
-## AI Agent Onboarding
+## Chacun à son rythme
 
-Start with [AGENTS.md](AGENTS.md) before making changes. It points to the current architecture, development workflow, validation commands, and project-specific rules for agentic work.
+Même série, deux épisodes d’écart ? Dans **À reprendre**, tu retrouves ton épisode là où tu l’as laissé. Crée jusqu’à **six profils** sur la même TV. Chacun garde ses favoris et sa progression.
 
-Useful companion docs:
+<p align="center">
+  <img src="docs/readme/series.webp" width="49%" alt="Séries à reprendre avec le numéro de l’épisode et le temps restant">
+  <img src="docs/readme/profils.webp" width="49%" alt="Écran Qui regarde ? avec les profils Lune et Soleil et la commande Ajouter">
+</p>
 
-- [docs/architecture.md](docs/architecture.md)
-- [docs/development.md](docs/development.md)
-- [DESIGN.md](DESIGN.md)
+*Les écrans sont des exemples. Ton abonnement détermine les chaînes et les titres disponibles.*
 
-## Highlights
+## Installation
 
-- Live TV browsing with categories, search, and favorites.
-- Animated live previews and remote channel zapping with now/next information in fullscreen playback.
-- Movie and series details with resume, watched episodes, and next-episode playback.
-- Local catalog search with accent handling and a bounded typo fallback.
-- Catalog scroll and focus restoration when returning from details or playback.
-- Fire TV friendly launcher assets, banner, and leanback support.
-- Local Room cache for catalogs, favorites, playback progress, and user library state.
-- Media3/ExoPlayer playback with HLS support.
-- A dark, artwork-led TV interface built with Jetpack Compose.
+- **Fire TV Stick** · Ouvre **Downloader by AFTVnews**, saisis [**5799750**](https://go.aftvnews.com/5799750+) et valide avec **Go**. Choisis **Installer**, puis **Ouvrir**.
+- **Android TV** · [Télécharge Popcorn.apk](https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk) sur ta TV, ouvre le fichier et confirme l’installation.
+- **TV LG sous webOS** · La [version LG](docs/deployment/lg-webos.md) propose uniquement le direct. Elle s’installe séparément au format IPK.
 
-## Brand Assets
+Sur Android TV et Fire TV, ouvre Popcorn et saisis l’URL du serveur, l’identifiant et le mot de passe de ton compte Xtream. Sélectionne **Se connecter**, puis crée ton profil pendant que Popcorn prépare le catalogue.
 
-Popcorn ships with refreshed launcher and TV artwork for Android TV and Fire TV:
+<details>
+<summary>Installer Downloader sur Fire TV Stick</summary>
 
-- In-app wordmark: `app/src/main/res/drawable-nodpi/popcorn_brand.png`
-- Android TV banner: `app/src/main/res/drawable-nodpi/tv_banner.png`
-- TV launcher tile: `app/src/main/res/drawable-nodpi/popcorn_launcher_tile.png`
-- High-resolution banner copies: `app/src/main/res/mipmap-*/popcorn_tv_banner.png`
-- Launcher icon: `app/src/main/res/mipmap-*/ic_launcher.png`
-- Round launcher icon: `app/src/main/res/mipmap-*/ic_launcher_round.png`
-- Source foreground artwork: `app/src/main/res/drawable/popcorn_logo_foreground.png`
+Sur une clé sous Fire OS 6 ou supérieur, installe **Downloader by AFTVnews** depuis la boutique. Si Fire TV bloque l’installation de Popcorn, ouvre **Paramètres → Ma Fire TV → Options pour les développeurs → Installer des applications inconnues** et autorise Downloader le temps de l’installation.
 
-## Tech Stack
+Si le menu des développeurs est masqué, va dans **Ma Fire TV → À propos**, sélectionne le nom de ta clé, appuie sept fois sur le bouton central, puis une fois sur **Retour**. L’APK Android est incompatible avec Vega OS.
 
-- Kotlin
-- Android TV / Fire TV
-- Jetpack Compose and Material 3
-- AndroidX TV Material
-- Media3 ExoPlayer
-- Room
-- OkHttp
-- Kotlin coroutines and serialization
-- Gradle Kotlin DSL
+</details>
 
-## Requirements
+<details>
+<summary>Gérer les profils, changer de compte ou mettre Popcorn à jour</summary>
 
-- JDK 17
-- Android SDK and Platform Tools
-- An Android TV or Fire TV device with ADB debugging enabled
-- Your own Xtream-compatible account
+- Dans **Paramètres → Gérer les profils**, ajoute un profil ou modifie son prénom et son décor.
+- Pour changer de compte, choisis **Se déconnecter**. Tes profils, tes favoris et tes reprises restent sur cette TV pour le compte d’origine.
+- Dans **Paramètres → Mise à jour**, sélectionne **Vérifier maintenant**. Si la mise à jour bloque, installe le [dernier APK](https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk) par-dessus la version actuelle sans désinstaller Popcorn.
 
-## Configuration
+</details>
 
-Build and install the APK, then enter your Xtream base URL, username, and password on the first launch screen. Popcorn checks the account with the server before saving it. To edit it later, open **Paramètres** in the top bar and select **Connexion Xtream**.
+<details>
+<summary>English · Quick start</summary>
 
-`.env.example` remains as local documentation for the expected values:
+Popcorn is an IPTV player for Android TV and Fire TV. Browse live channels, movies and series with your remote. Up to six profiles keep separate favorites and playback progress on the same TV.
 
-```env
-XTREAM_BASE_URL=https://example.com:8080
-XTREAM_USERNAME=username
-XTREAM_PASSWORD=password
-```
+[Download the latest APK](https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk) or enter **5799750** in Downloader on Fire TV. Install Popcorn, enter your Xtream server URL, username and password, then create a profile. You need your own Xtream account. Popcorn includes no subscription or media.
 
-`.env` and `.env.*` files are intentionally ignored by Git. They are optional and are not read by the Android build.
+</details>
 
-## Build
+## Développement
+
+Cette page présente la [dernière version publiée](https://github.com/fbaudry/popcorn/releases/latest). Les sources de `main` peuvent correspondre à une version antérieure.
+
+<details>
+<summary>Compiler, installer et tester l’application</summary>
+
+Le client Android utilise Kotlin, Jetpack Compose, Media3 et Room. Avec un JDK 17 et le SDK Android, lance les commandes suivantes à la racine du dépôt.
 
 ```bash
 ./gradlew :app:assembleDebug
-```
-
-The APK is generated at:
-
-```text
-app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Install On Fire TV
-
-Connect to your Fire TV or Firestick over ADB:
-
-```bash
-export FIRESTICK_IP=192.168.1.50
-adb connect "$FIRESTICK_IP:5555"
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-The `-r` flag updates the app while preserving the local Room cache.
-
-More detailed setup notes are available in [docs/deployment/firestick.md](docs/deployment/firestick.md).
-
-## Install On LG webOS TV
-
-LG TVs running webOS cannot install the Android APK directly. Popcorn includes a separate webOS project under `webos/` that packages as an IPK after installing LG webOS TV CLI or webOS Studio:
-
-```bash
-cd webos
-npm test
-npm run check
-npm run package
-LG_WEBOS_DEVICE=lg-tv npm run install:lg
-```
-
-The webOS port is intentionally live-TV-only. Its first launch asks for Xtream connection values on the TV, then provides a two-zone catalog with live categories, channel cards, an automatically refreshed cached catalog, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input. To change the account, reset the app and enter the new connection values.
-
-Detailed clean-install and reset instructions are available in [docs/deployment/lg-webos.md](docs/deployment/lg-webos.md).
-
-## Test
-
-```bash
 ./gradlew :app:testDebugUnitTest
-```
-
-For the default agent/CI validation pass:
-
-```bash
 ./scripts/check.sh
 ```
 
-## Project Status
+L’APK de développement se trouve dans `app/build/outputs/apk/debug/app-debug.apk`. Le [guide Fire TV avec ADB](docs/deployment/firestick.md) détaille son installation. Les identifiants se saisissent dans l’application. Le build ne lit aucun fichier `.env`.
 
-Popcorn is a personal Android TV project focused on a smooth Fire TV experience. The current version is functional for live TV, movie catalogs, series catalogs, favorites, and playback progress.
+Popcorn est aussi une expérience de développement entièrement assisté par IA. Consulte le [guide des agents](AGENTS.md), l’[architecture](docs/architecture.md), le [guide de développement](docs/development.md) et les [règles de design](DESIGN.md).
 
-## License
+Les ressources de `main` regroupent le [logo](app/src/main/res/drawable-nodpi/popcorn_brand.png), la [tuile carrée Fire TV](app/src/main/res/drawable-nodpi/popcorn_launcher_tile.png), la [bannière TV](app/src/main/res/drawable-nodpi/tv_banner.png) et l’[icône de l’application](app/src/main/res/mipmap-xxxhdpi/ic_launcher.png).
 
-No license has been selected yet.
+</details>
+
+Aucune licence n’a encore été choisie.
