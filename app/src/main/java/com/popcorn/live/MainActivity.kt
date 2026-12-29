@@ -61,7 +61,6 @@ import com.popcorn.live.ui.media.LocalMovieCollection
 import com.popcorn.live.ui.navigation.shelfCollection
 import com.popcorn.live.ui.navigation.mediaKeys
 import com.popcorn.live.ui.navigation.predicate
-import com.popcorn.live.ui.theme.TvCanvas
 import com.popcorn.live.ui.home.HomeMedia
 import com.popcorn.live.ui.home.HomeCard
 import com.popcorn.live.ui.home.Mood
@@ -976,70 +975,68 @@ private fun PopcornAppContent(
         if (searchVisible) {
             val movies = remember { moviesViewModelProvider() }
             val series = remember { seriesViewModelProvider() }
-            TvCanvas {
-                CatalogSearchHost(
-                    originKind = when (navigation.search.origin) {
-                        AppSection.Home -> null
-                        AppSection.Live -> CatalogSearchKind.Live
-                        AppSection.Movies -> CatalogSearchKind.Movies
-                        AppSection.Series -> CatalogSearchKind.Series
-                    },
-                    mediaShelf = navigation.search.origin == AppSection.Home && navigation.search.label.isNotEmpty(),
-                    shelfMatches = remember(navigation.search.mood, navigation.search.keys) {
-                        navigation.search.keys?.predicate() ?: navigation.search.mood.takeUnless { it == Mood.Any }?.let { it::matches }
-                    },
-                    filteredShelfMatches = remember(navigation.search.filteredKeys) { navigation.search.filteredKeys?.predicate() },
-                    mediaKindScope = navigation.search.mediaKindScope,
-                    originMenu = navigation.search.menu,
-                    originLabel = navigation.search.label,
-                    originLanguage = navigation.search.language,
-                    filtered = navigation.search.filtered,
-                    query = navigation.search.query,
-                    scope = navigation.search.scope,
-                    focusState = navigation.search.focus,
-                    liveViewModel = liveViewModel,
-                    liveState = liveState,
-                    movies = movies,
-                    series = series,
-                    guides = programmeGuides,
-                    onQueryChange = { navigation.search.query = it },
-                    onScopeSelected = { navigation.search.scope = it },
-                    onItemSelected = { entry ->
-                        when (entry) {
-                            is ContextualSearchMatch.Live -> {
-                                if (searchFromLivePlayer) {
-                                    searchFromLivePlayer = false
-                                    playbackViewModel.clearParkedLivePlayback()
-                                }
-                                val start = entry.programme?.startAtMillis
-                                if (start != null && start > System.currentTimeMillis()) {
-                                    navigation.clearSearch()
-                                    guideAnchor = LiveGuideAnchor(entry.channel.streamId, start)
-                                    openGuideRequested = true
-                                    liveViewModel.onSearchChanged("")
-                                    onSectionSelected(AppSection.Live)
-                                } else {
-                                    startLive(entry.channel, global = navigation.search.scope != ContextualSearchScope.Filtered)
-                                }
+            CatalogSearchHost(
+                originKind = when (navigation.search.origin) {
+                    AppSection.Home -> null
+                    AppSection.Live -> CatalogSearchKind.Live
+                    AppSection.Movies -> CatalogSearchKind.Movies
+                    AppSection.Series -> CatalogSearchKind.Series
+                },
+                mediaShelf = navigation.search.origin == AppSection.Home && navigation.search.label.isNotEmpty(),
+                shelfMatches = remember(navigation.search.mood, navigation.search.keys) {
+                    navigation.search.keys?.predicate() ?: navigation.search.mood.takeUnless { it == Mood.Any }?.let { it::matches }
+                },
+                filteredShelfMatches = remember(navigation.search.filteredKeys) { navigation.search.filteredKeys?.predicate() },
+                mediaKindScope = navigation.search.mediaKindScope,
+                originMenu = navigation.search.menu,
+                originLabel = navigation.search.label,
+                originLanguage = navigation.search.language,
+                filtered = navigation.search.filtered,
+                query = navigation.search.query,
+                scope = navigation.search.scope,
+                focusState = navigation.search.focus,
+                liveViewModel = liveViewModel,
+                liveState = liveState,
+                movies = movies,
+                series = series,
+                guides = programmeGuides,
+                onQueryChange = { navigation.search.query = it },
+                onScopeSelected = { navigation.search.scope = it },
+                onItemSelected = { entry ->
+                    when (entry) {
+                        is ContextualSearchMatch.Live -> {
+                            if (searchFromLivePlayer) {
+                                searchFromLivePlayer = false
+                                playbackViewModel.clearParkedLivePlayback()
                             }
-                            is ContextualSearchMatch.Media -> {
-                                if (entry.item.kind == MediaKind.Movies) {
-                                    navigation.search.section = AppSection.Movies
-                                    movieDetailsViewModelProvider().apply {
-                                        clearSelection()
-                                        selectMovie(entry.item)
-                                    }
-                                } else {
-                                    navigation.search.section = AppSection.Series
-                                    series.onSeriesSelected(entry.item)
-                                }
-                                navigation.search.inDetails = true
+                            val start = entry.programme?.startAtMillis
+                            if (start != null && start > System.currentTimeMillis()) {
+                                navigation.clearSearch()
+                                guideAnchor = LiveGuideAnchor(entry.channel.streamId, start)
+                                openGuideRequested = true
+                                liveViewModel.onSearchChanged("")
+                                onSectionSelected(AppSection.Live)
+                            } else {
+                                startLive(entry.channel, global = navigation.search.scope != ContextualSearchScope.Filtered)
                             }
                         }
-                    },
-                    onBack = closeSearch,
-                )
-            }
+                        is ContextualSearchMatch.Media -> {
+                            if (entry.item.kind == MediaKind.Movies) {
+                                navigation.search.section = AppSection.Movies
+                                movieDetailsViewModelProvider().apply {
+                                    clearSelection()
+                                    selectMovie(entry.item)
+                                }
+                            } else {
+                                navigation.search.section = AppSection.Series
+                                series.onSeriesSelected(entry.item)
+                            }
+                            navigation.search.inDetails = true
+                        }
+                    }
+                },
+                onBack = closeSearch,
+            )
         }
     }
     }
