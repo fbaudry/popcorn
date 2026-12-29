@@ -1,0 +1,108 @@
+package com.popcorn.live.ui.home
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.KeyEvent.KEYCODE_DPAD_CENTER
+import android.view.KeyEvent.KEYCODE_DPAD_DOWN
+import android.view.KeyEvent.KEYCODE_DPAD_LEFT
+import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+import android.view.KeyEvent.KEYCODE_DPAD_UP
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.focus.FocusRequester
+import androidx.test.platform.app.InstrumentationRegistry
+import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.components.CatalogSearchAction
+import com.popcorn.live.ui.components.LocalCatalogSearch
+import com.popcorn.live.ui.theme.PopcornTheme
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HomeRemoteTest {
+    @Test
+    fun remoteRevealsTicketOpensGuideBrowsesRailsAndReturnsToDirect() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", null, "live", null, it) }
+        val movies = (1..12).map {
+            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", null, null, "Comédie", null, null, null, it))
+        }
+        val events = mutableListOf<String>()
+        val search = CatalogSearchAction(FocusRequester(), false, {}) { events += "search" }
+        fun settle() = looper.idleFor(Duration.ofMillis(380))
+        // Robolectric attaches newly measured rows on the first draw after each transition.
+        fun draw() {
+            val root = activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            bitmap.recycle()
+            settle()
+        }
+        fun press(vararg codes: Int) {
+            for (code in codes) {
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                settle()
+            }
+        }
+        try {
+            activity.setContent {
+                PopcornTheme {
+                    CompositionLocalProvider(LocalCatalogSearch provides search) {
+                        HomeScreen(
+                            startup = null, resumes = emptyList(), featured = null, channels = channels,
+                            sourcesByStreamId = emptyMap(), guides = emptyMap(), now = 0L,
+                            visible = true, media = HomeMedia(movies), visit = 0, videoReady = false,
+                            onOpenGuide = { events += "guide" }, onSectionSelected = { events += it.name },
+                            onOpenSettings = { events += "settings" }, onPlayChannel = { events += "live${it.streamId}" },
+                            onResume = {}, onDetails = { events += "film${it.id}" },
+                        )
+                    }
+                }
+            }
+            controller.windowFocusChanged(true)
+            settle()
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_CENTER)
+            assertEquals(listOf("live1"), events)
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            assertEquals(listOf("live1", "film1", "live2"), events)
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_CENTER)
+            assertEquals(listOf("guide", "search"), events.takeLast(2))
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            draw()
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals("film1", events.last())
+            repeat(8) { press(KEYCODE_DPAD_RIGHT) }
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals("Movies", events.last())
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+            draw()
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_CENTER)
+            assertEquals("film5", events.last())
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+            assertEquals("live1", events.last())
+        } finally {
+            controller.pause().stop().destroy()
+            settle()
+        }
+    }
+}

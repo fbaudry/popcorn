@@ -1,0 +1,135 @@
+package com.popcorn.live.ui.home
+
+import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveChannelVariant
+import com.popcorn.live.catalog.MediaCatalogRepository
+import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.live.isSectionLabel
+import com.popcorn.live.ui.navigation.AppSection
+import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.UserLibraryRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+
+internal fun homeStations(
+    last: LiveChannel?,
+    recent: List<Int>,
+    channels: List<LiveChannel>,
+    sources: Map<Int, List<LiveChannelVariant>>,
+): List<LiveChannel> {
+    val watched = recent.mapNotNull { id ->
+        sources[id]?.firstOrNull { it.channel.streamId == id }?.channel ?: channels.firstOrNull { it.streamId == id }
+    }
+    return (sequenceOf(last).filterNotNull() + watched.asSequence() + channels.asSequence())
+        .filterNot { it.isSectionLabel }
+        .distinctBy { sources[it.streamId]?.firstOrNull()?.channel?.streamId ?: it.streamId }
+        .take(4).toList()
+}
+
+internal data class HomeMedia(
+    val movies: List<HomeCard.Title> = emptyList(),
+    val series: List<HomeCard.Title> = emptyList(),
+    val favorites: List<HomeCard.Title> = emptyList(),
+) {
+    val mixed = interleave(movies, series)
+}
+
+private fun <T> interleave(first: List<T>, second: List<T>) = buildList {
+    repeat(maxOf(first.size, second.size)) { index ->
+        first.getOrNull(index)?.let { add(it) }
+        second.getOrNull(index)?.let { add(it) }
+    }
+}
+
+// Read only small Room projections, independently of the current grid filters and pagination.
+internal fun homeMedia(
+    repository: MediaCatalogRepository,
+    library: UserLibraryRepository,
+): Flow<HomeMedia> {
+    fun preview(kind: MediaKind) = repository.metadata(kind).map { it.lastSuccessfulRefreshAt }.distinctUntilChanged()
+        .map {
+            repository.cachedPreview(kind, 80).map { HomeCard.Title(it) }.distinctBy { it.title.lowercase() }
+        }.catch { emit(emptyList()) }
+
+    fun favorites(kind: MediaKind, libraryKind: LibraryItemKind) = library.favorites(libraryKind)
+        .distinctUntilChanged().map { ids ->
+            ids.asSequence().mapNotNull { it.toIntOrNull() }.take(8).toList()
+                .mapNotNull { repository.itemIfReadable(kind, it)?.let(HomeCard::Title) }
+        }.catch { emit(emptyList()) }
+
+    return combine(
+        preview(MediaKind.Movies), preview(MediaKind.Series),
+        favorites(MediaKind.Movies, LibraryItemKind.Movies), favorites(MediaKind.Series, LibraryItemKind.Series),
+    ) { movies, series, filmList, showList ->
+        HomeMedia(movies, series, interleave(filmList, showList))
+    }.flowOn(Dispatchers.IO)
+}
+
+internal enum class Mood(val label: String, private vararg val genres: String) {
+    Escape("M’évader", "aventure", "adventure", "fantas", "science", "animation", "voyage"),
+    Laugh("Rire", "comédie", "comed", "humour"),
+    Thrill("Frissonner", "action", "policier", "thriller", "crime", "myst", "horreur", "horror", "suspense"),
+    Feel("M’émouvoir", "dram", "romance", "famill", "family", "romant"),
+    Any("Surprends-moi");
+
+    fun matches(item: MediaItem) = this == Any || genres.any { item.genre?.contains(it, ignoreCase = true) == true }
+}
+
+internal fun List<HomeCard.Title>.suggestions(first: Mood, second: Mood = Mood.Any): List<HomeCard.Title> {
+    val byScore = groupBy { card -> listOf(first, second).count { it.matches(card.item) } }
+    return byScore[2] ?: byScore[1].takeIf { second != Mood.Any } ?: this
+}
+
+internal fun HomeMedia.mosaic(visit: Int, ticket: HomeCard.Title?): List<HomeCard.Title> {
+    if (mixed.isEmpty()) return emptyList()
+    val counts = listOf(2, 3, 4, 2, 1, 3, 2, 4)
+    val pool = mixed.filterNot { it.title == ticket?.title }.ifEmpty { mixed }
+    return List(minOf(counts[visit % counts.size], pool.size)) { pool[(visit * 3 + it) % pool.size] }
+}
+
+internal data class HomeShelf(val title: String, val cards: List<HomeCard>)
+
+internal fun homeShelves(
+    discover: Boolean,
+    media: HomeMedia,
+    previous: List<HomeCard>,
+    mood: Mood,
+    pair: Pair<Mood, Mood>?,
+): List<HomeShelf> = buildList {
+    fun shelf(title: String, cards: List<HomeCard>, section: AppSection) {
+        if (cards.isNotEmpty()) add(HomeShelf(title, cards.take(8) + HomeCard.More(section)))
+    }
+    if (discover) {
+        val choices = media.movies.ifEmpty { media.series }
+        val picks = pair?.let { choices.suggestions(it.first, it.second) } ?: choices
+        val title = when {
+            pair == null -> "À deux · Deux envies, un film"
+            picks.firstOrNull()?.item?.let { pair.first.matches(it) && pair.second.matches(it) } == true ->
+                "À deux · " + listOf(pair.first.label, pair.second.label).distinct().joinToString(" + ")
+            else -> "À deux · Les idées les plus proches"
+        }
+        if (picks.isNotEmpty()) shelf(title, listOf(HomeCard.Pairing) + picks, picks.first().section)
+        val matching = media.mixed.filter { mood.matches(it.item) }
+        shelf(if (mood == Mood.Any) "À découvrir" else mood.label, matching, matching.firstOrNull()?.section ?: AppSection.Movies)
+        for (genre in Mood.entries.filter { it != Mood.Any && it != mood }) {
+            val titles = media.mixed.filter { genre.matches(it.item) }
+            shelf(genre.label, titles, titles.firstOrNull()?.section ?: AppSection.Movies)
+        }
+    } else {
+        val resumes = previous.filterIsInstance<HomeCard.Resume>()
+        val firstMovie = resumes.firstOrNull()?.progress?.kind == LibraryItemKind.Movies
+        shelf("Reprendre", resumes, if (firstMovie) AppSection.Movies else AppSection.Series)
+        shelf("À l’affiche", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies)
+    }
+    shelf("Films à découvrir", media.movies, AppSection.Movies)
+    shelf("Séries du moment", media.series, AppSection.Series)
+    shelf("Ma liste", media.favorites, media.favorites.firstOrNull()?.section ?: AppSection.Movies)
+    shelf("Sport à la une", previous.filterIsInstance<HomeCard.Channel>().filter { it.sport != null }, AppSection.Live)
+    add(HomeShelf("Catalogues", listOf(HomeCard.More(AppSection.Movies), HomeCard.More(AppSection.Series), HomeCard.Browse)))
+}
