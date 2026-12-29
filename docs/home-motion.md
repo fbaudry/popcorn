@@ -28,3 +28,13 @@ Depuis la racine du dépôt, exécuter les tests de l’accueil.
 ```
 
 Le parcours Robolectric couvre les API 28 et 35, le billet, les deux choix d’envie, les retours, la mémorisation des rangées et l’absence de lecture réseau au focus. Il utilise un faux accès aux durées. Sur appareil, contrôler aussi le cadrage du flux, les changements rapides de sens, le coût des animations, les titres longs, les différentes tailles de texte et le retour depuis une fiche ou une collection.
+
+## Focus des rangées
+
+Les cartes gardent une clé de colonne dans leur rangée pendant le défilement. Seule la rangée sélectionnée accepte le focus. Une restauration automatique du focus lors du retrait d’une carte hors champ ne doit jamais activer la rangée voisine.
+
+Depuis la première carte d’une rangée de huit titres, aller jusqu’à « Tout voir » et revenir avec les seules flèches horizontales. Vérifier le contour à chaque décalage. Puis descendre et remonter pour contrôler que les deux rangées restent accessibles et conservent leur colonne.
+
+```bash
+./gradlew :app:testDebugUnitTest --tests '*ShelfFocusTest'
+```
