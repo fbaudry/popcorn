@@ -20,16 +20,18 @@ internal const val TITLE_COLUMNS = """
     sortOrder
 """
 
+private const val GENRE_COLUMN = "CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre"
+
 private const val CARD_COLUMNS = """
     $TITLE_COLUMNS,
     CASE WHEN length(CAST(posterUrl AS BLOB)) <= 8192 THEN posterUrl END AS posterUrl,
-    CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre,
+    $GENRE_COLUMN,
     CASE WHEN length(CAST(rating AS BLOB)) <= 64 THEN rating END AS rating
 """
 
 @Dao
 abstract class MediaBrowseDao {
-    @Query("SELECT $TITLE_COLUMNS FROM media_items WHERE kind = :kind AND id > :afterId ORDER BY id LIMIT $TITLE_BATCH_SIZE")
+    @Query("SELECT $TITLE_COLUMNS, $GENRE_COLUMN FROM media_items WHERE kind = :kind AND id > :afterId ORDER BY id LIMIT $TITLE_BATCH_SIZE")
     protected abstract suspend fun titlesAfterId(kind: String, afterId: Long): List<MediaTitleRow>
 
     @Transaction
@@ -67,7 +69,7 @@ abstract class MediaBrowseDao {
     }
 
     @Query(
-        """SELECT $TITLE_COLUMNS FROM media_items WHERE kind = :kind AND id IN (
+        """SELECT $TITLE_COLUMNS, NULL AS genre FROM media_items WHERE kind = :kind AND id IN (
             SELECT id FROM programme_titles WHERE kind = :kind AND title = :title
         )""",
     )
@@ -110,10 +112,11 @@ data class MediaTitleRow(
     val releaseDate: String?,
     val containerExtension: String?,
     val sortOrder: Int,
+    val genre: String? = null,
 ) {
     internal fun toDomain(kind: MediaKind) = MediaItem(
         id = id, kind = kind, name = name, categoryId = categoryId,
-        posterUrl = null, plot = null, genre = null, rating = null,
+        posterUrl = null, plot = null, genre = genre, rating = null,
         releaseDate = releaseDate, containerExtension = containerExtension, sortOrder = sortOrder,
     )
 }
