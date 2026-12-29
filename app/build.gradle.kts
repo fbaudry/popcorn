@@ -26,7 +26,20 @@ val prepareTvReference = tasks.register<Sync>("prepareTvReference") {
     from(rootProject.file("referentiel-tv/referentiel-tv.json"))
     into(tvResources)
 }
-tasks.named("preBuild") { dependsOn(prepareTvReference) }
+
+// Media3 ships the FFmpeg extension as source only. Keep its JNI and Java code together.
+val ffmpegOutput = layout.buildDirectory.dir("generated/ffmpeg")
+val buildFfmpeg = tasks.register<Exec>("buildFfmpeg") {
+    val script = rootProject.file("scripts/build-ffmpeg.sh")
+    val versions = listOf(libs.versions.media3, libs.versions.ffmpeg, libs.versions.ndk, libs.versions.cmake)
+        .map { it.get() }
+    inputs.file(script)
+    inputs.property("versions", versions)
+    outputs.dir(ffmpegOutput)
+    commandLine("bash", script, androidComponents.sdkComponents.sdkDirectory.get().asFile, ffmpegOutput.get().asFile)
+    args(versions)
+}
+tasks.named("preBuild") { dependsOn(prepareTvReference, buildFfmpeg) }
 
 android {
     namespace = "com.popcorn.live"
@@ -36,8 +49,8 @@ android {
         applicationId = "com.popcorn.live"
         minSdk = 23
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.1.16"
+        versionCode = 18
+        versionName = "0.1.17"
         buildConfigField("String", "FOOTBALL_API_KEY", footballApiKey.get().asBuildConfigString())
         buildConfigField("String", "SPORTS_LISTINGS_KEY", sportsListingsKey.get().asBuildConfigString())
         buildConfigField("String", "SPORTS_PREVIEW_AT", "\"\"")
@@ -67,7 +80,12 @@ android {
     }
 
     testOptions.unitTests.isIncludeAndroidResources = true
-    sourceSets.getByName("main").resources.directories.add(tvResources.get().asFile.path)
+    sourceSets.getByName("main") {
+        resources.directories.add(tvResources.get().asFile.path)
+        java.directories.add(ffmpegOutput.get().dir("java").asFile.path)
+        jniLibs.directories.add(ffmpegOutput.get().dir("jniLibs").asFile.path)
+        assets.directories.add(ffmpegOutput.get().dir("assets").asFile.path)
+    }
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 }
 
@@ -76,6 +94,7 @@ ksp {
 }
 
 dependencies {
+    compileOnly(libs.checker.qual)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

@@ -8,6 +8,10 @@ coreKtx = "1.18.0"
 lifecycle = "2.10.0"
 tvMaterial = "1.0.1"
 media3 = "1.10.0"
+ffmpeg = "6.1.4"
+ndk = "28.2.13676358"
+cmake = "3.22.1"
+checkerQual = "3.43.0"
 room = "2.8.4"
 okhttp = "5.3.2"
 # Fire OS API 25 has no ThreadLocal.withInitial, used by newer jsoup builds.
@@ -29,6 +33,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 
 [libraries]
+checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation" }
