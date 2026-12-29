@@ -4,8 +4,24 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,13 +29,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.catalog.MovieDetails
 import com.popcorn.live.catalog.SeriesDetails
 import com.popcorn.live.catalog.SeriesEpisode
+import com.popcorn.live.ui.components.CatalogSearchAction
 import com.popcorn.live.ui.components.CatalogSearchFocusState
+import com.popcorn.live.ui.components.LocalCatalogSearch
+import com.popcorn.live.ui.components.catalogSearchShortcut
 import com.popcorn.live.ui.components.CatalogSearchKind
 import com.popcorn.live.ui.components.CatalogSearchResult
 import com.popcorn.live.ui.components.CatalogSearchScreen
+import com.popcorn.live.ui.components.ContextualSearchScope
+import com.popcorn.live.ui.components.ContextualSearchTab
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.CatalogMenuItem
@@ -97,7 +119,8 @@ class MovieRemoteTest {
             MediaScreen(
                 AppSection.Movies, MediaKind.Movies,
                 MediaUiState(
-                    menuItems = entries, selectedMenuItemId = active,
+                    menuItems = entries, selectedMenuItemId = active, selectedCategoryId = CatalogMenuIds.categoryId(active),
+                    categories = listOf(MediaCategory("a", "Courts", MediaKind.Movies, 0)),
                     visibleItems = if (active == CatalogMenuIds.ALL) titles else listOf(titles.last()),
                     resumeItems = listOf(progress),
                 ),
@@ -108,38 +131,132 @@ class MovieRemoteTest {
         }
         controller.windowFocusChanged(true)
         frame()
-        press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(listOf(progress), resumed)
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_DPAD_LEFT)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals(CatalogMenuIds.ALL, active)
         controller.get().onBackPressedDispatcher.onBackPressed()
         frame()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(listOf(6), opened)
+        assertEquals(listOf(5), opened)
         press(KeyEvent.KEYCODE_DPAD_LEFT)
-        repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        drawLazyContent()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(CatalogMenuIds.category("a"), active)
-        assertEquals(listOf(6, 13), opened)
+        assertEquals(listOf(5, 13), opened)
         press(KeyEvent.KEYCODE_DPAD_LEFT)
-        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_UP)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(listOf(6, 13, 6), opened)
-        repeat(4) { press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false) }
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(5, 13, 5), opened)
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false) }
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
+        drawLazyContent()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(listOf(6, 13, 6, 13), opened)
+        assertEquals(listOf(5, 13, 5, 13), opened)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(progress), resumed)
         controller.get().onBackPressedDispatcher.onBackPressed()
         frame()
         drawLazyContent()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals(listOf(progress, progress), resumed)
+        assertEquals(13, opened.last())
+        assertEquals(5, opened.size)
+    }
+
+    @Test
+    fun largePagedGridOpensTheNextPageAndReturnsFromDetailsToTheSameCard() {
+        var start by mutableStateOf(0)
+        var selected by mutableStateOf<MediaItem?>(null)
+        val opened = mutableListOf<Int>()
+        val prepared = mutableListOf<Int>()
+        controller.get().setContent {
+            val titles = remember(start) {
+                (start until start + 12).map {
+                    MediaItem(it, MediaKind.Movies, "Film $it", "a", null, null, null, null, null, "mp4", it)
+                }
+            }
+            MediaScreen(
+                AppSection.Movies, MediaKind.Movies,
+                MediaUiState(
+                    visibleItems = titles, movieNavigation = PageNavigation(start, 78000, start > 0, true, false) { _, direction ->
+                        start += direction * 12
+                    },
+                ),
+                AppSection.Movies, {}, {}, {}, {}, {}, {}, {},
+                onItemSelected = { selected = it; opened += it.id }, loadFocusDetails = { null },
+                onFavoriteToggled = {}, onResumeSelected = {}, onBackFromDetails = { selected = null },
+                onEpisodeSelected = { _, _, _ -> }, movieDetailsState = MovieDetailsUiState(movie = selected),
+                browseOptionsAvailable = true, onPrepareBrowseOptions = { prepared += start },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        frame()
+        assertEquals(listOf(13), opened)
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        frame()
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(13, 13), opened)
+        assertTrue(prepared.isEmpty())
+    }
+
+    @Test
+    fun seriesSortSearchSettingsAndMoviesAreReachableFromTheRibbon() {
+        val events = mutableListOf<String>()
+        val search = CatalogSearchAction(FocusRequester(), false, {}) { events += "search" }
+        var options by mutableStateOf(MediaBrowseOptions())
+        val titles = (1..16).map {
+            MediaItem(it, MediaKind.Series, "Série $it", "a", null, null, null, null, null, null, it)
+        }
+        controller.get().setContent {
+            CompositionLocalProvider(LocalCatalogSearch provides search) {
+                MediaScreen(
+                    AppSection.Series, MediaKind.Series,
+                    MediaUiState(visibleItems = titles, browseOptions = options),
+                    AppSection.Series, { events += it.name }, { events += "settings" }, {}, {}, {}, {}, {},
+                    onItemSelected = { events += it.name }, loadFocusDetails = { null },
+                    onFavoriteToggled = {}, onResumeSelected = {}, onBackFromDetails = {}, onEpisodeSelected = { _, _, _ -> },
+                    browseOptionsAvailable = true, onBrowseOptionsChanged = { options = it },
+                )
+            }
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(MediaBrowseOrder.Title, options.order)
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("Série 1", "search", "settings", "Movies"), events)
     }
 
     @Test
@@ -311,6 +428,153 @@ class MovieRemoteTest {
         repeat(7) { press(KeyEvent.KEYCODE_DPAD_LEFT) }
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals("Voyageh", query)
+    }
+
+    @Test
+    fun shortUpReachesTheFocusedGridAndLongUpOpensSearchWithoutMoving() {
+        var moves = 0
+        var opened = 0
+        controller.get().setContent {
+            val item = remember { FocusRequester() }
+            val search = remember { FocusRequester() }
+            val action = CatalogSearchAction(search, restoreFocus = false, onFocusRestored = {}) { opened++ }
+            CompositionLocalProvider(LocalCatalogSearch provides action) {
+                Box(Modifier.catalogSearchShortcut()) {
+                    Box(
+                        Modifier.size(100.dp).focusRequester(item).onPreviewKeyEvent {
+                            if (it.key == Key.DirectionUp && it.type == KeyEventType.KeyDown) moves++
+                            false
+                        }.focusable(),
+                    )
+                }
+            }
+            LaunchedEffect(Unit) { item.requestFocus() }
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals(1, moves)
+        assertEquals(0, opened)
+
+        val activity = controller.get()
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(1, moves)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getLongPressTimeout().toLong() + 50))
+        assertEquals(1, opened)
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(1, moves)
+        assertEquals(1, opened)
+
+        fun repeatUp(flags: Int, upFlags: Int = 0) {
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+            activity.dispatchKeyEvent(down)
+            activity.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime, 1, flags))
+            activity.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime, 2, flags))
+            activity.dispatchKeyEvent(KeyEvent.changeFlags(KeyEvent.changeAction(down, KeyEvent.ACTION_UP), upFlags))
+        }
+        repeatUp(flags = 0)
+        assertEquals(2, moves)
+        assertEquals(1, opened)
+        repeatUp(flags = 0, upFlags = KeyEvent.FLAG_CANCELED)
+        assertEquals(2, moves)
+        assertEquals(1, opened)
+        repeatUp(flags = KeyEvent.FLAG_LONG_PRESS)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getLongPressTimeout().toLong() + 50))
+        assertEquals(2, moves)
+        assertEquals(2, opened)
+    }
+
+    @Test
+    fun scopeCountsCanArriveWhileBrowsingTabsOrResultsWithoutMovingFocus() {
+        val focus = CatalogSearchFocusState()
+        var section by mutableStateOf(ContextualSearchTab(ContextualSearchScope.Section, null, loading = true))
+        var everywhere by mutableStateOf(ContextualSearchTab(ContextualSearchScope.Everywhere, null, loading = true))
+        var selected by mutableStateOf(ContextualSearchScope.Filtered)
+        val opened = mutableListOf<Int>()
+        controller.get().setContent {
+            CatalogSearchScreen(
+                kind = CatalogSearchKind.Movies, query = "voy", scopeLabel = "Nouveautés",
+                results = listOf(1, 2), resultKey = { it.toString() },
+                resultRow = { CatalogSearchResult(it.toString(), "Voyage $it") }, cardRevision = null,
+                onQueryChange = {}, onResultSelected = { opened += it },
+                onKindSelected = {}, onRetry = {}, onBack = {}, focusState = focus,
+                contextualTabs = listOf(ContextualSearchTab(ContextualSearchScope.Filtered, 0), section, everywhere),
+                selectedScope = selected, onScopeSelected = { selected = it },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Rubrique · …", section.label)
+        section = ContextualSearchTab(ContextualSearchScope.Section, 2)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(ContextualSearchScope.Section, selected)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(9) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        everywhere = ContextualSearchTab(ContextualSearchScope.Everywhere, 11042)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(2), opened)
+        assertEquals("Partout · 11042", everywhere.label)
+        assertEquals("Filtrés · 0", ContextualSearchTab(ContextualSearchScope.Filtered, 0).label)
+        assertEquals("Rubrique", ContextualSearchTab(ContextualSearchScope.Section, null).label)
+    }
+
+    @Test
+    fun partialSearchKeepsResultsAndOffersRetryFromThePoster() {
+        var opened: Int? = null
+        var retries = 0
+        val focus = CatalogSearchFocusState()
+        controller.get().setContent {
+            CatalogSearchScreen(
+                kind = CatalogSearchKind.Live, query = "cin", scopeLabel = "Partout",
+                results = listOf(1), resultKey = { it.toString() },
+                resultRow = { CatalogSearchResult(it.toString(), "Cinéma") }, cardRevision = null,
+                onQueryChange = {}, onResultSelected = { opened = it },
+                onKindSelected = {}, onRetry = { retries++ }, onBack = {}, onExpandScope = null,
+                focusState = focus, isLoading = false, catalogReadFailed = true,
+                contextualTabs = listOf(ContextualSearchTab(ContextualSearchScope.Everywhere, null)),
+                selectedScope = ContextualSearchScope.Everywhere,
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        repeat(8) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, opened)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun emptyLetterMenuReturnsToFiltersWithoutJumpingAfterRefresh() {
+        var facets by mutableStateOf(MediaBrowseFacets(letterPositions = mapOf("A" to 0, "B" to 2)))
+        var jump: Int? = null
+        var dismissed = false
+        controller.get().setContent {
+            MovieFilterMenu(
+                MediaUiState(browseOptions = MediaBrowseOptions(order = MediaBrowseOrder.Title), browseFacets = facets),
+                onMenuItemSelected = {}, onLanguageSelected = {}, onRefresh = {}, onDismiss = { dismissed = true },
+                browseOptionsAvailable = true, onJumpTo = { jump = it },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        facets = MediaBrowseFacets()
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertNull(jump)
+        assertEquals(false, dismissed)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue(dismissed)
     }
 
     @Test

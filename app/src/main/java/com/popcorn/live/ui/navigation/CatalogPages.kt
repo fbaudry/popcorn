@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
 import com.popcorn.live.ui.theme.PopcornMotion
 
+private const val SHELF_OPEN_MILLIS = 365
+
 internal val LocalCatalogPage = compositionLocalOf { CatalogPage(active = true) }
 
 internal class CatalogPage(
@@ -62,6 +64,7 @@ internal fun CatalogPages(
     selected: AppSection,
     states: SaveableStateHolder,
     prepareLive: Boolean,
+    fromShelf: Boolean = false,
     content: @Composable (section: AppSection, active: Boolean) -> Unit,
 ) {
     val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
@@ -82,10 +85,11 @@ internal fun CatalogPages(
             visited.add(selected)
         }
     }
+    val openingShelf = remember(selected) { fromShelf && previous == AppSection.Home }
     val elapsed = remember(selected) { if (previous == null) null else Animatable(0f) }
     LaunchedEffect(elapsed, reduced) {
         if (elapsed != null && !reduced) {
-            val duration = PopcornMotion.CONTROLS_MILLIS
+            val duration = if (openingShelf) SHELF_OPEN_MILLIS else PopcornMotion.CONTROLS_MILLIS
             elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
         }
         outgoing = null
@@ -116,7 +120,17 @@ internal fun CatalogPages(
                         }
                     }
                 CompositionLocalProvider(LocalCatalogPage provides page) {
-                    Box(layer.fillMaxSize()) {
+                    // Expand the collection from the trailing tile. Keep all motion in the
+                    // render layer so that the lazy grid is not measured on each frame.
+                    val entrance = if (openingShelf && clock != null) Modifier.graphicsLayer {
+                        val t = PopcornMotion.Easing.transform((clock.value / SHELF_OPEN_MILLIS).coerceIn(0f, 1f))
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.86f, 0.53f)
+                        scaleX = 0.91f + 0.09f * t
+                        scaleY = scaleX
+                        translationY = size.height * .042f * (1f - t)
+                        alpha = (.08f + t * 1.12f).coerceAtMost(1f)
+                    } else Modifier
+                    Box(layer.fillMaxSize().then(entrance)) {
                         states.SaveableStateProvider(section.name) { content(section, active) }
                     }
                 }

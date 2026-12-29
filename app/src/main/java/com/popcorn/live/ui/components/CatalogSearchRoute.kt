@@ -13,6 +13,8 @@ internal data class CatalogSearchAction(
     val focus: FocusRequester,
     val restoreFocus: Boolean,
     val onFocusRestored: () -> Unit,
+    val openScoped: ((CatalogSearchKind, String, String) -> Unit)? = null,
+    val openWithShortcut: (() -> Unit)? = null,
     val open: () -> Unit,
 )
 

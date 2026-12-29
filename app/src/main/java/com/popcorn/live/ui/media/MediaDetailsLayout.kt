@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.size.Scale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import com.popcorn.live.ui.components.CinemaGold
 import com.popcorn.live.ui.components.PopcornBrand
 import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.Obsidian
-import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
@@ -61,44 +63,86 @@ import com.popcorn.live.user.PlaybackProgress
 internal val MediaGold = Color(0xFFFFD16E)
 
 @Composable
-internal fun MediaBackdrop(backdropUrl: String?, posterUrl: String?, catalog: Boolean = false) {
-    var failed by remember(backdropUrl) { mutableStateOf(false) }
-    val wide = !backdropUrl.isNullOrBlank() && !failed
-    val url = if (wide) backdropUrl else posterUrl
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Obsidian, SurfaceHigh)))) {
-        if (!url.isNullOrBlank()) {
-            val context = LocalContext.current
-            val request = remember(context, url, wide) {
-                ImageRequest.Builder(context)
-                    .data(url)
-                    .size(if (wide) 1280 else 480, 720)
-                    .build()
+internal fun DetailHeader(
+    category: String,
+    onBack: () -> Unit,
+    modifier: Modifier,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PopcornBrand(Modifier.width(153.dp).height(48.dp))
+        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(1.dp).height(23.dp).background(Color.White.copy(.35f)))
+        Text(
+            category, Modifier.weight(1f).padding(horizontal = 16.dp), color = CinemaGold,
+            style = MaterialTheme.typography.titleLarge, letterSpacing = 1.5.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        MovieAction("Retour", Icons.AutoMirrored.Rounded.KeyboardArrowLeft, onBack, modifier)
+    }
+}
+
+@Composable
+internal fun DetailTitle(title: String, metadata: String, compact: Boolean = false) {
+    val size = when {
+        title.length > 42 -> 38
+        compact || title.length > 23 -> 50
+        else -> 66
+    }
+    Text(
+        title, color = TextPrimary, style = MaterialTheme.typography.displayLarge,
+        fontSize = size.sp, lineHeight = (size + 4).sp, letterSpacing = (-1.4).sp,
+        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+    )
+    if (metadata.isNotBlank()) {
+        Text(
+            metadata, color = CinemaGold, style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun MediaBackdrop(backdropUrl: String?, posterUrl: String?) {
+    var failedBackdrop by remember(backdropUrl) { mutableStateOf(false) }
+    var portrait by remember(backdropUrl) { mutableStateOf(false) }
+    var failedPoster by remember(posterUrl) { mutableStateOf(false) }
+    val useBackdrop = !failedBackdrop && !backdropUrl.isNullOrBlank()
+    val url = if (useBackdrop) backdropUrl else posterUrl?.takeUnless { failedPoster || it == backdropUrl }
+    val wide = useBackdrop && !portrait
+    val context = LocalContext.current
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.horizontalGradient(listOf(Color(0xFF090B11), Color(0xFF1E283C))),
+        ),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        if (!url.isNullOrBlank()) key(url) {
+            val image = remember(context) {
+                ImageRequest.Builder(context).data(url).size(if (useBackdrop) 1280 else 480, 720).scale(Scale.FIT).build()
             }
             AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                onError = { if (wide) failed = true },
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .fillMaxWidth(if (wide) 1f else .42f)
-                    .fillMaxHeight(if (catalog) .8f else 1f),
+                model = image, contentDescription = null,
+                contentScale = if (wide) ContentScale.Crop else ContentScale.Fit,
+                alignment = if (wide) Alignment.TopCenter else Alignment.Center,
+                onSuccess = {
+                    val art = it.result.image
+                    if (wide && art.height > art.width) portrait = true
+                },
+                onError = { if (useBackdrop) failedBackdrop = true else failedPoster = true },
+                modifier = if (wide) Modifier.fillMaxSize()
+                    else Modifier.padding(end = 58.dp).fillMaxWidth(.36f).fillMaxHeight(.86f),
             )
         }
         Box(
             Modifier.matchParentSize().background(
                 Brush.horizontalGradient(
-                    0f to Color(0xF0080C14),
-                    .36f to Color(0xB0090D18),
-                    .58f to if (wide) Color(0x66090D18) else Obsidian,
-                    .82f to Color.Transparent,
+                    0f to Color(0xF6090C13), .3f to Color(0xD3090C13),
+                    .55f to Color(0x87090C13), .78f to Color.Transparent,
                 ),
             ).background(
                 Brush.verticalGradient(
-                    0f to Color(0x90060812),
-                    .26f to Color.Transparent,
-                    .55f to Color(0x770A0D15),
-                    (if (catalog) .79f else 1f) to Color(0xFF080B12),
+                    0f to Color(0x88050812), .24f to Color.Transparent,
+                    .5f to Color(0x1C090B10), .8f to Color(0xCE090B10), 1f to Color(0xFF090B10),
                 ),
             ),
         )
