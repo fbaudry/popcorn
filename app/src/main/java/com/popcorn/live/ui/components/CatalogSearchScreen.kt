@@ -1,14 +1,18 @@
 package com.popcorn.live.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,41 +20,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -60,44 +51,28 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.focused
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.popcorn.live.catalog.CatalogSearchQuery
 import com.popcorn.live.catalog.LiveChannelVariant
-import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.catalog.MediaKind
-import com.popcorn.live.ui.media.MovieAction
-import com.popcorn.live.ui.media.MovieCatalogPanorama
-import com.popcorn.live.ui.media.MovieOpenHint
-import com.popcorn.live.ui.media.MoviePreview
-import com.popcorn.live.ui.media.mediaLanguageLabel
+import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.ui.media.movieDubLabel
 import com.popcorn.live.ui.media.movieTimeLabel
 import com.popcorn.live.ui.media.rememberLoadedMediaCard
-import com.popcorn.live.ui.navigation.TvTab
-import com.popcorn.live.ui.navigation.catalogMenuLabel
-import com.popcorn.live.ui.navigation.catalogReleaseYear
-import com.popcorn.live.ui.theme.CatalogBackground
-import com.popcorn.live.ui.theme.CinemaFocus
-import com.popcorn.live.ui.theme.CinemaStyle
-import com.popcorn.live.ui.theme.FocusText
-import com.popcorn.live.ui.theme.Obsidian
-import com.popcorn.live.ui.theme.OutlineGhost
-import com.popcorn.live.ui.theme.SurfaceHigh
-import com.popcorn.live.ui.theme.SurfaceLow
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class CatalogSearchKind(internal val title: String, internal val placeholder: String, internal val everything: String) {
     Live("Chaînes", "Nom de la chaîne", "Toutes les chaînes"),
@@ -113,47 +88,54 @@ data class CatalogSearchResult(
     val versionLabels: List<String> = emptyList(),
     val resumePositionMillis: Long? = null,
     val channelSources: List<LiveChannelVariant> = emptyList(),
+    val kind: CatalogSearchKind? = null,
+    val actionLabel: String? = null,
+    val cardRevision: Long? = null,
 )
 
-internal enum class SearchFocusArea { Keyboard, Results, Expand, Back, Tabs }
+internal enum class SearchFocusArea { Field, Keyboard, Results, Expand, Tabs }
+
+private val searchKeys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".map(Char::toString) + listOf("Espace", "Effacer", "Vider")
+private val searchEase = CubicBezierEasing(.19f, .83f, .3f, 1f)
+private val ring = Color(0xFFF0F5FF)
+private val directions = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+private val acceptKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+private const val WINDOW_SIZE = 5
 
 class CatalogSearchFocusState internal constructor() {
-    internal var area by mutableStateOf(SearchFocusArea.Keyboard)
-    internal var keyboardKey by mutableStateOf("A")
-    internal var resultKey by mutableStateOf<String?>(null)
-    internal var firstVisibleKey: String? = null
+    internal var area by mutableStateOf(SearchFocusArea.Field)
+    internal var letter by mutableIntStateOf(0)
+    internal var tab by mutableIntStateOf(0)
+    internal var resultIndex by mutableIntStateOf(0)
+    internal var resultKey: String? = null
     internal var firstVisibleIndex = 0
-    internal var firstVisibleOffset = 0
+
+    internal fun clearResults() {
+        resultKey = null
+        resultIndex = 0
+        firstVisibleIndex = 0
+    }
 
     fun reset() {
-        area = SearchFocusArea.Keyboard
-        keyboardKey = "A"
-        resultKey = null
-        firstVisibleKey = null
-        firstVisibleIndex = 0
-        firstVisibleOffset = 0
+        area = SearchFocusArea.Field
+        letter = 0
+        tab = 0
+        clearResults()
     }
 }
 
 private val SearchFocusSaver = mapSaver<CatalogSearchFocusState>(
     save = {
-        mapOf(
-            "area" to it.area.name,
-            "keyboard" to it.keyboardKey,
-            "result" to it.resultKey,
-            "first" to it.firstVisibleKey,
-            "index" to it.firstVisibleIndex,
-            "offset" to it.firstVisibleOffset,
-        )
+        mapOf("area" to it.area.name, "letter" to it.letter, "tab" to it.tab,
+            "result" to it.resultKey, "index" to it.resultIndex)
     },
     restore = { saved ->
         CatalogSearchFocusState().apply {
-            area = SearchFocusArea.valueOf(saved.getValue("area") as String)
-            keyboardKey = saved.getValue("keyboard") as String
+            area = SearchFocusArea.entries.find { it.name == saved["area"] } ?: SearchFocusArea.Field
+            letter = saved["letter"] as? Int ?: 0
+            tab = saved["tab"] as? Int ?: 0
             resultKey = saved["result"] as String?
-            firstVisibleKey = saved["first"] as String?
-            firstVisibleIndex = saved.getValue("index") as Int
-            firstVisibleOffset = saved.getValue("offset") as Int
+            resultIndex = saved["index"] as? Int ?: 0
         }
     },
 )
@@ -162,15 +144,13 @@ private val SearchFocusSaver = mapSaver<CatalogSearchFocusState>(
 fun rememberCatalogSearchFocusState(): CatalogSearchFocusState =
     rememberSaveable(saver = SearchFocusSaver) { CatalogSearchFocusState() }
 
-private const val SPACE = "space"
-private const val ERASE = "erase"
-private const val CLEAR = "clear"
-private val searchKeyboardRows = listOf("ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345", "6789-+'&")
-    .map { row -> row.map(Char::toString) } + listOf(listOf(SPACE, ERASE, CLEAR))
-private val directionKeys = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+private fun Modifier.searchTarget(active: Boolean, click: () -> Unit) = semantics(mergeDescendants = true) {
+    role = Role.Button
+    focused = active
+    onClick { click(); true }
+}
 
-private data class SearchResultFocus(val key: String, val restoreViewport: Boolean = false)
-
+/** A single input target keeps repeated D-pad events ordered even across result window changes. */
 @Composable
 internal fun <T> CatalogSearchScreen(
     kind: CatalogSearchKind,
@@ -193,498 +173,254 @@ internal fun <T> CatalogSearchScreen(
     isApproximate: Boolean = false,
     catalogReadFailed: Boolean = false,
     navigation: PageNavigation? = null,
-    preview: @Composable (T) -> MoviePreview? = { null },
+    contextualTabs: List<ContextualSearchTab>? = null,
+    selectedScope: ContextualSearchScope? = null,
+    onScopeSelected: (ContextualSearchScope) -> Unit = {},
+    expandLabel: String? = null,
 ) {
-    val hasQuery = remember(query) { !CatalogSearchQuery(query).isBlank }
-    val visibleResults = if (hasQuery && !isLoading && !catalogReadFailed) results else emptyList()
-    val canRetry = hasQuery && catalogReadFailed
-    val tabs = remember { CatalogSearchKind.entries.associateWith { FocusRequester() } }
-    val currentTab = tabs.getValue(kind)
-    val canExpand = hasQuery && !isLoading && onExpandScope != null
-    val keyboardFocus = remember { searchKeyboardRows.flatten().associateWith { FocusRequester() } }
-    val backFocus = remember { FocusRequester() }
-    val expandFocus = remember { FocusRequester() }
-    val resultFocus = remember { mutableStateMapOf<String, FocusRequester>() }
-    val start = navigation?.start ?: 0
-    val listState = key(query, scopeLabel, languageLabel) {
-        rememberLazyListState((focusState.firstVisibleIndex - start).coerceAtLeast(0), focusState.firstVisibleOffset)
-    }
-    var pendingPage by remember(query, scopeLabel, languageLabel, cardRevision) {
-        mutableStateOf<Triple<PageNavigation, String, Int>?>(null)
-    }
-    val initialArea = remember { focusState.area }
-    val initialResultKey = remember { focusState.resultKey.takeIf { initialArea == SearchFocusArea.Results } }
-    var requestedResult by remember {
-        mutableStateOf(initialResultKey?.let { SearchResultFocus(it, restoreViewport = true) })
-    }
-
-    fun focusKeyboard() {
-        requestedResult = null
-        pendingPage = null
-        keyboardFocus.getValue(focusState.keyboardKey).requestFocus()
-    }
-
-    fun focusResult(result: T) {
-        val key = resultKey(result)
-        requestedResult = if (resultFocus[key]?.requestFocus(FocusDirection.Enter) == true) null else SearchResultFocus(key)
-    }
-
-    fun enterResults() {
-        val firstResult = visibleResults.firstOrNull()
-        if (firstResult != null) focusResult(firstResult)
-        else if (canExpand || canRetry) expandFocus.requestFocus()
-    }
-
+    val focus = remember { FocusRequester() }
+    val slide = remember { Animatable(0f) }
+    val fade = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        withFrameNanos { }
-        when (initialArea) {
-            SearchFocusArea.Back -> backFocus.requestFocus()
-            SearchFocusArea.Tabs -> currentTab.requestFocus()
-            SearchFocusArea.Expand -> if (canExpand || canRetry) expandFocus.requestFocus() else focusKeyboard()
-            SearchFocusArea.Keyboard -> focusKeyboard()
-            SearchFocusArea.Results -> {
-                if (initialResultKey == null || (isLoading && requestedResult != null)) {
-                    keyboardFocus.getValue(focusState.keyboardKey).requestFocus()
-                }
-            }
-        }
+        focus.requestFocus()
+        launch { fade.animateTo(1f, tween(240)) }
+        slide.animateTo(1f, tween(365, easing = searchEase))
     }
-
-    LaunchedEffect(navigation, pendingPage, focusState.area) {
-        val (origin, key, step) = pendingPage ?: return@LaunchedEffect
-        if (navigation === origin) return@LaunchedEffect
-        if (focusState.area != SearchFocusArea.Results || navigation?.failed == true) {
-            pendingPage = null
-            return@LaunchedEffect
-        }
-        val index = visibleResults.indexOfFirst { resultKey(it) == key }
-        if (index < 0) {
-            pendingPage = null
-            return@LaunchedEffect
-        }
-        val target = visibleResults.getOrNull(index + step) ?: return@LaunchedEffect
-        pendingPage = null
-        focusResult(target)
-    }
-
-    LaunchedEffect(requestedResult, visibleResults, isLoading) {
-        val target = requestedResult ?: return@LaunchedEffect
-        val index = visibleResults.indexOfFirst { resultKey(it) == target.key }
-        if (index == -1) {
-            if (!isLoading) focusKeyboard()
-            return@LaunchedEffect
-        }
-        if (target.restoreViewport) {
-            val first = visibleResults.indexOfFirst { resultKey(it) == focusState.firstVisibleKey }
-                .takeIf { it >= 0 } ?: (focusState.firstVisibleIndex - start).coerceIn(0, visibleResults.lastIndex)
-            listState.scrollToItem(first, focusState.firstVisibleOffset)
-        }
-        val layout = listState.layoutInfo
-        if (layout.visibleItemsInfo.none { it.key == target.key }) {
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()
-            val offset = if (lastVisible != null && index == lastVisible.index + 1) {
-                (lastVisible.size - layout.viewportSize.width).coerceAtMost(0)
-            } else {
-                0
-            }
-            listState.scrollToItem(index, offset)
-        }
-        snapshotFlow { resultFocus[target.key] }.filterNotNull().first().requestFocus()
-        requestedResult = null
-    }
-
-    LaunchedEffect(visibleResults) {
-        if (requestedResult == null && focusState.area == SearchFocusArea.Results &&
-            visibleResults.none { resultKey(it) == focusState.resultKey }
-        ) {
-            focusKeyboard()
-        }
-    }
-
+    val state = focusState
+    val items = if (isLoading) emptyList() else results
+    val tabs = contextualTabs?.map { it.label } ?: CatalogSearchKind.entries.map { it.title }
+    val activeTab = (contextualTabs?.indexOfFirst { it.scope == selectedScope } ?: kind.ordinal).coerceAtLeast(0)
+    val nextTab = contextualTabs?.indexOfFirst { it.scope > (selectedScope ?: it.scope) && (it.count ?: 0) > 0 }
+        ?.takeIf { it >= 0 }
+    val canExpand = items.isEmpty() && !isLoading && onExpandScope != null
+    val start = navigation?.start ?: 0
+    var pending by remember(query, selectedScope) { mutableIntStateOf(0) }
     var input by remember(query) { mutableStateOf(query) }
+
     fun changeQuery(text: String) {
-        if (input == text) return
+        if (input == text || text.length > 50) return
         input = text
-        focusState.firstVisibleIndex = 0
-        focusState.firstVisibleOffset = 0
-        focusState.firstVisibleKey = null
+        state.clearResults()
         onQueryChange(text)
     }
-    fun eraseLastCharacter() {
+    fun erase() {
         if (input.isNotEmpty()) changeQuery(input.substring(0, input.offsetByCodePoints(input.length, -1)))
     }
-    val onKey: (String) -> Unit = { key ->
-        when (key) {
-            SPACE -> changeQuery("$input ")
-            ERASE -> eraseLastCharacter()
-            CLEAR -> changeQuery("")
-            else -> changeQuery(input + key.lowercase())
+    fun type(index: Int) {
+        state.area = SearchFocusArea.Keyboard
+        state.letter = index
+        when (index) {
+            36 -> changeQuery("$input ")
+            37 -> erase()
+            38 -> changeQuery("")
+            else -> changeQuery(input + searchKeys[index])
         }
     }
-
-    BackHandler {
-        if (kind != CatalogSearchKind.Movies && focusState.area == SearchFocusArea.Results) focusKeyboard()
-        else onBack()
+    fun selectTab(index: Int) {
+        state.area = SearchFocusArea.Field
+        state.clearResults()
+        if (contextualTabs != null) contextualTabs.getOrNull(index)?.let { onScopeSelected(it.scope) }
+        else CatalogSearchKind.entries.getOrNull(index)?.let(onKindSelected)
     }
-
-    BoxWithConstraints(
-        modifier.fillMaxSize().background(CatalogBackground).onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-            if (event.key in directionKeys || event.key == Key.DirectionCenter || event.key == Key.Enter) {
-                pendingPage = null
-                if (requestedResult?.restoreViewport == true) requestedResult = null
+    fun expand() {
+        state.area = SearchFocusArea.Field
+        state.clearResults()
+        if (catalogReadFailed) onRetry() else onExpandScope?.invoke()
+    }
+    fun select(index: Int) {
+        if (index !in items.indices) return
+        state.area = SearchFocusArea.Results
+        state.resultIndex = index
+        state.resultKey = resultKey(items[index])
+        state.firstVisibleIndex = start + (index - 2).coerceIn(0, (items.size - WINDOW_SIZE).coerceAtLeast(0))
+        navigation?.select(index, 0)
+    }
+    fun open(index: Int) {
+        if (index in items.indices) {
+            select(index)
+            onResultSelected(items[index])
+        }
+    }
+    fun enterResults() {
+        when {
+            items.isNotEmpty() -> select(state.resultIndex.coerceIn(items.indices))
+            catalogReadFailed -> state.area = SearchFocusArea.Expand
+            canExpand && nextTab != null -> {
+                state.tab = nextTab
+                state.area = SearchFocusArea.Tabs
             }
-            if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
-            if (event.key == Key.Backspace) {
-                focusKeyboard()
-                eraseLastCharacter()
-                return@onPreviewKeyEvent true
+            canExpand -> state.area = SearchFocusArea.Expand
+            else -> state.area = SearchFocusArea.Field
+        }
+    }
+    fun enterTabs() {
+        state.tab = if (items.isEmpty()) nextTab ?: activeTab else activeTab
+        state.area = if (tabs.size > 1) SearchFocusArea.Tabs else SearchFocusArea.Field
+    }
+    fun move(key: Key) {
+        pending = 0
+        val dx = when (key) { Key.DirectionRight -> 1; Key.DirectionLeft -> -1; else -> 0 }
+        val dy = when (key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; else -> 0 }
+        val ok = key in acceptKeys
+        when (state.area) {
+            SearchFocusArea.Field -> when {
+                dy < 0 -> enterTabs()
+                dy > 0 -> state.area = SearchFocusArea.Keyboard
+                ok && items.isEmpty() && (catalogReadFailed || canExpand) -> expand()
+                (ok || dx > 0) && items.isEmpty() && tabs.size > 1 -> enterTabs()
+                ok && items.isEmpty() -> state.area = SearchFocusArea.Keyboard
+                ok || dx > 0 -> enterResults()
             }
-            val codePoint = event.nativeKeyEvent.unicodeChar
-            if (!Character.isValidCodePoint(codePoint) || Character.isISOControl(codePoint)) {
-                return@onPreviewKeyEvent false
+            SearchFocusArea.Tabs -> when {
+                ok -> selectTab(state.tab)
+                dy > 0 -> if (items.isEmpty()) state.area = SearchFocusArea.Field else enterResults()
+                dx != 0 -> state.tab = (state.tab + dx).coerceIn(tabs.indices)
             }
-            focusKeyboard()
-            changeQuery(input + String(Character.toChars(codePoint)))
-            true
-        },
+            SearchFocusArea.Keyboard -> {
+                val row = state.letter / 6
+                val col = state.letter % 6
+                val last = if (row == 6) 2 else 5
+                when {
+                    ok -> type(state.letter)
+                    dx > 0 && col == last -> enterResults()
+                    dx != 0 -> state.letter = row * 6 + (col + dx).coerceIn(0, last)
+                    dy < 0 && row == 0 -> state.area = SearchFocusArea.Field
+                    dy < 0 -> state.letter = if (row == 6) 30 + 2 * col else state.letter - 6
+                    dy > 0 && row < 6 -> state.letter = if (row == 5) 36 + col / 2 else state.letter + 6
+                }
+            }
+            SearchFocusArea.Results -> {
+                val index = state.resultIndex
+                when {
+                    dx < 0 -> state.area = SearchFocusArea.Keyboard
+                    ok -> open(index)
+                    dy == 0 -> Unit
+                    index + dy in items.indices -> select(index + dy)
+                    navigation != null && (if (dy < 0) navigation.previous else navigation.next) -> {
+                        pending = dy
+                        navigation.select(index, dy)
+                    }
+                    dy < 0 -> enterTabs()
+                    catalogReadFailed -> state.area = SearchFocusArea.Expand
+                }
+            }
+            SearchFocusArea.Expand -> when {
+                ok -> expand()
+                dx < 0 -> state.area = SearchFocusArea.Keyboard
+                dy < 0 -> if (items.isEmpty()) enterTabs() else select(items.lastIndex)
+            }
+        }
+    }
+    // Resolve a saved identity once per snapshot. Cursor movement is always O(1).
+    LaunchedEffect(items, isLoading, navigation) {
+        if (isLoading || state.area != SearchFocusArea.Results) return@LaunchedEffect
+        val saved = state.resultKey
+        val index = state.resultIndex.takeIf { it in items.indices && resultKey(items[it]) == saved }
+            ?: withContext(Dispatchers.Default) { items.indexOfFirst { resultKey(it) == saved } }
+        if (saved != state.resultKey || state.area != SearchFocusArea.Results) return@LaunchedEffect
+        if (index < 0) {
+            state.clearResults()
+            state.area = SearchFocusArea.Field
+        } else {
+            select((index + pending).coerceIn(items.indices))
+        }
+        pending = 0
+    }
+    BackHandler(onBack = onBack)
+    Box(
+        modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF171D2A), Color(0xFF0A0C12))))
+            .focusRequester(focus).onPreviewKeyEvent { event ->
+                if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
+                val key = event.key
+                // The long Up that opened search may still be repeating.
+                if (key == Key.DirectionUp && event.nativeKeyEvent.repeatCount > 0 && state.area == SearchFocusArea.Field) {
+                    return@onPreviewKeyEvent true
+                }
+                if (key in directions || key in acceptKeys) {
+                    if (event.type == KeyEventType.KeyDown && (key !in acceptKeys || event.nativeKeyEvent.repeatCount == 0)) move(key)
+                    return@onPreviewKeyEvent true
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val code = event.nativeKeyEvent.unicodeChar
+                when {
+                    key == Key.Backspace -> { state.area = SearchFocusArea.Field; erase() }
+                    Character.isValidCodePoint(code) && !Character.isISOControl(code) -> {
+                        state.area = SearchFocusArea.Field
+                        changeQuery(input + String(Character.toChars(code)))
+                    }
+                    else -> return@onPreviewKeyEvent false
+                }
+                true
+            }.focusable(),
     ) {
-        val unit = maxWidth / 1920
-        val height = maxHeight
-        val selected = if (focusState.area == SearchFocusArea.Results) {
-            visibleResults.firstOrNull { resultKey(it) == focusState.resultKey }
-        } else null
-        val item = selected?.let(resultRow)
-        val artwork = if (selected != null) preview(selected) else null
-        MovieCatalogPanorama(artwork?.panorama)
-        if (hasQuery) {
-            val shade = if (artwork?.panorama == null) Color.Black.copy(alpha = .48f) else Color.Transparent
-            Box(
-                Modifier.matchParentSize().background(shade).background(
-                    Brush.verticalGradient(.28f to Color.Transparent, .78f to Obsidian),
-                ),
-            )
-        }
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = unit * 108).padding(top = height * .055f),
-        ) {
-            PopcornBrand(Modifier.align(Alignment.CenterStart).width(unit * 246))
-            Row(
-                modifier = Modifier.align(Alignment.Center).background(SurfaceLow.copy(alpha = .82f), CircleShape)
-                    .border(1.dp, CinemaStyle.Outline, CircleShape).padding(3.dp),
-            ) {
-                CatalogSearchKind.entries.forEachIndexed { i, tab ->
-                    TvTab(
-                        label = tab.title,
-                        selected = kind == tab,
-                        onClick = { if (tab == kind) focusKeyboard() else onKindSelected(tab) },
-                        modifier = Modifier.widthIn(min = unit * 168).focusRequester(tabs.getValue(tab))
-                            .focusProperties {
-                                up = FocusRequester.Cancel
-                                down = keyboardFocus.getValue(focusState.keyboardKey)
-                                left = CatalogSearchKind.entries.getOrNull(i - 1)?.let(tabs::getValue) ?: FocusRequester.Cancel
-                                right = CatalogSearchKind.entries.getOrNull(i + 1)?.let(tabs::getValue) ?: backFocus
-                            }
-                            .onFocusChanged { if (it.isFocused) focusState.area = SearchFocusArea.Tabs },
-                    )
-                }
-            }
-            MovieAction(
-                label = "Retour",
-                icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                onClick = onBack,
-                modifier = Modifier.align(Alignment.CenterEnd)
-                    .background(SurfaceLow.copy(alpha = .72f), CircleShape)
-                    .border(1.dp, CinemaStyle.Outline, CircleShape)
-                    .padding(end = 14.dp).focusRequester(backFocus)
-                    .focusProperties {
-                        up = FocusRequester.Cancel
-                        down = keyboardFocus.getValue(focusState.keyboardKey)
-                        left = currentTab
-                        right = FocusRequester.Cancel
-                    }
-                    .onFocusChanged { if (it.isFocused) focusState.area = SearchFocusArea.Back },
-            )
-        }
-        Column(
-            Modifier.padding(start = unit * 108, top = height * .209f).width(unit * 644),
-        ) {
-            Row(Modifier.fillMaxWidth().height(height * .101f), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Recherche", style = MaterialTheme.typography.displayMedium, color = TextPrimary,
-                    maxLines = 1, modifier = Modifier.semantics { heading() }.padding(end = 10.dp),
-                )
-                if (onExpandScope != null) {
-                    val scope = scopeLabel.takeIf(String::isNotBlank)?.let { catalogMenuLabel(it).scopeTitle }
-                    val language = languageLabel?.takeIf(String::isNotBlank)?.let(::mediaLanguageLabel)
-                    val filter = listOfNotNull(scope, language).joinToString(" · ")
-                    if (filter.isNotEmpty()) SearchScopeBadge(filter)
-                }
-            }
-            CatalogSearchKeyboard(
-                query = input,
-                placeholder = kind.placeholder,
-                requesters = keyboardFocus,
-                backFocus = currentTab,
-                below = expandFocus.takeIf { canExpand || canRetry },
-                onFocused = { key ->
-                    focusState.area = SearchFocusArea.Keyboard
-                    focusState.keyboardKey = key
-                },
-                onRightEdge = ::enterResults,
-                onKey = onKey,
-                modifier = Modifier.fillMaxWidth().height(height * .594f),
-            )
-        }
-        val x = unit * 868
-        val width = unit * 922
-        if (visibleResults.isNotEmpty()) {
-            val count = navigation?.total ?: visibleResults.size
-            val countLabel = when {
-                navigation?.failed == true -> "Page indisponible · Réessaie avec la flèche"
-                isApproximate -> if (count == 1) "1 résultat proche" else "$count résultats proches"
-                count == 1 -> "1 " + kind.title.lowercase().dropLast(1)
-                else -> "$count " + kind.title.lowercase()
-            }
-            Column(
-                Modifier.padding(start = x, top = height * .182f).width(width).height(height * .277f),
-                verticalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                Text(
-                    countLabel, style = if (item == null) MaterialTheme.typography.displayLarge else MaterialTheme.typography.titleLarge,
-                    color = if (item == null) TextPrimary else TextSecondary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                if (item != null) {
-                    Text(
-                        item.title, style = CinemaStyle.Title, color = TextPrimary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
-                    )
-                    val details = artwork?.details
-                    val metadata = buildList {
-                        addAll(item.versionLabels)
-                        if (kind == CatalogSearchKind.Live) addAll(item.metadata)
-                        else {
-                            addAll(listOfNotNull(
-                                catalogReleaseYear(details?.releaseDate) ?: item.metadata.firstOrNull { it == catalogReleaseYear(it) },
-                                details?.genre ?: item.metadata.firstOrNull { it != catalogReleaseYear(it) },
-                                details?.duration,
-                            ))
-                        }
-                    }.filter(String::isNotBlank).distinct().joinToString("   ·   ")
-                    if (metadata.isNotBlank()) {
-                        Text(
-                            metadata, style = MaterialTheme.typography.titleLarge, color = TextPrimary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    if (item == null) {
-                        Text(
-                            "→", Modifier.border(1.dp, CinemaFocus, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp),
-                            color = CinemaFocus, style = MaterialTheme.typography.titleLarge,
-                        )
-                        Text("Voir les résultats", color = CinemaFocus, style = MaterialTheme.typography.titleMedium)
-                    } else {
-                        MovieOpenHint(if (kind == CatalogSearchKind.Live) "Regarder" else "Ouvrir la fiche")
-                    }
-                }
-            }
-            LazyRow(
-                state = listState,
-                modifier = Modifier.padding(start = x - unit * 10, top = height * .494f).width(width + unit * 20),
-                horizontalArrangement = Arrangement.spacedBy(unit * 24),
-            ) {
-                itemsIndexed(visibleResults, key = { _, item -> resultKey(item) }) { index, result ->
-                    val key = resultKey(result)
-                    val requester = remember { FocusRequester() }
-                    DisposableEffect(key, requester) {
-                        resultFocus[key] = requester
-                        onDispose { resultFocus.remove(key) }
-                    }
-                    SearchPoster(
-                        unit = unit,
-                        kind = kind,
-                        result = resultRow(result),
-                        cardRevision = cardRevision,
-                        onClick = click@{
-                            // OK may arrive before a newly requested row has been composed.
-                            val pending = requestedResult?.takeUnless { it.restoreViewport }
-                            val selected = if (pending == null) result else {
-                                visibleResults.firstOrNull { resultKey(it) == pending.key } ?: return@click
-                            }
-                            focusState.area = SearchFocusArea.Results
-                            focusState.resultKey = resultKey(selected)
-                            focusState.firstVisibleKey = visibleResults.getOrNull(listState.firstVisibleItemIndex)?.let(resultKey)
-                            focusState.firstVisibleIndex = start + listState.firstVisibleItemIndex
-                            focusState.firstVisibleOffset = listState.firstVisibleItemScrollOffset
-                            onResultSelected(selected)
-                        },
-                        modifier = Modifier.focusRequester(requester)
-                            .focusProperties {
-                                left = keyboardFocus.getValue(focusState.keyboardKey)
-                                right = FocusRequester.Cancel
-                                up = currentTab
-                                down = if (canExpand) expandFocus else FocusRequester.Cancel
-                            }
-                            .onFocusChanged {
-                                if (it.isFocused) {
-                                    focusState.area = SearchFocusArea.Results
-                                    focusState.resultKey = key
-                                    navigation?.select(index, 0)
-                                }
-                            }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                val current = requestedResult?.key?.let { pending ->
-                                    visibleResults.indexOfFirst { resultKey(it) == pending }.takeIf { it >= 0 }
-                                } ?: index
-                                when (event.key) {
-                                    Key.DirectionLeft -> {
-                                        if (current > 0) focusResult(visibleResults[current - 1])
-                                        else if (navigation?.previous == true) {
-                                            pendingPage = Triple(navigation, resultKey(visibleResults[current]), -1)
-                                            navigation.select(current, -1)
-                                        } else focusKeyboard()
-                                        true
-                                    }
-                                    Key.DirectionRight -> {
-                                        val next = visibleResults.getOrNull(current + 1)
-                                        if (next != null) focusResult(next)
-                                        else if (navigation?.next == true) {
-                                            pendingPage = Triple(navigation, resultKey(visibleResults[current]), 1)
-                                            navigation.select(current, 1)
-                                        }
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            },
-                    )
-                }
-            }
-        } else if (hasQuery) {
-            Column(Modifier.padding(start = x, top = height * .3f).width(width)) {
-                SearchEmptyResults(
-                    kind, query, isLoading, canExpand, catalogReadFailed,
-                    onlyMyList = scopeLabel == "Ma liste" && languageLabel.isNullOrBlank(),
-                )
-            }
-        }
-        if (canExpand || canRetry) {
-            MovieAction(
-                label = if (canRetry) "Réessayer" else "Chercher dans ${kind.everything.lowercase()}",
-                icon = if (canRetry) Icons.Rounded.Refresh else Icons.Rounded.Search,
-                onClick = {
-                    focusKeyboard()
-                    if (canRetry) onRetry() else onExpandScope?.invoke()
-                },
-                modifier = Modifier.padding(start = unit * 108, top = height * .917f)
-                    .focusRequester(expandFocus)
-                    .focusProperties {
-                        left = keyboardFocus.getValue(focusState.keyboardKey)
-                        right = FocusRequester.Cancel
-                        up = keyboardFocus.getValue(focusState.keyboardKey)
-                        down = FocusRequester.Cancel
-                    }
-                    .onFocusChanged { if (it.isFocused) focusState.area = SearchFocusArea.Expand },
-            )
-        }
-    }
-}
-
-
-@Composable
-private fun CatalogSearchKeyboard(
-    query: String,
-    placeholder: String,
-    requesters: Map<String, FocusRequester>,
-    backFocus: FocusRequester,
-    below: FocusRequester?,
-    onFocused: (String) -> Unit,
-    onRightEdge: () -> Unit,
-    onKey: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        val queryShape = RoundedCornerShape(13.dp)
+        CatalogSearchHeader(listOfNotNull(scopeLabel, languageLabel).joinToString(" · "))
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-            modifier = Modifier.fillMaxWidth().weight(96f)
-                .background(CinemaStyle.Glass, queryShape).border(1.dp, CinemaStyle.Outline, queryShape)
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+            Modifier.fillMaxSize().graphicsLayer {
+                translationY = -.04f * size.height * (1f - slide.value)
+                alpha = fade.value
+            }.padding(start = 56.dp, end = 56.dp, top = 129.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Icon(Icons.Rounded.Search, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
-            Text(
-                if (query.isEmpty()) "│$placeholder" else "$query│",
-                color = if (query.isEmpty()) TextSecondary else TextPrimary,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.StartEllipsis,
-            )
+            SearchKeyboard(query, state, ::type, ::enterResults)
+            Column(Modifier.width(712.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                SearchHeading(tabs, activeTab, state, query, navigation?.total ?: items.size, start, isApproximate, ::selectTab)
+                if (items.isNotEmpty()) {
+                    val first = (state.resultIndex - 2).coerceIn(0, (items.size - WINDOW_SIZE).coerceAtLeast(0))
+                    for (index in first until minOf(first + WINDOW_SIZE, items.size)) {
+                        val item = items[index]
+                        key(resultKey(item)) {
+                            val row = remember(item, resultRow) { resultRow(item) }
+                            SearchMatch(row, row.kind ?: kind, row.cardRevision ?: cardRevision,
+                                state.area == SearchFocusArea.Results && index == state.resultIndex) { open(index) }
+                        }
+                    }
+                } else {
+                    Text(
+                        when {
+                            isLoading -> "Recherche en cours…"
+                            catalogReadFailed -> "Catalogue indisponible"
+                            canExpand -> "Aucun résultat ici."
+                            query.isBlank() -> "Saisis les premières lettres avec la télécommande."
+                            else -> "Aucun résultat. Essaie un autre titre ou une chaîne."
+                        },
+                        color = TextSecondary, fontSize = 22.sp,
+                    )
+                }
+                if (canExpand || catalogReadFailed) {
+                    Text(
+                        if (catalogReadFailed) "OK    Réessayer" else "OK    ${expandLabel ?: "Chercher partout"}",
+                        Modifier.searchTarget(state.area == SearchFocusArea.Expand, ::expand)
+                            .background(if (state.area == SearchFocusArea.Expand) ring else CinemaGold)
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF291C0D),
+                    )
+                }
+            }
         }
-        Box(Modifier.weight(39f))
-        Column(Modifier.weight(506f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((rowIndex, keys) in searchKeyboardRows.withIndex()) {
-                val actions = rowIndex == searchKeyboardRows.lastIndex
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-                    for ((column, key) in keys.withIndex()) {
-                        val label = when (key) {
-                            SPACE -> "Espace"
-                            ERASE -> "⌫"
-                            CLEAR -> "Tout effacer"
-                            else -> key
-                        }
-                        val weight = when (key) {
-                            SPACE -> 4f
-                            CLEAR -> 3f
-                            else -> 1f
-                        }
-                        SearchFocusButton(
-                            onClick = { onKey(key) },
-                            modifier = Modifier.weight(weight).focusRequester(requesters.getValue(key))
-                                .focusProperties {
-                                    left = keys.getOrNull(column - 1)?.let(requesters::getValue) ?: FocusRequester.Cancel
-                                    right = keys.getOrNull(column + 1)?.let(requesters::getValue) ?: FocusRequester.Cancel
-                                    up = if (rowIndex == 0) backFocus else {
-                                        val upperColumn = if (actions) listOf(1, 4, 6)[column] else column
-                                        requesters.getValue(searchKeyboardRows[rowIndex - 1][upperColumn])
-                                    }
-                                    down = when {
-                                        actions -> below ?: FocusRequester.Cancel
-                                        rowIndex == searchKeyboardRows.lastIndex - 1 -> {
-                                            val action = when (column) {
-                                                in 0..3 -> SPACE
-                                                4 -> ERASE
-                                                else -> CLEAR
-                                            }
-                                            requesters.getValue(action)
-                                        }
-                                        else -> requesters.getValue(searchKeyboardRows[rowIndex + 1][column])
-                                    }
-                                }
-                                .onFocusChanged { if (it.isFocused) onFocused(key) }
-                                .onPreviewKeyEvent { event ->
-                                    val enter = column == keys.lastIndex && event.type == KeyEventType.KeyDown &&
-                                        event.key == Key.DirectionRight
-                                    if (enter) onRightEdge()
-                                    enter
-                                }
-                                .fillMaxSize()
-                                .semantics {
-                                    if (key == ERASE) contentDescription = "Effacer le dernier caractère"
-                                },
-                        ) { focused ->
-                            Text(
-                                text = label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (focused) FocusText else TextPrimary,
-                                style = if (actions) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                                modifier = if (key == ERASE) Modifier.clearAndSetSemantics { } else Modifier,
-                            )
-                        }
+    }
+}
+
+@Composable
+private fun SearchKeyboard(query: String, state: CatalogSearchFocusState, type: (Int) -> Unit, enter: () -> Unit) {
+    Column(Modifier.width(397.dp)) {
+        val active = state.area == SearchFocusArea.Field
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).searchTarget(active, enter)
+                .border(if (active) 3.dp else 1.dp, if (active) ring else Color.White.copy(.26f))
+                .background(Color(0xFF212732)).padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp),
+        ) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(24.dp), tint = TextPrimary)
+            Text(query.ifEmpty { "Rechercher" }, color = if (query.isEmpty()) TextSecondary else TextPrimary,
+                fontSize = 25.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            repeat(7) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    repeat(if (row == 6) 3 else 6) { col ->
+                        val index = row * 6 + col
+                        SearchKey(index, state, Modifier.weight(1f).height(49.dp)) { type(index) }
                     }
                 }
             }
@@ -693,130 +429,94 @@ private fun CatalogSearchKeyboard(
 }
 
 @Composable
-private fun SearchScopeBadge(label: String) {
-    val shape = RoundedCornerShape(50)
-    Text(
-        label,
-        modifier = Modifier.background(SurfaceHigh, shape).border(1.dp, OutlineGhost, shape)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        style = MaterialTheme.typography.labelLarge,
-        color = TextPrimary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}
-
-@Composable
-private fun SearchEmptyResults(
-    kind: CatalogSearchKind,
-    query: String,
-    loading: Boolean,
-    canExpand: Boolean,
-    catalogReadFailed: Boolean,
-    onlyMyList: Boolean,
-) {
-    if (loading) {
-        Text(
-            "Recherche en cours…", style = MaterialTheme.typography.headlineSmall, color = TextSecondary,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
-        return
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 20.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+private fun SearchKey(index: Int, state: CatalogSearchFocusState, modifier: Modifier, click: () -> Unit) {
+    val active by remember(index, state) { derivedStateOf { state.area == SearchFocusArea.Keyboard && state.letter == index } }
+    val zoom = animateFloatAsState(if (active) 1.055f else 1f, tween(210, easing = searchEase), label = "key")
+    Box(
+        modifier.searchTarget(active, click).graphicsLayer { scaleX = zoom.value; scaleY = scaleX }
+            .background(if (active) Color(0xFFE5EAF2) else Color(0xFF242831)),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (catalogReadFailed) "Catalogue indisponible" else "Aucun résultat",
-            style = MaterialTheme.typography.displaySmall,
-            color = if (catalogReadFailed) Color(0xFFFFB4AB) else TextPrimary,
-        )
-        val term = "« ${query.trim()} »"
-        val message = when {
-            catalogReadFailed -> "Impossible de charger les ${kind.title.lowercase()}."
-            canExpand && onlyMyList -> "$term ne figure pas dans ta liste."
-            canExpand -> "Aucune correspondance pour $term dans cette sélection."
-            else -> "Essaie une autre orthographe ou un nom plus court."
-        }
-        Text(
-            message, style = MaterialTheme.typography.titleLarge, color = TextSecondary,
-            maxLines = 3, overflow = TextOverflow.Ellipsis,
-        )
+        Text(searchKeys[index], color = if (active) Color(0xFF111419) else TextPrimary,
+            fontWeight = FontWeight.SemiBold, fontSize = if (index < 36) 23.sp else 18.sp)
     }
 }
 
 @Composable
-private fun SearchPoster(
-    kind: CatalogSearchKind,
-    result: CatalogSearchResult,
-    cardRevision: Long?,
-    unit: Dp,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun SearchHeading(
+    tabs: List<String>, active: Int, state: CatalogSearchFocusState, query: String, total: Int,
+    start: Int, approximate: Boolean, choose: (Int) -> Unit,
 ) {
-    val mediaKind = when (kind) {
-        CatalogSearchKind.Live -> null
-        CatalogSearchKind.Movies -> MediaKind.Movies
-        CatalogSearchKind.Series -> MediaKind.Series
-    }
-    val loaded = mediaKind?.let { rememberLoadedMediaCard(it, result.key.toIntOrNull(), cardRevision).item }
-    var focused by remember { mutableStateOf(false) }
-    val ring = unit * 10
-    val shape = RoundedCornerShape(unit * 17)
-    val height = if (mediaKind == null) unit * 174 else unit * 417
-    Column(
-        modifier.width(unit * 298).onFocusChanged { focused = it.isFocused }
-            .clickable(
-                interactionSource = null, indication = null, role = Role.Button,
-                onClickLabel = if (mediaKind == null) "Regarder" else "Ouvrir la fiche",
-                onClick = onClick,
-            ),
-    ) {
-        Box(
-            Modifier.fillMaxWidth()
-                .border(unit * 5, if (focused) CinemaFocus else Color.Transparent, RoundedCornerShape(unit * 26))
-                .padding(ring).height(height).clip(shape).background(SurfaceHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (mediaKind == null) {
-                ChannelLogo(
-                    name = result.title, imageUrl = result.imageUrl, sources = result.channelSources,
-                    modifier = Modifier.fillMaxSize().clearAndSetSemantics { },
-                    framed = false, contentPadding = 12.dp,
-                )
-            } else {
-                var failed by remember(result.imageUrl, loaded?.posterUrl) { mutableStateOf(false) }
-                val poster = loaded?.posterUrl ?: result.imageUrl
-                if (failed || poster.isNullOrBlank()) {
-                    PopcornBrand(Modifier.fillMaxWidth(.66f).clearAndSetSemantics { })
-                } else {
-                    AsyncImage(
-                        model = poster, contentDescription = null, onError = { failed = true },
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                    )
+    Row(Modifier.fillMaxWidth().height(66.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        if (tabs.size > 1) {
+            tabs.forEachIndexed { index, text ->
+                val hot = state.area == SearchFocusArea.Tabs && state.tab == index
+                val selected = index == active
+                val surface = when {
+                    hot -> CinemaGold
+                    selected -> Color(0xFF30261C)
+                    else -> Color(0xFF171820)
                 }
+                Text(
+                    text, Modifier.widthIn(max = 178.dp).searchTarget(hot) { choose(index) }.semantics { this.selected = selected }
+                        .background(surface).border(1.dp, if (hot) Color.White else Color.White.copy(.15f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    color = if (hot) Color(0xFF2C1F11) else if (selected) CinemaGold else TextPrimary,
+                    fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
+        } else {
+            Text(if (query.isBlank()) "À découvrir" else "Résultats", color = TextPrimary,
+                fontSize = 30.sp, fontWeight = FontWeight.Bold)
         }
-        val year = catalogReleaseYear(loaded?.releaseDate) ?: result.metadata.firstOrNull { it == catalogReleaseYear(it) }
-        val label = if (kind == CatalogSearchKind.Movies && year != null &&
-            !result.title.endsWith(year) && !result.title.endsWith("($year)")
-        ) "${result.title} ($year)" else result.title
-        Text(
-            label, Modifier.padding(horizontal = ring), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleMedium, color = if (focused) CinemaFocus else TextPrimary,
-        )
-        if (result.versionLabels.isNotEmpty() || (result.resumePositionMillis ?: 0L) > 0L) {
-            val edition = if (kind == CatalogSearchKind.Movies) result.movieVersionLine(null)
-                else result.versionLabels.joinToString(" · ")
-            Text(
-                edition, Modifier.padding(horizontal = ring), style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        val count = when {
+            total == 0 -> ""
+            state.area == SearchFocusArea.Results -> "${start + state.resultIndex + 1} / $total"
+            approximate -> "Titres proches"
+            tabs.size == 1 -> "$total titre${if (total == 1) "" else "s"}"
+            else -> ""
         }
+        Spacer(Modifier.weight(1f))
+        Text(count, color = TextSecondary, fontSize = 18.sp, maxLines = 1)
     }
 }
 
+@Composable
+private fun SearchMatch(row: CatalogSearchResult, kind: CatalogSearchKind, revision: Long?, hot: Boolean, click: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(76.dp).searchTarget(hot, click)
+            .background(if (hot) Color(0xFF292F39) else Color(0xFF1A1F28))
+            .then(if (hot) Modifier.border(2.dp, ring) else Modifier)
+            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp),
+    ) {
+        val live = kind == CatalogSearchKind.Live
+        val art = Modifier.width(110.dp).height(63.dp)
+        if (live) {
+            ChannelLogo(row.title, row.imageUrl, sources = row.channelSources, modifier = art, framed = false, contentPadding = 3.dp)
+        } else {
+            val mediaKind = if (kind == CatalogSearchKind.Movies) MediaKind.Movies else MediaKind.Series
+            val url = row.imageUrl ?: rememberLoadedMediaCard(mediaKind, row.key.substringAfterLast(':').toIntOrNull(), revision).item?.posterUrl
+            if (url.isNullOrBlank()) Box(art.background(Color(0xFF222A38)))
+            else AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = art)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(row.title, color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val label = when (kind) {
+                CatalogSearchKind.Live -> if (row.key.startsWith("programme:")) null else "Chaîne"
+                CatalogSearchKind.Movies -> "Film"
+                CatalogSearchKind.Series -> "Série"
+            }
+            val edition = if (row.versionLabels.isNotEmpty() || row.resumePositionMillis != null) row.movieVersionLine(null) else null
+            Text((listOfNotNull(label) + row.metadata + listOfNotNull(edition)).joinToString(" · "),
+                color = Color(0xFFBBC4D0), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(row.actionLabel ?: if (live) "Direct" else "Voir la fiche", fontSize = 16.sp,
+            color = if (live) Color(0xFFFF9BA4) else Color(0xFFC5D1DF), maxLines = 1)
+    }
+}
 
 internal fun CatalogSearchResult.movieVersionLine(genre: String?): String = buildList {
     val dub = movieDubLabel(versionLabels)
@@ -828,28 +528,3 @@ internal fun CatalogSearchResult.movieVersionLine(genre: String?): String = buil
     resumePositionMillis?.takeIf { it > 0L }?.let { add(movieTimeLabel(it)) }
     if (versionLabels.isEmpty() && !genre.isNullOrBlank()) add(genre)
 }.joinToString(" · ")
-
-@Composable
-private fun SearchFocusButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable (Boolean) -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(9.dp)
-    val background = if (focused) CinemaFocus else SurfaceHigh
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier.onFocusChanged { focused = it.isFocused }
-            .clip(shape).background(background)
-            .border(if (focused) 2.5.dp else 1.dp, if (focused) CinemaFocus else OutlineGhost, shape)
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-    ) {
-        content(focused)
-    }
-}

@@ -222,4 +222,4 @@ private fun CatalogSearchDialog(
     }
 }
 
-private val SEARCH_KEYBOARD_ROWS = listOf("ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345", "6789-+'&")
+private val SEARCH_KEYBOARD_ROWS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".chunked(6)

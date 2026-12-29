@@ -3,9 +3,7 @@ package com.popcorn.live.ui.profile
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,12 +35,14 @@ import com.popcorn.live.ui.navigation.CatalogSessionViewModel
 import com.popcorn.live.ui.navigation.CatalogViewModels
 import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.user.AccountProfiles
+import com.popcorn.live.user.ProfileTheme
 import com.popcorn.live.user.ViewerProfile
 import kotlinx.coroutines.CancellationException
 
 internal data class CatalogProfileAction(
     val profile: ViewerProfile?,
     val focus: FocusRequester,
+    val update: (String, ProfileTheme) -> Unit,
     val open: () -> Unit,
 )
 
@@ -59,7 +59,6 @@ internal fun ProfileHost(
     var lookupFailed by remember { mutableStateOf(false) }
     var lookupAttempt by remember { mutableStateOf(0) }
     var account by remember(services) { mutableStateOf<AccountProfiles?>(null) }
-    var credits by remember { mutableStateOf<ViewerProfile?>(null) }
     var switchingProfile by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
@@ -68,7 +67,11 @@ internal fun ProfileHost(
     LaunchedEffect(services, lookupAttempt) {
         lookupFailed = false
         try {
-            account = services.loadProfiles()
+            val loaded = services.loadProfiles()
+            // Start the first session in memory. Publish its identity only on completion or “Plus tard”.
+            account = if (loaded.profiles.isEmpty() && !loaded.hasLegacyHistory) {
+                loaded.create("Invité", ProfileTheme.PREMIERE)
+            } else loaded
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -81,8 +84,8 @@ internal fun ProfileHost(
     LaunchedEffect(services, owner) {
         session.activate(services, owner)
     }
-    LaunchedEffect(drawerOpen, credits, catalog) {
-        if (!drawerOpen && credits == null && restoreFocus && catalog?.services === services && catalog?.owner == owner) {
+    LaunchedEffect(drawerOpen, catalog) {
+        if (!drawerOpen && restoreFocus && catalog?.services === services && catalog?.owner == owner) {
             withFrameNanos { }
             focus.requestFocus()
             restoreFocus = false
@@ -93,9 +96,7 @@ internal fun ProfileHost(
         val current = checkNotNull(profiles)
         services.profilePreferences.save(services.accountKey, next)
         restoreFocus = drawerOpen && !settingsOpen && next.owner == current.owner
-        // The opening credits introduce a new viewer only, never a switch or a rename.
-        credits = next.selected?.takeIf { viewer -> current.profiles.none { it.id == viewer.id } }
-        switchingProfile = drawerOpen && credits == null && current.owner != next.owner
+        switchingProfile = drawerOpen && current.owner != next.owner
         account = next
         drawerOpen = false
     }
@@ -119,10 +120,16 @@ internal fun ProfileHost(
         }
         profiles != null && owner == null -> ProfileSelector(profiles, onSelect = ::select)
         profiles != null && activeCatalog != null -> {
-            val profileAction = CatalogProfileAction(profiles.selected, focus) { drawerOpen = true }
+            val profileAction = CatalogProfileAction(profiles.selected, focus, update = { name, theme ->
+                profiles.selected?.let { profile ->
+                    val updated = profiles.edit(profile.id, name, theme)
+                    services.profilePreferences.save(services.accountKey, updated)
+                    account = updated
+                }
+            }) { drawerOpen = true }
             key(activeCatalog) {
                 CompositionLocalProvider(LocalCatalogProfile provides profileAction) {
-                    content(activeCatalog, drawerOpen || credits != null)
+                    content(activeCatalog, drawerOpen)
                     if (switchingProfile) {
                         val light = remember { Animatable(0f) }
                         LaunchedEffect(Unit) {
@@ -158,21 +165,5 @@ internal fun ProfileHost(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) { CircularProgressIndicator() }
-    }
-    credits?.let { profile ->
-        val finish = { credits = null }
-        Dialog(
-            onDismissRequest = finish,
-            properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
-        ) {
-            val skipFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { skipFocus.requestFocus() }
-            Box(
-                Modifier.fillMaxSize().focusRequester(skipFocus)
-                    .clickable(interactionSource = null, indication = null, onClickLabel = "Passer le générique", onClick = finish),
-            ) {
-                ProfileCredits(profile, onFinished = finish)
-            }
-        }
     }
 }

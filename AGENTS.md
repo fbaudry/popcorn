@@ -53,6 +53,7 @@ Useful targeted commands:
 - UI strings are currently mostly French inside the app. Keep new in-app copy consistent unless the feature intentionally changes localization.
 - Use the Gradle version catalog in `gradle/libs.versions.toml` for dependency changes.
 - Do not add providers, playlists, bundled channels, sample credentials, or media content.
+- Keep catalog and personalization logic provider-agnostic. Treat provider IDs as opaque, scope them to the account and media kind, and retain access to original categories. Do not infer a guaranteed audio track from a category or country. Test conflicting and missing metadata across different catalog layouts.
 - Do not silently change package name `com.popcorn.live` or application id `com.popcorn.live`.
 
 ## Room And Persistence
