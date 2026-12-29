@@ -81,6 +81,7 @@ class HomeRemoteTest {
                             onOpenGuide = { events += "guide" }, onSectionSelected = { events += it.name },
                             onOpenSettings = { events += "settings" }, onPlayChannel = { events += "live${it.streamId}" },
                             onResume = {}, onDetails = { events += "film${it.id}" },
+                            onOpinion = { events += "opinion${it.id}" },
                             onShelfSearch = { events += "shelf/${it.title}" },
                             loadTicketRuntime = { item -> lookups += item.id; 89 * MINUTE_MS },
                         )
@@ -101,6 +102,14 @@ class HomeRemoteTest {
             press(KEYCODE_DPAD_CENTER)
             assertEquals(listOf(1), lookups)
             assertEquals(listOf("live1"), events)
+            val down = android.os.SystemClock.uptimeMillis()
+            activity.dispatchKeyEvent(KeyEvent(down, down, KeyEvent.ACTION_DOWN, KEYCODE_DPAD_CENTER, 0))
+            activity.dispatchKeyEvent(KeyEvent(down, down + 5, KeyEvent.ACTION_DOWN, KEYCODE_DPAD_CENTER,
+                1, 0, -1, 0, KeyEvent.FLAG_LONG_PRESS))
+            activity.dispatchKeyEvent(KeyEvent(down, down + 10, KeyEvent.ACTION_UP, KEYCODE_DPAD_CENTER, 0))
+            settle()
+            assertEquals(listOf("live1", "opinion1"), events)
+            events.removeAt(events.lastIndex)
             press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
             assertEquals(listOf("live1", "film1", "live2"), events)
             press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_CENTER)

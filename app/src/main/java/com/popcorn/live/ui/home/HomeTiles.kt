@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import com.popcorn.live.ui.live.onRemoteHold
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -86,8 +88,11 @@ internal fun HomeButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val activation = if (onLongClick != null) {
-        Modifier.combinedClickable(role = Role.Button, onClick = onClick,
-            onLongClickLabel = "Pourquoi ce titre ? Donner mon avis", onLongClick = onLongClick)
+        // Fire OS can send FLAG_LONG_PRESS before the Compose timeout.
+        Modifier.onRemoteHold(Key.DirectionCenter, enabled = focused,
+            onShortPress = onClick, onLongPress = onLongClick)
+            .combinedClickable(role = Role.Button, onClick = onClick,
+                onLongClickLabel = "Pourquoi ce titre ? Donner mon avis", onLongClick = onLongClick)
     } else Modifier.clickable(role = Role.Button, onClick = onClick)
     val reduced = reducedHomeMotion()
     val scale = animateFloatAsState(

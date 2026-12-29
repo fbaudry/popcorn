@@ -4,6 +4,11 @@ import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.test.platform.app.InstrumentationRegistry
 import com.popcorn.live.ui.theme.PopcornTheme
 import java.time.Duration
@@ -29,19 +34,22 @@ class PremiereRemoteTest {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
             val activity = controller.get()
+            val ready = mutableStateOf(false)
             val flow = PremiereFlow(Premiere(name = "Lou"))
             var saves = 0
             var exits = 0
             activity.setContent {
                 PopcornTheme {
+                    // A focusable home is already present while the startup animation is finishing.
+                    Box(Modifier.fillMaxSize().focusable())
                     val page = PremierePage(flow.step, flow.route, flow.draft)
-                    PremiereScreen(flow, page, ready = true, onSave = { saves++ }, onExit = { exits++ })
+                    PremiereScreen(flow, page, ready = ready.value, onSave = { saves++ }, onExit = { exits++ })
                 }
             }
             val main = Shadows.shadowOf(Looper.getMainLooper())
             fun advance(ms: Int) {
                 repeat(ms / 16) { main.idleFor(Duration.ofMillis(16)) }
-                // A draw attaches newly composed rows on the paused Robolectric clock.
+                // Attach newly composed rows before dispatching the next key.
                 val root = activity.window.decorView
                 val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
                 root.draw(android.graphics.Canvas(bitmap))
@@ -49,8 +57,12 @@ class PremiereRemoteTest {
                 repeat(6) { main.idleFor(Duration.ofMillis(16)) }
             }
             controller.windowFocusChanged(true)
-            advance(930)
+            // API 28 needs the decor callback too, as in LiveRemoteTest and CatalogPagesTest.
+            activity.window.decorView.dispatchWindowFocusChanged(true)
+            advance(460)
             assertTrue("Onboarding window did not gain focus", activity.hasWindowFocus())
+            ready.value = true
+            advance(470)
             fun press(code: Int) {
                 assertTrue("Key not handled on ${flow.step} / ${flow.focus}",
                     activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
@@ -85,6 +97,7 @@ class PremiereRemoteTest {
             assertEquals(1, exits)
         } finally {
             ShadowChoreographer.setPaused(false)
+            controller.windowFocusChanged(false)
             controller.pause().stop().destroy()
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(450))
         }
