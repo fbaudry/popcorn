@@ -30,6 +30,7 @@ internal data class MediaFocusDetails(
     val backdropUrl: String?,
     val duration: String? = null,
     val resumeEpisode: SeriesEpisode? = null,
+    val durationMillis: Long? = null,
 )
 
 @Composable

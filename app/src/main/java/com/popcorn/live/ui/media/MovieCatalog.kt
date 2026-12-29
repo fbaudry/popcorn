@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,8 +61,12 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.components.CatalogSearchShortcutHint
 import com.popcorn.live.ui.components.CatalogTopBar
+import com.popcorn.live.ui.components.catalogSearchShortcut
 import com.popcorn.live.ui.components.LocalCatalogSearch
+import com.popcorn.live.ui.live.programmeClockLabel
+import com.popcorn.live.ui.live.rememberProgrammeClock
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.navigation.CatalogMenuIds
@@ -99,6 +104,10 @@ internal fun MediaCatalog(
     onResumeSelected: (PlaybackProgress) -> Unit,
     loadFocusDetails: suspend (MediaItem) -> MediaFocusDetails?,
     covered: Boolean = false,
+    onPrepareBrowseOptions: () -> Unit = {},
+    onFinishBrowseOptions: () -> Unit = {},
+    onBrowseOptionsChanged: (MediaBrowseOptions) -> Unit = {},
+    browseOptionsAvailable: Boolean = false,
 ) {
     val page = LocalCatalogPage.current
     val series = kind == MediaKind.Series
@@ -111,6 +120,8 @@ internal fun MediaCatalog(
     val navigation = state.movieNavigation
     val start = navigation?.start ?: 0
     val end = start + posters.size
+    val timeLimited = state.browseOptions.maximumMinutes != null
+    val now = if (timeLimited) rememberProgrammeClock() else 0L
     val resumes = state.resumeItems
     val onResume = resumeArea && resumes.isNotEmpty()
     val loading = !state.catalogReadFailed && state.blockingError == null &&
@@ -241,7 +252,7 @@ internal fun MediaCatalog(
             loadFocusDetails = loadFocusDetails,
         )
     } else null
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent {
+    Box(Modifier.fillMaxSize().catalogSearchShortcut(enabled = !covered).onPreviewKeyEvent {
         if (it.type == KeyEventType.KeyDown) {
             entering = false
             if (it.key != Key.DirectionUp && it.key != Key.DirectionDown) pending = null
@@ -270,7 +281,7 @@ internal fun MediaCatalog(
                     modifier = page.controls.then(page.title),
                 )
             }
-            Row(Modifier.fillMaxSize().then(page.controls)) {
+            Row(Modifier.weight(1f).fillMaxWidth().then(page.controls)) {
                 MediaCategories(
                     menu, state.selectedMenuItemId, tab, enterMenu, { enterMenu = false }, ::choose,
                     Modifier.fillMaxWidth(.19f).onFocusChanged { menuFocused = it.hasFocus }.focusGroup(),
@@ -279,7 +290,7 @@ internal fun MediaCatalog(
                     .background(Color.White.copy(.14f)))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                     val cardWidth = (maxWidth - 56.dp) / Columns
-                    val cardHeight = cardWidth * 1.24f + 27.dp
+                    val cardHeight = cardWidth * 1.24f + if (timeLimited) 51.dp else 27.dp
                     val resumeWidth = (maxWidth - 24.dp) / 3
                     Column(Modifier.fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically,
@@ -290,19 +301,34 @@ internal fun MediaCatalog(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             if (status != null) Text(status, style = MaterialTheme.typography.titleSmall, color = TextSecondary)
+                            if (!loading && !showRail && !state.catalogReadFailed) {
+                                val count = navigation?.total ?: posters.size
+                                val unit = if (series) "série" else "film"
+                                Text(
+                                    "$count $unit${if (count != 1) "s" else ""}",
+                                    style = MaterialTheme.typography.titleSmall, color = TextSecondary,
+                                )
+                            }
                             if (!showRail && resumes.isNotEmpty()) {
                                 Text("↩  À reprendre", color = CinemaFocus, style = MaterialTheme.typography.titleSmall,
                                     modifier = Modifier.border(1.dp, Color.White.copy(.36f), CircleShape)
                                         .padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                             MovieFilterLabel(
-                                label = state.selectedLanguage?.let(::mediaLanguageLabel) ?: "Filtres",
-                                onClick = { showFilters = true },
+                                label = if (browseOptionsAvailable) browseFilterLabel(state)
+                                    else state.selectedLanguage?.let(::mediaLanguageLabel) ?: "Filtres",
+                                onClick = {
+                                    onPrepareBrowseOptions()
+                                    showFilters = true
+                                },
                                 modifier = Modifier.focusRequester(filters).onPreviewKeyEvent {
-                                    if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) {
-                                        enterMenu = true
-                                        true
-                                    } else false
+                                    if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (it.key) {
+                                        Key.DirectionLeft -> enterMenu = true
+                                        Key.DirectionDown -> if (selection != filters) entering = true else return@onPreviewKeyEvent false
+                                        else -> return@onPreviewKeyEvent false
+                                    }
+                                    true
                                 }.focusProperties {
                                     up = tab
                                     down = if (selection == filters) FocusRequester.Default else selection
@@ -361,6 +387,10 @@ internal fun MediaCatalog(
                                     { entering = true; onRefresh() }, movie = true,
                                 )
                                 loading -> BlockingMessage("Chargement du catalogue…", "Tu peux changer de rubrique.", isLoading = true)
+                                state.browseOptions.filterCount > 0 -> BlockingMessage(
+                                    "Aucun résultat", "Essaie une autre combinaison de filtres.", "Effacer les filtres",
+                                    { onBrowseOptionsChanged(MediaBrowseOptions()); entering = true }, movie = true,
+                                )
                                 state.searchQuery.isNotBlank() -> BlockingMessage(
                                     "Aucun résultat", "Essaie un autre titre.", "Effacer la recherche", { onSearchChanged("") }, movie = true,
                                 )
@@ -392,6 +422,9 @@ internal fun MediaCatalog(
                                         item = loaded, opensVersions = opensVersions,
                                         progress = if (opensVersions) null else progressByPoster[item.id.toString()],
                                         favorite = item.id in state.favoriteItemIds,
+                                        durationCaption = if (timeLimited) state.browseFacets?.durationById?.get(item.id)?.let {
+                                            "${movieTimeLabel(it)} · Fin à ${programmeClockLabel(now + it)}"
+                                        } else null,
                                         onSelect = { bounds ->
                                             if (listOnly) onListItemSelected(loaded, bounds) else onItemSelected(loaded, bounds)
                                         },
@@ -452,11 +485,25 @@ internal fun MediaCatalog(
                     }
                 }
             }
+            if (!covered && search != null) {
+                CatalogSearchShortcutHint(Modifier.align(Alignment.End).padding(bottom = 10.dp, top = 7.dp))
+            }
         }
         if (showFilters) {
+            DisposableEffect(Unit) { onDispose(onFinishBrowseOptions) }
             MovieFilterMenu(
                 state, series = series, onMenuItemSelected = ::choose, onLanguageSelected = onLanguageSelected,
                 onRefresh = onRefresh,
+                browseOptionsAvailable = browseOptionsAvailable,
+                onBrowseOptionsChanged = {
+                    onResumeAreaChanged(false)
+                    onBrowseOptionsChanged(it)
+                },
+                onJumpTo = { position ->
+                    onResumeAreaChanged(false)
+                    pending = position
+                    entering = true
+                },
                 onDismiss = {
                     showFilters = false
                     returnToFilters = !entering
