@@ -43,6 +43,7 @@ internal class CatalogSessionViewModel : ViewModel() {
 }
 
 internal class CatalogViewModels(val services: XtreamServices, val owner: LibraryOwner) {
+    val navigation = TvNavigation()
     val store = ViewModelStore()
     val library = services.library(owner)
     private val categoryChoice = MutableStateFlow(services.profilePreferences.usesPopcornCategories(services.accountKey, owner))

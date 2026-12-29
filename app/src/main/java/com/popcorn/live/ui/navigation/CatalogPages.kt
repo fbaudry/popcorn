@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -36,12 +37,14 @@ internal class CatalogPage(
     val active: Boolean,
     val pill: State<Float>? = null,
     private val elapsed: State<Float>? = null,
+    val reveal: State<Float>? = null,
+    retainVisuals: Boolean = false,
 ) {
     // Keep only the old scenery behind the new controls during a change of section.
-    val controls = if (active) Modifier else Modifier.drawWithContent { }
+    val controls = if (active || retainVisuals) Modifier else Modifier.drawWithContent { }
     val backdrop = Modifier.fade(0f, PopcornMotion.CONTROLS_MILLIS, CompositingStrategy.Auto)
     val title = Modifier.fade(.2f, PopcornMotion.CONTEXT_MILLIS)
-    val cards = if (active) Modifier.fade(.1f, PopcornMotion.CONTROLS_MILLIS) else controls
+    val cards = if (active || retainVisuals) Modifier.fade(.1f, PopcornMotion.CONTROLS_MILLIS) else controls
 
     private fun Modifier.fade(
         initial: Float,
@@ -62,6 +65,8 @@ internal fun CatalogPages(
     selected: AppSection,
     states: SaveableStateHolder,
     prepareLive: Boolean,
+    fromShelf: Boolean = false,
+    shelfOrigin: Rect? = null,
     content: @Composable (section: AppSection, active: Boolean) -> Unit,
 ) {
     val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
@@ -82,11 +87,26 @@ internal fun CatalogPages(
             visited.add(selected)
         }
     }
-    val elapsed = remember(selected) { if (previous == null) null else Animatable(0f) }
-    LaunchedEffect(elapsed, reduced) {
-        if (elapsed != null && !reduced) {
-            val duration = PopcornMotion.CONTROLS_MILLIS
-            elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+    val media = selected == AppSection.Movies || selected == AppSection.Series
+    val inShelf = fromShelf && media
+    val reveal = remember { Animatable(if (inShelf) 1f else 0f) }
+    val openingShelf = remember(selected) { inShelf && previous == AppSection.Home }
+    val closingShelf = remember(selected) {
+        selected == AppSection.Home && (previous == AppSection.Movies || previous == AppSection.Series) &&
+            (fromShelf || reveal.value > 0f)
+    }
+    val movingShelf = !reduced && (openingShelf || closingShelf)
+    val elapsed = remember(selected) { if (previous == null || movingShelf) null else Animatable(0f) }
+    LaunchedEffect(selected, reduced) {
+        if (movingShelf) {
+            val duration = if (openingShelf) SHELF_OPEN_MILLIS else SHELF_CLOSE_MILLIS
+            reveal.animateTo(if (openingShelf) 1f else 0f, tween(duration, easing = LinearEasing))
+        } else {
+            reveal.snapTo(if (inShelf) 1f else 0f)
+            if (elapsed != null && !reduced) {
+                val duration = PopcornMotion.CONTROLS_MILLIS
+                elapsed.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+            }
         }
         outgoing = null
     }
@@ -99,8 +119,14 @@ internal fun CatalogPages(
             if (!active && !preparing && section !in visited) return@forEach
             key(section) {
                 val clock = if (active && !reduced) elapsed?.asState() else null
-                val page = remember(active, clock, reduced) { CatalogPage(active, pill.takeUnless { reduced }, clock) }
-                val layer = if (active) Modifier.zIndex(1f) else Modifier
+                val inFlight = movingShelf && (active || section == previous)
+                val grid = inFlight && section != AppSection.Home
+                val phase = if (grid) reveal.asState() else null
+                val page = remember(active, clock, reduced, phase, inFlight) {
+                    CatalogPage(active, pill.takeUnless { reduced }, clock, phase, retainVisuals = inFlight)
+                }
+                val layer = if (active) Modifier.zIndex(if (closingShelf) 0f else 1f) else Modifier
+                    .zIndex(if (grid) 1f else 0f)
                     .focusProperties { canFocus = false }
                     .clearAndSetSemantics { }
                     .layout { measurable, constraints ->
@@ -116,7 +142,12 @@ internal fun CatalogPages(
                         }
                     }
                 CompositionLocalProvider(LocalCatalogPage provides page) {
-                    Box(layer.fillMaxSize()) {
+                    val entrance = when {
+                        phase != null -> Modifier.shelfTransition(shelfOrigin, phase, openingShelf)
+                        inFlight && section == AppSection.Home -> Modifier.behindShelf(reveal.asState(), openingShelf)
+                        else -> Modifier
+                    }
+                    Box(layer.fillMaxSize().then(entrance)) {
                         states.SaveableStateProvider(section.name) { content(section, active) }
                     }
                 }
