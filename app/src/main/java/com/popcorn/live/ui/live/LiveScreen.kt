@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -140,8 +141,12 @@ internal fun LiveScreen(
         if (homeGuideOpen) onSectionSelected(AppSection.Home)
     }
     // Leave the guide in place until the mosaic has finished sliding back over it.
-    val guideTravel = LocalCatalogPage.current.guideTravel
-    if (homeGuideOpen || gridGuideOpen || guideTravel != null) {
+    val page = LocalCatalogPage.current
+    // During startup prepare the destination of Home's down arrow. After a visit retain
+    // just the last Live surface, without rebuilding the channel grid behind Home.
+    var retainGuide by remember { mutableStateOf(!page.active) }
+    if (page.active) SideEffect { retainGuide = homeGuideOpen }
+    if (homeGuideOpen || gridGuideOpen || page.guideTravel != null || (!page.active && retainGuide)) {
         BackHandler(visible, onBack = closeGuide)
         surfaces.SaveableStateProvider("guide") {
             com.popcorn.live.ui.theme.TvCanvas {
