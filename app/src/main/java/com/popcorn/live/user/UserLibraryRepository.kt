@@ -1,6 +1,7 @@
 package com.popcorn.live.user
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 interface UserLibraryStore {
@@ -8,6 +9,7 @@ interface UserLibraryStore {
     fun progress(kind: LibraryItemKind): Flow<List<PlaybackProgress>>
     fun lastPlayback(kind: LibraryItemKind): Flow<String?>
     fun watchedEpisodeIds(): Flow<Set<String>>
+    fun watchedSeriesIds(): Flow<Set<String>?> = flowOf(null)
 
     suspend fun isFavorite(kind: LibraryItemKind, itemId: String): Boolean
     suspend fun setFavorite(kind: LibraryItemKind, itemId: String, favorite: Boolean)
@@ -32,6 +34,8 @@ class UserLibraryRepository(
     fun lastPlayback(kind: LibraryItemKind): Flow<String?> = store.lastPlayback(kind)
 
     fun watchedEpisodeIds(): Flow<Set<String>> = store.watchedEpisodeIds()
+
+    internal fun watchedSeriesIds(): Flow<Set<String>?> = store.watchedSeriesIds()
 
     suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean) {
         store.setEpisodeWatched(seriesId, episodeId, watched)
