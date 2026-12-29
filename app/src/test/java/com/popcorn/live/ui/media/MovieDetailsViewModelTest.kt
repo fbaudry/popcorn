@@ -43,6 +43,48 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MovieDetailsViewModelTest {
     @Test
+    fun relatedMoviesUseSharedGenresExcludeEditionsAndRestoreWithoutAnotherProviderRequest() = runTest {
+        withDispatcher { dispatcher ->
+            val start = movie(1).copy(name = "Départ", genre = "Comédie / Famille")
+            val next = movie(2).copy(name = "Destination", genre = "Famille, Aventure")
+            val other = movie(3).copy(name = "Rentrée", genre = "COMEDIE")
+            val rows = listOf(start, movie(9).copy(name = "Départ VFQ", genre = "Comédie"),
+                movie(4).copy(genre = "Thriller"), next, other, next.copy(id = 5))
+            val calls = mutableListOf<Int>()
+            val api = MovieDetailsApi { id -> calls += id; details("Film $id") }
+            val repo = MediaCatalogRepository(api, EmptyMovieDetailsStore(rows))
+            val viewModel = MovieDetailsViewModel(repo, dispatcher)
+            viewModel.selectMovie(start)
+            advanceUntilIdle()
+            assertEquals(listOf(next, other), viewModel.uiState.value.related)
+            assertEquals("Dans le même genre", relatedMoviesLabel(start, next))
+            assertEquals(listOf(1), calls)
+            viewModel.selectMovie(other)
+            advanceUntilIdle()
+            assertTrue(viewModel.returnFromRelated())
+            assertEquals(start.id, viewModel.uiState.value.movie?.id)
+            assertEquals(other.id, viewModel.uiState.value.returningToRelatedId)
+            assertEquals(listOf(1, 3), calls)
+            assertFalse(viewModel.returnFromRelated())
+            viewModel.selectMovie(next)
+            advanceUntilIdle()
+            viewModel.clearSelection()
+            assertFalse(viewModel.returnFromRelated())
+        }
+    }
+
+    @Test
+    fun missingGenreUsesOnlyRealSameCategoryFilmsAndDoesNotInventAGenre() {
+        val start = movie(1)
+        val candidate = movie(2).copy(name = "Autre film")
+        val unrelated = movie(3).copy(name = "Ailleurs", categoryId = "20")
+        val rows = listOf(start, candidate, unrelated, candidate.copy(id = 4, kind = MediaKind.Series))
+        assertEquals(listOf(candidate), selectRelatedMovies(start, emptyList(), rows))
+        assertEquals("Dans cette rubrique", relatedMoviesLabel(start, candidate))
+        assertTrue(selectRelatedMovies(start, listOf(candidate), rows).isEmpty())
+    }
+
+    @Test
     fun resumeOpensTheExactEditionEvenWhenItHasLeftTheCatalogue() = runTest {
         withDispatcher { dispatcher ->
             val viewModel = viewModel(dispatcher) { id ->
@@ -163,9 +205,9 @@ private fun viewModel(dispatcher: TestDispatcher, load: suspend (Int) -> XtreamV
 private fun movie(id: Int) = MediaItem(id, MediaKind.Movies, "Un voyage", "10", null, null, null, null, null, "mp4", 0)
 private fun details(title: String) = XtreamVodInfoResponseDto(info = XtreamVodInfoDto(name = title))
 
-private class EmptyMovieDetailsStore : MediaCatalogStore {
+private class EmptyMovieDetailsStore(private val rows: List<MediaItem> = emptyList()) : MediaCatalogStore {
     override fun categories(kind: MediaKind): Flow<List<MediaCategory>> = flowOf(emptyList())
-    override fun items(kind: MediaKind): Flow<List<MediaItem>> = flowOf(emptyList())
+    override fun items(kind: MediaKind): Flow<List<MediaItem>> = flowOf(rows)
     override fun metadata(kind: MediaKind): Flow<CatalogMetadata> = flowOf(CatalogMetadata())
     override suspend fun replaceCatalog(kind: MediaKind, categories: List<MediaCategory>, items: List<MediaItem>, refreshedAtMillis: Long) = Unit
     override suspend fun recordRefreshError(kind: MediaKind, message: String) = Unit

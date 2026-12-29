@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.player
 
+import androidx.compose.ui.input.key.Key
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerRemoteInputTest {
+    @Test
+    fun liveArrowsZapVerticallyAndOpenTheMenuHorizontally() {
+        assertEquals(HiddenPlayerCommand.PreviousChannel, hiddenPlayerCommand(Key.DirectionUp, isLive = true, canZap = true))
+        assertEquals(HiddenPlayerCommand.NextChannel, hiddenPlayerCommand(Key.DirectionDown, isLive = true, canZap = true))
+        assertNull(hiddenPlayerCommand(Key.DirectionUp, isLive = true, canZap = false))
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter)) {
+            assertEquals(HiddenPlayerCommand.OpenMenu, hiddenPlayerCommand(key, isLive = true, canZap = true))
+        }
+    }
+
+    @Test
+    fun videoArrowsOpenTheMenuAndOkTogglesPlayback() {
+        for (key in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
+            assertEquals(HiddenPlayerCommand.OpenMenu, hiddenPlayerCommand(key, isLive = false, canZap = false))
+        }
+        assertEquals(HiddenPlayerCommand.ToggleVideo, hiddenPlayerCommand(Key.DirectionCenter, isLive = false, canZap = false))
+    }
+
     @Test
     fun backRestoresEachPanelButtonBeforeHidingControlsAndLeavingPlayback() {
         val remote = LiveRemoteInputState()

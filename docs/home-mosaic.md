@@ -1,0 +1,24 @@
+# Accueil Android TV
+
+Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut rejoint le titre cliquable, puis la recherche, les paramètres et le profil. Bas au bord de chaque colonne ouvre les rangées correspondantes ou le guide TV. Retour ferme le sélecteur d’envie ou les rangées avant de lancer la première chaîne disponible.
+
+- **À découvrir** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions. Dans « À deux », chacun choisit une envie. Le classement privilégie les titres correspondant aux deux envies, puis à l’une d’elles. Sans genre correspondant, les propositions restent accessibles.
+- **Guide TV** utilise la dernière chaîne enregistrée du profil, puis les chaînes vues dans la session et les premières stations du catalogue. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
+- **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
+
+## Depuis « Tout voir »
+
+La collection s’ouvre depuis la dernière tuile du rail avec une transition de 365 ms, désactivée si le système réduit les animations. Les filtres d’envie s’appliquent aux genres de l’ensemble du catalogue. Depuis un rail mixte, le bandeau permet de passer des films aux séries. « Ma liste » et « Reprendre » ouvrent leurs sélections respectives. Le détail des commandes figure dans [le guide du catalogue](catalogue-filters.md) et [le guide des fiches](cinema-navigation.md).
+
+## Données et limites
+
+L’accueil lit les aperçus Room de 80 films et 80 séries au maximum, sans modifier les filtres des catalogues. Les favoris sont lus séparément. Les suggestions locales dépendent des genres du fournisseur. Les durées et heures de fin ne sont pas déduites d’une fiche incomplète. Les chaînes récentes supplémentaires disparaissent au changement de session. Aucune migration ni donnée externe supplémentaire n’est requise.
+
+## Validation
+
+```bash
+./gradlew :app:testDebugUnitTest --tests 'com.popcorn.live.ui.home.*' --max-workers=2
+POPCORN_FULL_CHECK=1 ./scripts/check.sh
+```
+
+Sur Android TV, vérifier le chargement à froid, le billet et les deux envies, les retours de fiche et de recherche, le guide, puis le passage au direct avec et sans aperçu. Confirmer l’arrêt du son en quittant la lecture et l’isolation des reprises après changement de profil. Répéter sans programme, sans affiche et sans historique.

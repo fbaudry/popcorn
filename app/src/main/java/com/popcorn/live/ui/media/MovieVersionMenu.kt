@@ -8,19 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +45,9 @@ import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.components.catalogScrollIndicator
 import com.popcorn.live.ui.navigation.catalogReleaseYear
-import com.popcorn.live.ui.theme.CinemaFocus
+import com.popcorn.live.ui.components.CinemaGold
+import com.popcorn.live.ui.components.cinemaTileFocus
+import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -101,7 +98,7 @@ internal fun MovieVersionMenu(
     val presentations = remember(versions) { versions.map { mediaTitlePresentation(it.name, it.releaseDate) } }
     val occurrences = remember(presentations) { presentations.groupingBy { it }.eachCount() }
     Box(Modifier.fillMaxSize()) {
-        MovieArtwork(
+        MediaBackdrop(
             knownBackdrop ?: details?.backdropUrl,
             card.item?.posterUrl ?: focused.posterUrl ?: movie.posterUrl?.takeIf { focused.id == movie.id },
         )
@@ -111,23 +108,19 @@ internal fun MovieVersionMenu(
             ),
         )
         Column(
-            Modifier.fillMaxHeight().padding(horizontal = 68.dp, vertical = 36.dp).fillMaxWidth(.49f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().padding(horizontal = 62.dp, vertical = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                MovieAction(
-                    "Retour", Icons.AutoMirrored.Rounded.KeyboardArrowLeft, onBack,
-                    Modifier.focusRequester(backFocus).focusProperties {
-                        if (versions.isNotEmpty()) down = rowFocus
-                    },
-                )
-                Text(
-                    mediaTitlePresentation(movie.name, movie.releaseDate).movieTitleWithoutYear(), Modifier.weight(1f, fill = false),
-                    color = TextPrimary, style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text("·   ${versions.size} fiches", color = TextSecondary, style = MaterialTheme.typography.titleMedium)
-            }
+            DetailHeader(
+                "VERSIONS", onBack,
+                Modifier.focusRequester(backFocus).focusProperties { if (versions.isNotEmpty()) down = rowFocus },
+            )
+            Spacer(Modifier.height(22.dp))
+            Text(
+                mediaTitlePresentation(movie.name, movie.releaseDate).movieTitleWithoutYear() + "   ·   ${versions.size} fiches",
+                Modifier.fillMaxWidth(.6f), color = CinemaGold, style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Text("Choisis une version", color = TextPrimary, style = MaterialTheme.typography.displayMedium)
             Text(
                 "Le catalogue indique les versions.\nLe lecteur vérifie les pistes audio.",
@@ -135,7 +128,7 @@ internal fun MovieVersionMenu(
             )
             LazyColumn(
                 state = state,
-                modifier = Modifier.weight(1f).fillMaxWidth().catalogScrollIndicator(state).padding(end = 22.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(.55f).catalogScrollIndicator(state).padding(end = 22.dp),
             ) {
                 itemsIndexed(versions, key = { _, item -> item.id }) { i, item ->
                     val presentation = presentations[i]
@@ -166,28 +159,29 @@ internal fun MovieVersionMenu(
                                 interactionSource = null, indication = null, role = Role.Button,
                                 onClickLabel = "Ouvrir la fiche",
                             ) { onSelect(item) }
-                            .padding(vertical = 6.dp),
+                            .cinemaTileFocus(hasFocus, inset = 8.dp, zoom = 1.008f)
+                            .background(if (hasFocus) CinemaGold else Color(0xED232935))
+                            .padding(horizontal = 17.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Spacer(Modifier.size(4.dp, 42.dp).background(if (hasFocus) CinemaFocus else Color.Transparent, CircleShape))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 if (presentation.versionLabels.isEmpty() || occurrences.getValue(presentation) > 1) "$title  ·  Fiche ${i + 1}" else title,
-                                color = if (hasFocus) CinemaFocus else TextPrimary,
+                                color = if (hasFocus) FocusText else TextPrimary,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = if (hasFocus) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 if (undated) "$description  ·  Année non précisée" else description,
-                                color = TextSecondary, style = MaterialTheme.typography.titleMedium,
+                                color = if (hasFocus) FocusText else TextSecondary, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         if (resume != null) {
                             Text(
-                                "Reprise à ${movieTimeLabel(resume.positionMillis)}", color = CinemaFocus,
+                                "Reprise à ${movieTimeLabel(resume.positionMillis)}", color = if (hasFocus) FocusText else CinemaGold,
                                 style = MaterialTheme.typography.titleMedium, maxLines = 1,
                             )
                         }
