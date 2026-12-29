@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -94,12 +96,21 @@ internal fun MediaScreen(
     onMoviePlay: (MediaItem, Boolean) -> Unit = { _, _ -> },
     onRetryMovieDetails: () -> Unit = {},
     onMovieListItemSelected: (MediaItem) -> Unit = onItemSelected,
+    onPrepareBrowseOptions: () -> Unit = {},
+    onFinishBrowseOptions: () -> Unit = {},
+    onBrowseOptionsChanged: (MediaBrowseOptions) -> Unit = {},
+    onBrowseResumeRailChanged: (Boolean) -> Unit = {},
+    browseOptionsAvailable: Boolean = false,
 ) {
     val page = LocalCatalogPage.current
     val screenStates = rememberSaveableStateHolder()
     val scope = "${state.selectedMenuItemId}\n${state.selectedLanguage.orEmpty()}\n${state.searchQuery}"
     val versions = state.movieVersions
     var resumeArea by rememberSaveable { mutableStateOf(true) }
+    val browsingResume = resumeArea && state.resumeItems.isNotEmpty()
+    LaunchedEffect(browsingResume, page.active) {
+        if (page.active) onBrowseResumeRailChanged(browsingResume)
+    }
 
     // Only a direct poster click supplies an origin. Never replay it after playback or a version change.
     var posterOrigin by remember { mutableStateOf<Rect?>(null) }
@@ -138,6 +149,10 @@ internal fun MediaScreen(
                     onFavoriteToggled,
                     onResumeSelected, loadFocusDetails,
                     covered = openingMovie || !page.active,
+                    onPrepareBrowseOptions = onPrepareBrowseOptions,
+                    onFinishBrowseOptions = onFinishBrowseOptions,
+                    onBrowseOptionsChanged = onBrowseOptionsChanged,
+                    browseOptionsAvailable = browseOptionsAvailable,
                 )
             }
         }
@@ -230,13 +245,13 @@ internal fun MediaPoster(
     onFavoriteToggled: (() -> Unit)?,
     modifier: Modifier,
     opensVersions: Boolean = false,
+    durationCaption: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val rawTitle = item?.name ?: progress?.title.orEmpty()
     val presentation = remember(rawTitle, item?.releaseDate) { mediaTitlePresentation(rawTitle, item?.releaseDate) }
     val movie = item?.kind == MediaKind.Movies
-    val shape = RoundedCornerShape(14.dp)
     val artworkScale by animateFloatAsState(
         targetValue = if (focused) PopcornMotion.ARTWORK_FOCUS_SCALE else 1f,
         animationSpec = tween(PopcornMotion.FOCUS_MILLIS, easing = PopcornMotion.Easing),
@@ -256,8 +271,10 @@ internal fun MediaPoster(
     ) {
         Box(
             Modifier.fillMaxWidth().weight(1f)
-                .border(3.dp, if (focused) CinemaFocus else Color.Transparent, shape)
-                .padding(4.dp).clip(RoundedCornerShape(11.dp)).background(SurfaceHigh)
+                .border(3.dp, if (focused) CinemaFocus.copy(alpha = .24f) else Color.Transparent, RectangleShape)
+                .padding(2.dp)
+                .border(1.dp, if (focused) CinemaFocus else Color.Transparent, RectangleShape)
+                .padding(2.dp).clip(RectangleShape).background(SurfaceHigh)
                 .then(if (movie) Modifier.onGloballyPositioned { bounds = it.boundsInRoot() } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
@@ -315,6 +332,13 @@ internal fun MediaPoster(
                     color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (durationCaption != null) {
+            Text(
+                durationCaption, color = TextSecondary, style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            )
         }
     }
 }
