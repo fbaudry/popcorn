@@ -1,17 +1,14 @@
 package com.popcorn.live.ui.media
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,6 +20,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,11 +46,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.SeriesEpisode
 import com.popcorn.live.ui.components.CatalogSearchKind
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 
@@ -190,7 +190,7 @@ private fun Seasons(
         items(seasons, key = { it }) { number ->
             val current = number == season
             var focused by remember { mutableStateOf(false) }
-            val zoom = animateFloatAsState(if (focused) 1.026f else 1f, tween(280, easing = detailsEase), label = "season")
+            val shape = RoundedCornerShape(8.dp)
             Text(
                 seasonLabel(number),
                 (if (current) Modifier.focusRequester(focus) else Modifier)
@@ -202,14 +202,11 @@ private fun Seasons(
                     .clickable(interactionSource = null, indication = null, role = Role.Tab) {
                         if (current) episodes.requestFocus() else select(number)
                     }.semantics { selected = current }
-                    .graphicsLayer { scaleX = zoom.value; scaleY = scaleX }
-                    .background(when {
-                        focused -> Color(0xFFFBFCFF)
-                        current -> Color(0xFF353D4B)
-                        else -> Color.White.copy(.07f)
-                    }, RoundedCornerShape(9.dp)).padding(horizontal = 15.dp, vertical = 7.dp),
-                fontSize = 19.sp, maxLines = 1, fontWeight = FontWeight.Medium,
-                color = if (focused) Color(0xFF0A1018) else if (current) TextPrimary else TextSecondary,
+                    .background(if (current || focused) SurfaceHighest else SurfaceHigh, shape)
+                    .then(if (focused) Modifier.border(2.dp, Accent, shape) else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.titleLarge, maxLines = 1, fontWeight = FontWeight.Medium,
+                color = if (current) TextPrimary else TextSecondary,
             )
         }
     }
@@ -234,18 +231,12 @@ private fun SeriesEpisodes(
         episodeFocusIndex(episodes, viewing.primaryEpisode?.id, viewing.watchedEpisodeIds, returning ?: savedId, savedIndex)
     }
     val watchedFocus = remember { FocusRequester() }
-    val entry = remember { Animatable(if (animate) 0f else 1f) }
-    LaunchedEffect(entry) {
-        if (animate) entry.animateTo(1f, tween(235, easing = CubicBezierEasing(0f, 0f, .58f, 1f)))
-    }
+    val entry = cinemaArtworkOpacity(animate)
     var railActive by remember { mutableStateOf(false) }
     var actionActive by remember { mutableStateOf(false) }
     DetailRail(
         episodes.size, initial, episodeFocus, seasonFocus, watchedFocus,
-        Modifier.graphicsLayer {
-            alpha = .18f + .82f * entry.value
-            translationY = 8.45.dp.toPx() * (1f - entry.value)
-        },
+        Modifier.graphicsLayer { alpha = if (railActive) 1f else entry.value },
         onSelection = { index, focused ->
             railActive = focused
             if (focused) {
@@ -270,7 +261,7 @@ private fun SeriesEpisodes(
     val episode = episodes[savedIndex.coerceIn(episodes.indices)]
     val watched = episode.id in viewing.watchedEpisodeIds
     val label = if (watched) "Marquer non vu" else "Marquer vu"
-    Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp).height(43.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
             if (actionActive) label else if (railActive) "↓  $label" else "",
@@ -282,14 +273,15 @@ private fun SeriesEpisodes(
             }.onFocusChanged { actionActive = it.isFocused }
                 .clickable(interactionSource = null, indication = null, role = Role.Button) {
                     onWatchedChanged(episode.id, !watched)
-                }.background(if (actionActive) TextPrimary else Color.Transparent, RoundedCornerShape(8.dp))
+                }.background(if (actionActive) SurfaceHighest else Color.Transparent, RoundedCornerShape(8.dp))
+                .then(if (actionActive) Modifier.border(2.dp, Accent, RoundedCornerShape(8.dp)) else Modifier)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
-            color = if (actionActive) Color(0xFF101419) else TextSecondary, fontSize = 18.sp,
+            color = if (actionActive) TextPrimary else TextSecondary, style = MaterialTheme.typography.bodyLarge,
         )
         if (actionActive) {
             val position = viewing.progressByEpisodeId[episode.id]?.positionMillis
             val warning = if (!watched && position != null) "   ·   La reprise à ${movieTimeLabel(position)} sera effacée." else ""
-            Text(episodeLabel(episode) + warning, color = TextSecondary, fontSize = 18.sp,
+            Text(episodeLabel(episode) + warning, color = TextSecondary, style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

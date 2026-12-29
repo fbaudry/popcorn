@@ -1,10 +1,6 @@
 package com.popcorn.live.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -13,16 +9,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,9 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -60,7 +56,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.MediaKind
@@ -68,10 +63,16 @@ import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.ui.media.movieDubLabel
 import com.popcorn.live.ui.media.movieTimeLabel
 import com.popcorn.live.ui.media.rememberLoadedMediaCard
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.LiveRed
+import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.theme.SurfaceLow
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class CatalogSearchKind(internal val title: String, internal val placeholder: String, internal val everything: String) {
@@ -96,8 +97,7 @@ data class CatalogSearchResult(
 internal enum class SearchFocusArea { Field, Keyboard, Results, Expand, Tabs }
 
 private val searchKeys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".map(Char::toString) + listOf("Espace", "Effacer", "Vider")
-private val searchEase = CubicBezierEasing(.19f, .83f, .3f, 1f)
-private val ring = Color(0xFFF0F5FF)
+private val searchShape = RoundedCornerShape(8.dp)
 private val directions = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
 private val acceptKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 private const val WINDOW_SIZE = 5
@@ -179,13 +179,7 @@ internal fun <T> CatalogSearchScreen(
     expandLabel: String? = null,
 ) {
     val focus = remember { FocusRequester() }
-    val slide = remember { Animatable(0f) }
-    val fade = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        focus.requestFocus()
-        launch { fade.animateTo(1f, tween(240)) }
-        slide.animateTo(1f, tween(365, easing = searchEase))
-    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     val state = focusState
     val items = if (isLoading) emptyList() else results
     val tabs = contextualTabs?.map { it.label } ?: CatalogSearchKind.entries.map { it.title }
@@ -328,7 +322,7 @@ internal fun <T> CatalogSearchScreen(
     }
     BackHandler(onBack = onBack)
     Box(
-        modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF171D2A), Color(0xFF0A0C12))))
+        modifier.fillMaxSize().background(Obsidian)
             .focusRequester(focus).onPreviewKeyEvent { event ->
                 if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
                 val key = event.key
@@ -352,76 +346,84 @@ internal fun <T> CatalogSearchScreen(
                 }
                 true
             }.focusable(),
+        contentAlignment = Alignment.Center,
     ) {
-        CatalogSearchHeader(listOfNotNull(scopeLabel, languageLabel).joinToString(" · "))
-        Row(
-            Modifier.fillMaxSize().graphicsLayer {
-                translationY = -.04f * size.height * (1f - slide.value)
-                alpha = fade.value
-            }.padding(start = 56.dp, end = 56.dp, top = 129.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            SearchKeyboard(query, state, ::type, ::enterResults)
-            Column(Modifier.width(712.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                SearchHeading(tabs, activeTab, state, query, navigation?.total ?: items.size, start, isApproximate, ::selectTab)
-                if (items.isNotEmpty()) {
-                    val first = (state.resultIndex - 2).coerceIn(0, (items.size - WINDOW_SIZE).coerceAtLeast(0))
-                    for (index in first until minOf(first + WINDOW_SIZE, items.size)) {
-                        val item = items[index]
-                        key(resultKey(item)) {
-                            val row = remember(item, resultRow) { resultRow(item) }
-                            SearchMatch(row, row.kind ?: kind, row.cardRevision ?: cardRevision,
-                                state.area == SearchFocusArea.Results && index == state.resultIndex) { open(index) }
+        Column(Modifier.fillMaxSize(.9f)) {
+            CatalogSearchHeader(listOfNotNull(scopeLabel, languageLabel).joinToString(" · "))
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier.fillMaxSize().background(SurfaceLow, RoundedCornerShape(16.dp)).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                SearchKeyboard(query, state, ::type, ::enterResults, Modifier.weight(.36f))
+                Column(Modifier.weight(.64f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SearchHeading(tabs, activeTab, state, query, navigation?.total ?: items.size, start, isApproximate, ::selectTab)
+                    if (items.isNotEmpty()) {
+                        val first = (state.resultIndex - 2).coerceIn(0, (items.size - WINDOW_SIZE).coerceAtLeast(0))
+                        for (index in first until minOf(first + WINDOW_SIZE, items.size)) {
+                            val item = items[index]
+                            key(resultKey(item)) {
+                                val row = remember(item, resultRow) { resultRow(item) }
+                                SearchMatch(
+                                    row, row.kind ?: kind, row.cardRevision ?: cardRevision,
+                                    state.area == SearchFocusArea.Results && index == state.resultIndex,
+                                    Modifier.weight(1f, fill = false).heightIn(max = 88.dp).fillMaxHeight(),
+                                ) { open(index) }
+                            }
                         }
+                    } else {
+                        Text(
+                            when {
+                                isLoading -> "Recherche en cours…"
+                                catalogReadFailed -> "Catalogue indisponible"
+                                canExpand -> "Aucun résultat ici."
+                                query.isBlank() -> "Saisis les premières lettres avec la télécommande."
+                                else -> "Aucun résultat. Essaie un autre titre ou une chaîne."
+                            },
+                            color = TextSecondary, style = MaterialTheme.typography.bodyLarge,
+                        )
                     }
-                } else {
-                    Text(
-                        when {
-                            isLoading -> "Recherche en cours…"
-                            catalogReadFailed -> "Catalogue indisponible"
-                            canExpand -> "Aucun résultat ici."
-                            query.isBlank() -> "Saisis les premières lettres avec la télécommande."
-                            else -> "Aucun résultat. Essaie un autre titre ou une chaîne."
-                        },
-                        color = TextSecondary, fontSize = 22.sp,
-                    )
-                }
-                if (canExpand || catalogReadFailed) {
-                    Text(
-                        if (catalogReadFailed) "OK    Réessayer" else "OK    ${expandLabel ?: "Chercher partout"}",
-                        Modifier.searchTarget(state.area == SearchFocusArea.Expand, ::expand)
-                            .background(if (state.area == SearchFocusArea.Expand) ring else CinemaGold)
-                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                        fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF291C0D),
-                    )
+                    if (canExpand || catalogReadFailed) {
+                        Text(
+                            if (catalogReadFailed) "OK    Réessayer" else "OK    ${expandLabel ?: "Chercher partout"}",
+                            Modifier.searchTarget(state.area == SearchFocusArea.Expand, ::expand)
+                                .searchSurface(state.area == SearchFocusArea.Expand)
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // Keep the five line slots even when there are only a few matches.
+                    if (items.size in 1 until WINDOW_SIZE) Spacer(Modifier.weight((WINDOW_SIZE - items.size).toFloat()))
                 }
             }
         }
     }
 }
 
+private fun Modifier.searchSurface(active: Boolean, selected: Boolean = false): Modifier =
+    background(if (active || selected) SurfaceHighest else SurfaceHigh, searchShape)
+        .border(if (active) 2.dp else 1.dp, if (active) Accent else OutlineGhost, searchShape)
+
 @Composable
-private fun SearchKeyboard(query: String, state: CatalogSearchFocusState, type: (Int) -> Unit, enter: () -> Unit) {
-    Column(Modifier.width(397.dp)) {
+private fun SearchKeyboard(
+    query: String, state: CatalogSearchFocusState, type: (Int) -> Unit, enter: () -> Unit, modifier: Modifier,
+) {
+    Column(modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val active = state.area == SearchFocusArea.Field
         Row(
-            Modifier.fillMaxWidth().height(64.dp).searchTarget(active, enter)
-                .border(if (active) 3.dp else 1.dp, if (active) ring else Color.White.copy(.26f))
-                .background(Color(0xFF212732)).padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp),
+            Modifier.fillMaxWidth().height(48.dp).searchTarget(active, enter)
+                .searchSurface(active).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Rounded.Search, null, Modifier.size(24.dp), tint = TextPrimary)
+            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = TextPrimary)
             Text(query.ifEmpty { "Rechercher" }, color = if (query.isEmpty()) TextSecondary else TextPrimary,
-                fontSize = 25.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(16.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            repeat(7) { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    repeat(if (row == 6) 3 else 6) { col ->
-                        val index = row * 6 + col
-                        SearchKey(index, state, Modifier.weight(1f).height(49.dp)) { type(index) }
-                    }
+        repeat(7) { row ->
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(if (row == 6) 3 else 6) { col ->
+                    val index = row * 6 + col
+                    SearchKey(index, state, Modifier.weight(1f).fillMaxHeight()) { type(index) }
                 }
             }
         }
@@ -431,14 +433,10 @@ private fun SearchKeyboard(query: String, state: CatalogSearchFocusState, type: 
 @Composable
 private fun SearchKey(index: Int, state: CatalogSearchFocusState, modifier: Modifier, click: () -> Unit) {
     val active by remember(index, state) { derivedStateOf { state.area == SearchFocusArea.Keyboard && state.letter == index } }
-    val zoom = animateFloatAsState(if (active) 1.055f else 1f, tween(210, easing = searchEase), label = "key")
-    Box(
-        modifier.searchTarget(active, click).graphicsLayer { scaleX = zoom.value; scaleY = scaleX }
-            .background(if (active) Color(0xFFE5EAF2) else Color(0xFF242831)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(searchKeys[index], color = if (active) Color(0xFF111419) else TextPrimary,
-            fontWeight = FontWeight.SemiBold, fontSize = if (index < 36) 23.sp else 18.sp)
+    Box(modifier.searchTarget(active, click).searchSurface(active), contentAlignment = Alignment.Center) {
+        Text(searchKeys[index], color = TextPrimary,
+            style = if (index < 36) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -447,28 +445,23 @@ private fun SearchHeading(
     tabs: List<String>, active: Int, state: CatalogSearchFocusState, query: String, total: Int,
     start: Int, approximate: Boolean, choose: (Int) -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().height(66.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         if (tabs.size > 1) {
             tabs.forEachIndexed { index, text ->
                 val hot = state.area == SearchFocusArea.Tabs && state.tab == index
                 val selected = index == active
-                val surface = when {
-                    hot -> CinemaGold
-                    selected -> Color(0xFF30261C)
-                    else -> Color(0xFF171820)
-                }
                 Text(
-                    text, Modifier.widthIn(max = 178.dp).searchTarget(hot) { choose(index) }.semantics { this.selected = selected }
-                        .background(surface).border(1.dp, if (hot) Color.White else Color.White.copy(.15f))
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    color = if (hot) Color(0xFF2C1F11) else if (selected) CinemaGold else TextPrimary,
-                    fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    text, Modifier.weight(1f, fill = false).searchTarget(hot) { choose(index) }
+                        .semantics { this.selected = selected }.searchSurface(hot, selected)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    color = if (selected) Accent else TextPrimary, style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         } else {
             Text(if (query.isBlank()) "À découvrir" else "Résultats", color = TextPrimary,
-                fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.displaySmall)
         }
         val count = when {
             total == 0 -> ""
@@ -477,32 +470,33 @@ private fun SearchHeading(
             tabs.size == 1 -> "$total titre${if (total == 1) "" else "s"}"
             else -> ""
         }
-        Spacer(Modifier.weight(1f))
-        Text(count, color = TextSecondary, fontSize = 18.sp, maxLines = 1)
+        if (tabs.size <= 1) Spacer(Modifier.weight(1f))
+        if (count.isNotEmpty()) Text(count, color = TextSecondary, style = MaterialTheme.typography.titleSmall, maxLines = 1)
     }
 }
 
 @Composable
-private fun SearchMatch(row: CatalogSearchResult, kind: CatalogSearchKind, revision: Long?, hot: Boolean, click: () -> Unit) {
+private fun SearchMatch(
+    row: CatalogSearchResult, kind: CatalogSearchKind, revision: Long?, hot: Boolean,
+    modifier: Modifier, click: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().height(76.dp).searchTarget(hot, click)
-            .background(if (hot) Color(0xFF292F39) else Color(0xFF1A1F28))
-            .then(if (hot) Modifier.border(2.dp, ring) else Modifier)
-            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp),
+        modifier.fillMaxWidth().searchTarget(hot, click).searchSurface(hot)
+            .padding(start = 5.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val live = kind == CatalogSearchKind.Live
-        val art = Modifier.width(110.dp).height(63.dp)
+        val art = Modifier.fillMaxHeight().aspectRatio(16f / 9f)
         if (live) {
             ChannelLogo(row.title, row.imageUrl, sources = row.channelSources, modifier = art, framed = false, contentPadding = 3.dp)
         } else {
             val mediaKind = if (kind == CatalogSearchKind.Movies) MediaKind.Movies else MediaKind.Series
             val url = row.imageUrl ?: rememberLoadedMediaCard(mediaKind, row.key.substringAfterLast(':').toIntOrNull(), revision).item?.posterUrl
-            if (url.isNullOrBlank()) Box(art.background(Color(0xFF222A38)))
+            if (url.isNullOrBlank()) Box(art.background(Obsidian))
             else AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = art)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(row.title, color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+        Column(Modifier.weight(1f)) {
+            Text(row.title, color = TextPrimary, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             val label = when (kind) {
                 CatalogSearchKind.Live -> if (row.key.startsWith("programme:")) null else "Chaîne"
@@ -511,10 +505,10 @@ private fun SearchMatch(row: CatalogSearchResult, kind: CatalogSearchKind, revis
             }
             val edition = if (row.versionLabels.isNotEmpty() || row.resumePositionMillis != null) row.movieVersionLine(null) else null
             Text((listOfNotNull(label) + row.metadata + listOfNotNull(edition)).joinToString(" · "),
-                color = Color(0xFFBBC4D0), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = TextSecondary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(row.actionLabel ?: if (live) "Direct" else "Voir la fiche", fontSize = 16.sp,
-            color = if (live) Color(0xFFFF9BA4) else Color(0xFFC5D1DF), maxLines = 1)
+        Text(row.actionLabel ?: if (live) "Direct" else "Voir la fiche", style = MaterialTheme.typography.titleSmall,
+            color = if (live) LiveRed else Accent, maxLines = 1)
     }
 }
 

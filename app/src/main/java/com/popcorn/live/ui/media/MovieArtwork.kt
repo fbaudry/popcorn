@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -32,7 +34,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.size.Scale
 import com.popcorn.live.catalog.MediaItem
-import com.popcorn.live.ui.home.CinemaPanorama
+import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.PopcornMotion
 
 @Composable
@@ -63,13 +65,24 @@ internal fun rememberMoviePreview(
 }
 
 @Composable
-internal fun MovieCatalogPanorama(panorama: ImageBitmap?) {
-    CinemaPanorama(null, reducedMotion = true)
-    if (panorama == null) return
-    val opacity = remember(panorama) { Animatable(0f) }
-    LaunchedEffect(opacity) {
-        opacity.animateTo(1f, tween(220, easing = PopcornMotion.Easing))
+internal fun reducedCinemaMotion(): Boolean =
+    rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
+@Composable
+internal fun cinemaArtworkOpacity(animate: Boolean, identity: Any? = null): State<Float> {
+    val fade = animate && !reducedCinemaMotion()
+    val opacity = remember(identity, fade) { Animatable(if (fade) 0f else 1f) }
+    if (fade) LaunchedEffect(opacity) {
+        opacity.animateTo(1f, tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing))
     }
+    return opacity.asState()
+}
+
+@Composable
+internal fun MovieCatalogPanorama(panorama: ImageBitmap?) {
+    Box(Modifier.fillMaxSize().background(Obsidian))
+    if (panorama == null) return
+    val opacity = cinemaArtworkOpacity(true, panorama)
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = opacity.value }) {
         Image(
             panorama, contentDescription = null, modifier = Modifier.fillMaxSize(),
@@ -77,12 +90,12 @@ internal fun MovieCatalogPanorama(panorama: ImageBitmap?) {
         )
         Box(
             Modifier.matchParentSize().background(MovieTitleShade).background(
-                Brush.verticalGradient(0f to Color.Black.copy(alpha = .78f), .22f to Color.Transparent),
+                Brush.verticalGradient(0f to Obsidian.copy(alpha = .78f), .22f to Color.Transparent),
             ),
         )
     }
 }
 
 private val MovieTitleShade = Brush.horizontalGradient(
-    0f to Color(0xF0060709), .36f to Color(0xCA060709), .54f to Color(0x88060709), .76f to Color.Transparent,
+    0f to Obsidian.copy(.94f), .36f to Obsidian.copy(.82f), .54f to Obsidian.copy(.6f), .76f to Color.Transparent,
 )

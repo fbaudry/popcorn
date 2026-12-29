@@ -149,8 +149,8 @@ private fun CatalogSearchDialog(
                     .padding(24.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(title, color = TextPrimary, style = MaterialTheme.typography.headlineLarge)
-                    Text(scopeLabel, color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+                    Text(title, color = TextPrimary, style = MaterialTheme.typography.displaySmall)
+                    Text(scopeLabel, color = TextSecondary, style = MaterialTheme.typography.titleSmall)
                 }
                 Text(
                     text = query.ifEmpty { "Saisir une recherche" },

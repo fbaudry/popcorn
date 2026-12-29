@@ -58,7 +58,7 @@ internal fun MovieDetailsScreen(
     returningToRelatedId: Int? = null,
     loadFocusDetails: suspend (MediaItem) -> MediaFocusDetails?,
 ) {
-    // The full-size backdrop covers the grid immediately. Drop the hidden grid before animating.
+    // The full-size backdrop covers the grid immediately. Release the hidden grid right away.
     LaunchedEffect(movie.id) { if (posterOrigin != null) onOpened() }
     val enriched = details?.takeIf { it.movie.id == movie.id }
     val display = enriched?.movie ?: movie

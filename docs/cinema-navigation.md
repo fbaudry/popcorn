@@ -2,7 +2,7 @@
 
 ## Recherche
 
-Maintenir **↑** ouvre le champ. Une pression courte conserve la navigation habituelle. Depuis une fiche, **←** sur la première commande rejoint aussi la loupe. Un clavier physique permet de saisir ou d’effacer des caractères.
+Maintenir **↑** ouvre le champ. Le panneau affiche le périmètre actif au-dessus du clavier et des suggestions. Une pression courte conserve la navigation habituelle. Depuis une fiche, **←** sur la première commande rejoint aussi la loupe. Un clavier physique permet de saisir ou d’effacer des caractères.
 
 - **↓** rejoint les six colonnes du clavier. **OK** saisit la touche choisie. La dernière rangée contient **Espace**, **Effacer** et **Vider**. La saisie est limitée à 50 caractères.
 - **→** depuis le champ ou le bord droit du clavier rejoint les résultats. **↑** et **↓** parcourent les titres dans une fenêtre de cinq lignes. **←** revient à la dernière touche utilisée. **OK** ouvre la fiche ou le direct. **Retour** depuis une fiche de résultat rétablit la recherche et la sélection.
@@ -19,14 +19,20 @@ La recherche utilise les catalogues locaux et les fenêtres de programme déjà 
 
 Les propositions utilisent une page locale de 40 films au plus dans la catégorie du fournisseur ou, en l’absence d’index, un aperçu local borné. Les autres éditions du film et les titres en double sont exclus. **Dans le même genre** présente jusqu’à dix titres qui partagent un genre normalisé. Sans correspondance, **Dans cette rubrique** reste limité à la même catégorie. Sans candidat, la rangée disparaît. Ni la durée ni le résumé d’un épisode ne sont inventés.
 
+## Présentation et mouvement
+
+Les fiches reprennent le thème [Noir fumée et Argent](../DESIGN.md) et la taille de texte du système. Le titre principal fait 38 sp et le corps du texte 15 sp. Un dégradé assombrit les illustrations du fournisseur sous les informations et les actions. Une marge de 5 % protège les commandes des bords de l’écran.
+
+Le contour argenté apparaît immédiatement. Les cibles et les libellés conservent leurs dimensions. Seule l’image à l’intérieur d’une vignette peut grossir jusqu’à 1,02 en 120 ms. La fenêtre de quatre vignettes suit immédiatement la sélection, y compris lors du maintien d’une flèche. Le panorama et les vignettes d’une nouvelle saison apparaissent en 115 ms. Les commandes sont utilisables dès l’ouverture. Quand les animations système sont désactivées, les changements sont immédiats.
+
 ## Vérification
 
 Depuis la racine du dépôt, exécuter les contrôles de télécommande, de recherche et de restauration des fiches avec les données synthétiques des tests.
 
 ```sh
-./gradlew :app:testDebugUnitTest --tests '*MovieRemoteTest' --tests '*CatalogSearch*Test' --tests '*MovieDetailsViewModelTest' --tests '*SeriesViewingStateTest'
+./gradlew :app:testDebugUnitTest --tests '*MovieRemoteTest' --tests '*CatalogSearch*Test' --tests '*CinemaLayoutTest' --tests '*MovieDetailsViewModelTest' --tests '*SeriesViewingStateTest'
 ```
 
-Sur TV, vérifier un film avec panorama, un autre avec affiche seule, une série à plusieurs saisons, les longues distributions et les retours après lecture. Tester aussi le maintien d’une flèche et les animations désactivées. Les durées configurées sont de 1 450 ms pour le zoom du fond, 415 ms pour chaque groupe décalé de 55 ms, 290 ms pour le défilement horizontal et 235 ms pour l’apparition des épisodes après un changement de saison. Les tests de navigation ne mesurent pas la cadence de rendu de l’appareil.
+Sur TV, vérifier un film avec panorama, un autre avec affiche seule, une série à plusieurs saisons, les longues distributions et les retours après lecture. Tester aussi le maintien d’une flèche et les animations désactivées. Avec le texte système agrandi, vérifier la présence des cinq résultats, de la dernière rangée de touches, du bouton de nouvelle tentative en cas d’échec partiel et des quatre vignettes de la fiche. Les tests de navigation ne mesurent pas la cadence de rendu de l’appareil.
 
 Les sources principales sont [la recherche](../app/src/main/java/com/popcorn/live/ui/components/CatalogSearchHost.kt), [la sélection locale](../app/src/main/java/com/popcorn/live/ui/media/MovieDetailsViewModel.kt), [la fiche film](../app/src/main/java/com/popcorn/live/ui/media/MovieDetailsScreen.kt) et [la fiche série](../app/src/main/java/com/popcorn/live/ui/media/SeriesDetailsScreen.kt).
