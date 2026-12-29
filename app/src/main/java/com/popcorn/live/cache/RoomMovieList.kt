@@ -88,14 +88,19 @@ internal class RoomMovieList(
     }
 
     private fun selectKeys(found: Collection<MovieKey>) {
-        total = found.size
         val ordered = found.sortedBy { it.position }
-        selectedKeys = if (scope.groupEditions) ordered.distinctBy { it.groupId ?: it.id } else ordered
+        val visible = if (scope.groupEditions) ordered.distinctBy { it.groupId ?: it.id } else ordered
+        selectedKeys = visible
+        total = visible.size
     }
 
     suspend fun prepare(): RoomMovieList {
         if (scope.ids == null && search.terms.size <= 64) {
-            total = index.count(query("count(*)", group = false))
+            // The navigation count must describe the same cards as the page, including version menus.
+            // In the full catalogue each group already has a single rank-zero edition.
+            total = if (scope.groupEditions && scope.category == null && scope.language == null && search.isBlank) {
+                index.count(query("count(*)", group = false, condition = "AND (m.groupId IS NULL OR m.editionRank = 0)"))
+            } else index.count(query("count(*)"))
         } else {
             selectKeys(matchingKeys(scope.ids, search.terms))
         }

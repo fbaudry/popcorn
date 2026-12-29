@@ -19,6 +19,13 @@ internal data class MovieScope(
     val groupEditions: Boolean = false,
 )
 
+// A compact, revision-checked projection for the sort/filter ribbon, without posters or plots.
+internal class MovieBrowseSnapshot(
+    val items: List<MediaItem>,
+    val versions: Map<Int, List<MediaItem>>,
+    val titleKeys: Map<Int, String>,
+)
+
 internal interface MoviePages {
     val revisions: Flow<MovieRevision>
     suspend fun prepareMovies()
@@ -26,6 +33,7 @@ internal interface MoviePages {
     suspend fun languages(): List<String>
     suspend fun inLanguage(code: String, ids: List<Int>): Set<Int>
     suspend fun editions(id: Int): List<MediaItem>
+    suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot? = null
     suspend fun open(scope: MovieScope): MovieList
 }
 

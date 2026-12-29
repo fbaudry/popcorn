@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -78,6 +79,14 @@ open class MediaViewModel(
     private var detailsRequestId = 0L
     private val focusDetails = LinkedHashMap<Int, MediaFocusDetails>()
     private var focusDetailsRevision: Long? = null
+    // Room removes completed movie resumes. Keep observed completions within this profile session.
+    private val movieCompletions = MutableStateFlow<Set<String>>(emptySet())
+    internal val completedMovies = movieCompletions.asStateFlow()
+
+    internal fun onMovieEnded(id: Int) {
+        if (kind == MediaKind.Movies) movieCompletions.update { it + id.toString() }
+    }
+
     private val browsePrepared = MutableStateFlow(false)
     private val browseOptions = MutableStateFlow(MediaBrowseOptions())
     private val browseRuntimes = MutableStateFlow(BrowseRuntimes(null, emptyMap()))
@@ -261,10 +270,46 @@ open class MediaViewModel(
     private val primaryState = (moviePages?.let(::movieStates) ?: legacyState)
         .flowOn(dispatcher).shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
 
+    private fun MediaUiState.browseScope(): MovieScope? {
+        val revision = movieRevision ?: return null
+        if (searchQuery.isNotBlank() || selectedMenuItemId == CatalogMenuIds.RESUME) return null
+        val library = selectedMenuItemId == CatalogMenuIds.FAVORITES
+        return MovieScope(revision, selectedCategoryId, selectedLanguage, favoriteItemIds.takeIf { library }, groupEditions = !library)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun browseSource(): Flow<BrowseInput> {
+        val pages = moviePages ?: return primaryState.map { BrowseInput(it) }
+        return primaryState.map { it.browseScope() }.distinctUntilChanged().flatMapLatest { scope ->
+            flow {
+                val snapshot = try {
+                    scope?.let { pages.browseSnapshot(it) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (snapshot == null) {
+                    emitAll(legacyState.map { BrowseInput(it) })
+                } else {
+                    emitAll(primaryState.filter { it.browseScope() == scope }.map { current ->
+                        BrowseInput(
+                            current.copy(
+                                visibleItems = snapshot.items, moviePosters = emptyList(),
+                                movieNavigation = null, movieVersions = snapshot.versions,
+                            ),
+                            snapshot.titleKeys,
+                        )
+                    }.distinctUntilChanged())
+                }
+            }
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun refinedStates(): Flow<MediaUiState?> {
-        val watchedSeries = if (kind == MediaKind.Series) userLibraryRepository.watchedSeriesIds() else flowOf(null)
-        val source = if (moviePages == null) primaryState else legacyState
+        val history = if (kind == MediaKind.Series) userLibraryRepository.watchedSeriesIds() else completedMovies
+        val source = browseSource()
         val needsFacets = combine(browsePrepared, browseOptions) { open, options ->
             open || options != MediaBrowseOptions()
         }.distinctUntilChanged()
@@ -272,27 +317,29 @@ open class MediaViewModel(
             if (!prepared) return@flatMapLatest flowOf(null)
             var indexedItems: List<MediaItem>? = null
             var index = MediaBrowseIndex(emptyList())
-            combine(source, browseOptions, watchedSeries, browseRuntimes) { state, options, watched, runtimes ->
+            combine(source, browseOptions, history, browseRuntimes) { input, options, watched, runtimes ->
+                val state = input.state
                 if (state.isCatalogPreview || (state.catalogReadFailed && state.visibleItems.isEmpty())) {
                     return@combine null
                 }
                 if (state.visibleItems !== indexedItems) {
                     indexedItems = state.visibleItems
-                    index = MediaBrowseIndex(state.visibleItems)
+                    val groups = if (state.selectedMenuItemId == CatalogMenuIds.FAVORITES) emptyMap() else state.movieVersions
+                    index = MediaBrowseIndex(state.visibleItems, groups, input.titleKeys)
                 }
                 val viewed = watched?.let { seen ->
                     buildSet {
                         seen.mapNotNullTo(this, String::toIntOrNull)
-                        state.progressByItemId.values.mapNotNullTo(this) { it.parentId?.toIntOrNull() }
+                        state.resumeItems.mapNotNullTo(this) { (it.parentId ?: it.itemId).toIntOrNull() }
                     }
                 }
-                val durations = if (kind == MediaKind.Movies) buildMap {
+                val durations = buildMap {
                     if (state.metadata.lastSuccessfulRefreshAt == runtimes.refreshedAt) putAll(runtimes.byId)
-                    for (progress in state.progressByItemId.values) {
-                        val id = progress.itemId.toIntOrNull() ?: continue
+                    for (progress in state.resumeItems) {
+                        val id = (progress.parentId ?: progress.itemId).toIntOrNull() ?: continue
                         movieRuntimeMillis(progress, get(id))?.let { put(id, it) }
                     }
-                } else emptyMap()
+                }
                 val selection = index.select(options, durations, viewed) { items ->
                     if (kind == MediaKind.Movies && state.selectedMenuItemId != CatalogMenuIds.FAVORITES) {
                         movieDiscoveryPosters(items, state.movieVersions)
@@ -486,9 +533,13 @@ open class MediaViewModel(
                         )
                     }
                     MediaKind.Series -> repository.seriesDetails(item).let { details ->
+                        val resume = resumeId?.let { id -> details.episodes.firstOrNull { it.id == id } }
+                        val episode = if (resumeId == null) details.episodes.firstOrNull() else resume
+                        val millis = episode?.durationSeconds?.takeIf { it in 120..(Long.MAX_VALUE / 1_000L) }?.times(1_000L)
                         MediaFocusDetails(
                             details.plot, details.releaseDate, details.genre, details.backdropUrl,
-                            resumeEpisode = resumeId?.let { id -> details.episodes.firstOrNull { it.id == id } },
+                            duration = movieDurationLabel(millis)?.let { "Ép. $it" },
+                            durationMillis = millis, resumeEpisode = resume,
                         )
                     }
                 }
@@ -846,5 +897,7 @@ private class MediaCatalogIndex(val categories: List<MediaCategory>, catalog: Me
         val versions: Map<Int, List<MediaItem>>,
     )
 }
+
+private data class BrowseInput(val state: MediaUiState, val titleKeys: Map<Int, String> = emptyMap())
 
 private data class BrowseRuntimes(val refreshedAt: Long?, val byId: Map<Int, Long>)
