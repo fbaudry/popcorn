@@ -491,22 +491,25 @@ private fun MediaGrid(
         verticalArrangement = Arrangement.spacedBy(mediaGridRowSpacing),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 20.dp),
-        modifier = modifier.fillMaxHeight().exitLeftToCatalogSidebar(onExitLeft).semantics {
-            if (showSkeleton) contentDescription = "Chargement des films"
-        },
+        modifier = modifier
+            .fillMaxHeight()
+            .mediaGridNavigation(gridState)
+            .exitLeftToCatalogSidebar(onExitLeft)
+            .semantics { if (showSkeleton) contentDescription = "Chargement des films" },
     ) {
         if (showSkeleton) {
             items(24, key = { "movie-placeholder-$it" }) {
                 MovieCardSkeleton()
             }
         }
-        itemsIndexed(items, key = { _, item -> "${item.kind.storageKey}-${item.id}" }) { _, item ->
+        itemsIndexed(items, key = { _, item -> "${item.kind.storageKey}-${item.id}" }) { index, item ->
             MediaCard(
                 item = item,
                 catalogRevision = catalogRevision,
                 isFavorite = item.id in favoriteItemIds,
                 progress = progressByMediaId[item.id.toString()],
-                modifier = if (item.id == restoreItemId) Modifier.focusRequester(restoreRequester) else Modifier,
+                modifier = Modifier.mediaGridCell(index)
+                    .then(if (item.id == restoreItemId) Modifier.focusRequester(restoreRequester) else Modifier),
                 onItemSelected = onItemSelected,
                 onFocusGained = { onFocusedItem(item) },
                 onFavoriteToggled = onFavoriteToggled,

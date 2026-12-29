@@ -213,6 +213,11 @@ and the remote's media keys:
 1. Switch between Accueil, Direct, Films, and Séries. Each catalog keeps its filter, query,
    sidebar position, and grid position. Open a card after scrolling and return;
    the original card should receive focus without reopening the keyboard.
+   In Films and Séries, choose a card in the last column with six full rows
+   below it. Press Down six times in a burst, then Up six times. The column
+   should stay fixed and the original card should regain focus. Repeat slowly
+   and check that Up from the top row and Left from the first column still exit
+   the grid. A shorter last row should focus its last available card.
 2. From each catalog, open the magnifying glass and search a known title with
    the on-screen keys. Expand a restricted search and verify the entered text
    survives. Select a result below the fold. Back should restore it, then the
