@@ -6,6 +6,8 @@ Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut r
 - **Guide TV** utilise la dernière chaîne enregistrée du profil, puis les chaînes vues dans la session et les premières stations du catalogue. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
 - **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
 
+Le zoom des boutons, des logos de chaînes et des affiches de la dernière rangée garde leur bord inférieur aligné. Une affiche seule grandit moins pour laisser le titre visible.
+
 ## Depuis « Tout voir »
 
 La grille part des miniatures de « Tout voir ». Le déploiement dure 613 ms et le retour 467 ms à vitesse normale. La touche Retour et la remontée depuis les filtres retrouvent la carte d’origine. Une nouvelle pression pendant la transition inverse le mouvement depuis sa position courante. Le réglage système qui désactive les animations est respecté.

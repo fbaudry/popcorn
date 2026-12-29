@@ -299,7 +299,12 @@ internal fun HomeScreen(
                                                     card ?: HomeCard.More(AppSection.Movies),
                                                     targetModifier(cell).weight(1f).fillMaxHeight(),
                                                     cells.size == 1,
-                                                    pivot = if (picks.size == 3 && y > 0) TransformOrigin(x.toFloat(), .5f) else TransformOrigin.Center,
+                                                    fullHeight = navigation.columns[2].size == 1,
+                                                    pivot = when {
+                                                        y != navigation.columns[2].lastIndex -> TransformOrigin.Center
+                                                        picks.size == 3 -> TransformOrigin(x.toFloat(), 1f)
+                                                        else -> BottomCenter
+                                                    },
                                                 ) { if (card != null) onDetails(card.item) else enter(2) }
                                             }
                                         }

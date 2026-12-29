@@ -48,6 +48,7 @@ import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 
+internal val BottomCenter = TransformOrigin(.5f, 1f)
 internal val Honey = Color(0xFFFFDF9F)
 internal val TileBase = Color(0xFF202633)
 internal val Shade = Brush.verticalGradient(0f to Color.Transparent, .43f to Color(0x33040912), 1f to Color(0xFA050813))
@@ -96,7 +97,10 @@ internal fun HomeButton(
                     if (focused) {
                         val edge = 2.dp.toPx().coerceAtLeast(1f)
                         drawRect(Color(0x44FFDBA7), style = Stroke(edge * 3f))
-                        drawRect(Color(0xFFF0F5FF), style = Stroke(edge))
+                        if (pivot.pivotFractionY == 1f) {
+                            drawRect(Color(0xFFF0F5FF), Offset(edge / 2, edge / 2),
+                                Size(size.width - edge, size.height - edge), style = Stroke(edge))
+                        } else drawRect(Color(0xFFF0F5FF), style = Stroke(edge))
                     }
                 }
                 .clickable(role = Role.Button, onClick = onClick),
@@ -152,12 +156,15 @@ internal fun HomePoster(
     wide: Boolean,
     shelf: HomeShelf? = null,
     paired: Boolean = false,
+    fullHeight: Boolean = false,
     pivot: TransformOrigin = TransformOrigin.Center,
     onClick: () -> Unit,
 ) {
     val rail = shelf != null
     val zoom = when {
         rail -> 1.061f
+        // Leave room above a bottom-anchored tile, including the single full-height poster.
+        fullHeight -> 1.026f
         pivot != TransformOrigin.Center -> 1.055f
         wide -> 1.052f
         else -> 1.071f
