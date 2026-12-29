@@ -1,0 +1,43 @@
+name: Signaler un bug
+description: Explique comment reproduire un problème sur ta TV ou ton émulateur.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vérifie si le problème a déjà été signalé. Décris un seul bug par issue.
+        Cette page est publique. Ne partage aucun secret, identifiant, détail de compte ou lien de flux. Masque les données privées sur les captures et dans les journaux.
+  - type: input
+    id: plateforme
+    attributes:
+      label: Appareil et version du système
+      placeholder: Fire TV Stick 4K sous Fire OS 7
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version de Popcorn
+      description: Indique la version installée. Si tu as aussi testé le code public, précise la branche et le commit.
+    validations:
+      required: true
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Comment reproduire le problème ?
+      description: Précise l’écran de départ et les touches utilisées, dans l’ordre.
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Quel résultat attendais-tu ?
+    validations:
+      required: true
+  - type: textarea
+    id: observe
+    attributes:
+      label: Que s’est-il passé à la place ?
+      description: Précise si le problème se produit à chaque essai.
+    validations:
+      required: true

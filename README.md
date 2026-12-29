@@ -70,6 +70,10 @@ Popcorn is an IPTV player for Android TV and Fire TV. Browse live channels, movi
 
 </details>
 
+## Contribuer
+
+Une idée ou un bug à signaler ? [Propose un sujet](https://github.com/fbaudry/popcorn/issues/new/choose). Pour participer au développement, consulte les sujets [À prendre](https://github.com/fbaudry/popcorn/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22%20no%3Aassignee) et le [guide de contribution](CONTRIBUTING.md).
+
 ## Développement
 
 Cette page présente la [dernière version publiée](https://github.com/fbaudry/popcorn/releases/latest). Les sources de `main` peuvent correspondre à une version antérieure.
