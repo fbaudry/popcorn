@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.selected
@@ -167,15 +168,21 @@ internal fun ColumnScope.DiscoveryDeck(
     }
     Row(Modifier.fillMaxWidth().height(54.5.dp), horizontalArrangement = Arrangement.spacedBy(HomeGap)) {
         TurnButton(if (mood == Mood.Any) "Mon envie" else mood.label,
-            target(HomeTarget.Mood).weight(1f).fillMaxHeight(), onChoose)
-        TurnButton("Autre idée", target(HomeTarget.Shuffle).weight(1f).fillMaxHeight(), onSwap, shuffle = true)
+            target(HomeTarget.Mood).weight(1f).fillMaxHeight(), onChoose, pivot = BottomCenter)
+        TurnButton("Autre idée", target(HomeTarget.Shuffle).weight(1f).fillMaxHeight(), onSwap, shuffle = true, pivot = BottomCenter)
     }
 }
 
 @Composable
-private fun TurnButton(label: String, modifier: Modifier, onClick: () -> Unit, shuffle: Boolean = false) {
+private fun TurnButton(
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    shuffle: Boolean = false,
+    pivot: TransformOrigin = TransformOrigin.Center,
+) {
     var focused by remember { mutableStateOf(false) }
-    HomeButton(modifier.onFocusChanged { focused = it.isFocused }, onClick, zoom = 1.057f) {
+    HomeButton(modifier.onFocusChanged { focused = it.isFocused }, onClick, zoom = 1.057f, pivot = pivot) {
         val ink = if (focused) FocusText else TextPrimary
         Row(
             Modifier.fillMaxSize().background(if (focused) TextPrimary else Color(0xFF272938)),

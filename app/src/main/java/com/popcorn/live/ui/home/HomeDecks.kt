@@ -149,7 +149,7 @@ internal fun ColumnScope.GuideDeck(
             channels.forEachIndexed { index, channel ->
                 HomeButton(
                     target(stations[index]).weight(1f).fillMaxHeight(),
-                    { play(channel) }, zoom = 1.104f,
+                    { play(channel) }, zoom = 1.104f, pivot = BottomCenter,
                 ) {
                     ChannelLogo(
                         channel.name, channel.streamIcon,
