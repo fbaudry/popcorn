@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -62,7 +61,6 @@ import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.LiveRed
 import com.popcorn.live.ui.theme.Obsidian
-import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -98,6 +96,8 @@ data class LiveChannelControls(
     val isFavorite: Boolean = false,
     val onFavoriteToggled: (() -> Unit)? = null,
     val onSearch: (() -> Unit)? = null,
+    val favorites: List<LiveZapChannel> = emptyList(),
+    val onFavoriteSelected: (Int) -> Unit = {},
 )
 
 data class LiveZapChannel(
@@ -147,37 +147,6 @@ internal fun PlayerHeading(label: String, title: String) {
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(title, color = TextPrimary, style = MaterialTheme.typography.displayMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-internal fun PlayerShortcutGuide(isLive: Boolean, canZap: Boolean, canFavorite: Boolean) {
-    Row(
-        Modifier.playerScrim(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (canZap) {
-            PlayerShortcut("↑", "Chaîne précédente")
-            PlayerShortcut("↓", "Chaîne suivante")
-        }
-        if (isLive) {
-            PlayerShortcut("← →", "Ouvrir le menu")
-            if (canFavorite) PlayerShortcut("Maintenir OK", "Favoris")
-        } else {
-            PlayerShortcut("↑ ↓ ← →", "Ouvrir le menu")
-            PlayerShortcut("OK", "Lecture / pause")
-        }
-        PlayerShortcut("Retour", "Quitter le lecteur")
-    }
-}
-
-@Composable
-private fun PlayerShortcut(key: String, description: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(key, color = TextPrimary, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-            modifier = Modifier.background(SurfaceHigh).padding(horizontal = 6.dp, vertical = 4.dp))
-        Text(description, color = TextSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -299,6 +268,7 @@ internal fun LivePlaybackOverlay(
             }
             if (onTrackSelection != null) TracksCommand(onTrackSelection, Modifier.focusRequester(tracksFocus))
         }
+        FavoriteStrip(controls)
     }
 }
 

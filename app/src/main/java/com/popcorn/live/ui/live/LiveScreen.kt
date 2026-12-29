@@ -130,6 +130,8 @@ internal fun LiveScreen(
     onLoadProgrammeWindow: (List<Int>) -> Unit = {},
     openGuideRequested: Boolean = false,
     onGuideRequestConsumed: () -> Unit = {},
+    guideAnchor: LiveGuideAnchor? = null,
+    onAnchorConsumed: () -> Unit = {},
     onGuideSearch: ((menuId: String, label: String) -> Unit)? = null,
 ) {
     var guideOpen by rememberSaveable { mutableStateOf(false) }
@@ -150,17 +152,21 @@ internal fun LiveScreen(
     if (guideOpen || openGuideRequested) {
         BackHandler(visible, onBack = closeGuide)
         surfaces.SaveableStateProvider("guide") {
-            LiveGuideScreen(
-                state = state,
-                guides = programmeGuides,
-                visible = visible,
-                onMenuItemSelected = onMenuItemSelected,
-                onLoadWindow = onLoadProgrammeWindow,
-                onChannelSelected = onChannelSelected,
-                onFavoriteToggled = onFavoriteToggled,
-                onBack = closeGuide,
-                onSearch = onGuideSearch,
-            )
+            com.popcorn.live.ui.theme.TvCanvas {
+                LiveGuideScreen(
+                    requestedAnchor = guideAnchor,
+                    onAnchorConsumed = onAnchorConsumed,
+                    state = state,
+                    guides = programmeGuides,
+                    visible = visible,
+                    onMenuItemSelected = onMenuItemSelected,
+                    onLoadWindow = onLoadProgrammeWindow,
+                    onChannelSelected = onChannelSelected,
+                    onFavoriteToggled = onFavoriteToggled,
+                    onBack = closeGuide,
+                    onSearch = onGuideSearch,
+                )
+            }
         }
     } else {
         surfaces.SaveableStateProvider("grid") {

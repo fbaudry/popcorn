@@ -10,11 +10,9 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,9 +28,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -80,23 +75,20 @@ import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.ui.components.ChannelLogo
+import com.popcorn.live.ui.components.cinemaTileFocus
+import com.popcorn.live.ui.components.PopcornBrand
+import androidx.compose.ui.text.font.FontWeight
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
-import com.popcorn.live.ui.theme.AccentDeep
 import com.popcorn.live.ui.theme.FocusSurface
-import com.popcorn.live.ui.theme.LiveRed
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.OutlineGhost
 import com.popcorn.live.ui.theme.PopcornMotion
-import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.SurfaceLow
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -159,12 +151,13 @@ internal fun LiveGuideScreen(
     onFavoriteToggled: (LiveChannel) -> Unit,
     onBack: () -> Unit,
     onSearch: ((menuId: String, label: String) -> Unit)?,
+    requestedAnchor: LiveGuideAnchor? = null,
+    onAnchorConsumed: () -> Unit = {},
 ) {
     val channels = state.visibleChannels
     var selectedId by rememberSaveable { mutableStateOf(state.firstPlayableChannelId) }
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     val row = channels.liveRowIndex(selectedId, selectedIndex)
-    val channel = channels.getOrNull(row)
     val now = rememberProgrammeClock(null)
     var requestedFilter by rememberSaveable { mutableStateOf(state.selectedMenuItemId) }
     val filterIndex = state.menuItems.indexOfFirst { it.id == requestedFilter }.coerceAtLeast(0)
@@ -191,9 +184,20 @@ internal fun LiveGuideScreen(
             restoreRow = true
         }
     }
-    val day = remember((selectedTime ?: now) / GUIDE_STEP) {
-        SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(Date(selectedTime ?: now))
-            .replaceFirstChar { it.titlecase(Locale.FRANCE) }
+    LaunchedEffect(visible, requestedAnchor, state.selectedMenuItemId, channels) {
+        val anchor = requestedAnchor ?: return@LaunchedEffect
+        if (!visible) return@LaunchedEffect
+        requestedFilter = CatalogMenuIds.ALL
+        if (state.selectedMenuItemId == CatalogMenuIds.ALL && channels.isNotEmpty()) {
+            val index = channels.indexOfFirst { it.streamId == anchor.streamId }
+            if (index >= 0) {
+                selectedId = anchor.streamId
+                selectedIndex = index
+                selectedTime = anchor.atMillis
+            }
+            restoreRow = true
+            onAnchorConsumed()
+        }
     }
     fun openSearch(shortcut: Boolean) {
         searchByShortcut = shortcut
@@ -203,13 +207,17 @@ internal fun LiveGuideScreen(
     val canSearch = onSearch != null || search != null
     LaunchedEffect(visible, filter.id) {
         if (!visible) return@LaunchedEffect
-        onMenuItemSelected(filter.id)
+        onMenuItemSelected(if (requestedAnchor != null) CatalogMenuIds.ALL else filter.id)
     }
     LaunchedEffect(visible, filterIndex) {
         if (!visible) return@LaunchedEffect
         val items = snapshotFlow { rail.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
-        if (items.none { it.key == filter.id }) {
+        val selected = items.firstOrNull { it.key == filter.id }
+        if (selected == null) {
             rail.animateScrollToItem(filterIndex)
+        } else {
+            val middle = rail.layoutInfo.viewportSize.width * .47f
+            rail.animateScrollBy(selected.offset + selected.size / 2f - middle, tween(320, easing = PopcornMotion.Easing))
         }
     }
     LaunchedEffect(visible, search?.restoreFocus) {
@@ -238,41 +246,35 @@ internal fun LiveGuideScreen(
                 onShortPress = { focusManager.moveFocus(FocusDirection.Up) },
                 onLongPress = { openSearch(shortcut = true) },
             )
-            .padding(horizontal = 56.dp, vertical = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 55.68.dp, vertical = 22.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().height(54.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            LiveGuideAction("Retour", onBack, Modifier.focusProperties { down = activeFilter },
-                icon = Icons.AutoMirrored.Rounded.ArrowBack)
-            Text("Guide TV", Modifier.weight(1f), style = MaterialTheme.typography.displayMedium, color = TextPrimary)
-            Text(day, color = TextSecondary, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            LiveGuideAction("Maintenant", {
-                selectedTime = null
-                restoreRow = true
-            }, Modifier.focusRequester(todayFocus).focusProperties { down = activeFilter })
-            if (channel != null) {
-                val favorite = state.favoriteSourceId(channel.streamId) != null
-                LiveGuideAction(
-                    if (favorite) "★" else "☆",
-                    { toggleFavorite(channel) },
-                    modifier = Modifier.focusProperties { down = activeFilter },
-                    description = "${favoriteActionLabel(favorite)} · ${catalogDisplayTitle(channel.name)}",
-                    foreground = if (favorite) LiveFavoriteColor else TextPrimary,
-                )
+            PopcornBrand(Modifier.width(168.dp).height(50.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                LiveGuideAction("↑  Accueil", onBack, Modifier.focusRequester(todayFocus).focusProperties { down = activeFilter })
             }
             if (canSearch) {
                 LiveGuideAction(
                     "Rechercher", { openSearch(shortcut = false) },
                     modifier = Modifier.then(search?.let { Modifier.focusRequester(it.focus) } ?: Modifier)
                         .focusProperties { down = activeFilter },
-                    icon = Icons.Rounded.Search,
                 )
             }
+            Text(programmeClockLabel(now), color = TextPrimary, fontSize = 21.sp)
         }
+        Spacer(Modifier.height(53.dp))
+        Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Guide TV", color = TextPrimary, style = MaterialTheme.typography.displayMedium,
+                fontSize = 46.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(27.dp))
+            Text(if (channels.isEmpty()) "0 chaîne" else "${row + 1} / ${channels.size}",
+                color = TextSecondary, fontSize = 18.sp)
+        }
+        Spacer(Modifier.height(19.dp))
         LazyRow(
             state = rail,
             modifier = Modifier.fillMaxWidth().focusGroup().onPreviewKeyEvent { event ->
@@ -280,7 +282,7 @@ internal fun LiveGuideScreen(
                 if (channels.isNotEmpty() || !filterReady) restoreRow = true
                 true
             },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             itemsIndexed(state.menuItems, key = { _, item -> item.id }) { index, item ->
                 val selected = item.id == filter.id
@@ -299,7 +301,7 @@ internal fun LiveGuideScreen(
                             up = todayFocus
                             if (index == 0) left = FocusRequester.Cancel
                             if (index == state.menuItems.lastIndex) right = FocusRequester.Cancel
-                        }.onFocusChanged { if (it.isFocused) requestedFilter = item.id },
+                        }.onFocusChanged { if (it.isFocused) { requestedFilter = item.id; selectedTime = null } },
                     selected = selected,
                 )
             }
@@ -376,8 +378,7 @@ private fun LiveGuideSchedule(
     var details by remember { mutableStateOf<Pair<LiveGuideAnchor, LiveProgramme>?>(null) }
     val channel = channels[row]
     val at = currentSelectedTime() ?: now
-    val start = at / GUIDE_STEP * GUIDE_STEP - GUIDE_STEP
-    val end = start + GUIDE_SPAN
+    var station by rememberSaveable { mutableStateOf(false) }
     val loadWindow by rememberUpdatedState(onLoadWindow)
     LaunchedEffect(visible, list, now / 60_000L) {
         if (!visible) return@LaunchedEffect
@@ -389,173 +390,107 @@ private fun LiveGuideSchedule(
         returnToRow = false
         onFocusRestored()
     }
-    val selectedSlot = liveGuideSlots(guides[channel.streamId]?.programmes.orEmpty(), start, end).first { it.contains(at) }
-    val headerWidth = 186.dp
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Chaînes", Modifier.width(headerWidth), color = TextSecondary, style = MaterialTheme.typography.titleMedium)
-            repeat((GUIDE_SPAN / GUIDE_STEP).toInt()) { step ->
-                Text(
-                    programmeClockLabel(start + step * GUIDE_STEP),
-                    modifier = Modifier.weight(1f),
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+    Column(modifier.padding(top = 21.dp)) {
+        Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(10.24.dp)) {
+            listOf("Chaînes" to .19f, "En ce moment" to .42f, "À suivre" to .3725f).forEach { (text, weight) ->
+                Text(text, Modifier.weight(weight), color = if (text == "En ce moment") TextPrimary else TextSecondary,
+                    fontSize = 17.8.sp, maxLines = 1)
             }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val rowHeight = ((maxHeight - 24.dp) / 5).coerceAtLeast(52.dp)
-            LazyColumn(
-                state = list,
-                modifier = Modifier.fillMaxWidth().drawWithContent {
-                    drawContent()
-                    if (now in start until end) {
-                        val x = headerWidth.toPx() + (size.width - headerWidth.toPx()) * ((now - start).toFloat() / GUIDE_SPAN)
-                        drawLine(LiveRed.copy(alpha = .78f), Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
-                        drawCircle(LiveRed, 4.dp.toPx(), Offset(x, 0f))
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxWidth().height(280.58.dp),
+        ) {
+            itemsIndexed(channels, key = { _, item -> item.streamId }) { index, item ->
+                val name = remember(item.name) { catalogDisplayTitle(item.name) }
+                val guide = guides[item.streamId]
+                val current = guide?.now(now)
+                val following = guide?.now(at)?.takeIf { at > now } ?: guide?.next(now)
+                var focused by remember { mutableStateOf(false) }
+                val favorite = isFavorite(item)
+                val toggle = { onFavoriteToggled(item) }
+                val activate = {
+                    val time = currentSelectedTime() ?: now
+                    val requested = guideDetailsAt(guide?.programmes.orEmpty(), time, now)
+                    when {
+                        station -> toggle()
+                        requested == null -> onChannelSelected(item)
+                        else -> details = LiveGuideAnchor(item.streamId, time) to requested
                     }
-                },
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                itemsIndexed(channels, key = { _, item -> item.streamId }) { index, item ->
-                    val name = catalogDisplayTitle(item.name)
-                    val guide = guides[item.streamId]
-                    val slots = remember(guide?.programmes, start) {
-                        liveGuideSlots(guide?.programmes.orEmpty(), start, end)
-                    }
-                    val slot = slots.first { it.contains(at) }
-                    val programme = slot.programme
-                    val playable = programme == null || slot.contains(now)
-                    var focused by remember { mutableStateOf(false) }
-                    val activate: () -> Unit = {
-                        // OK can follow a horizontal move before Compose has redrawn the row.
-                        val target = currentSelectedTime() ?: now
-                        val requested = guideDetailsAt(guide?.programmes.orEmpty(), target, now)
-                        if (requested == null) onChannelSelected(item)
-                        else {
-                            onTimeSelected(target)
-                            details = LiveGuideAnchor(item.streamId, target) to requested
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(70.145.dp)
+                        .then(if (index == row) Modifier.focusRequester(rowFocus) else Modifier)
+                        .focusProperties { if (index == 0) up = activeFilter }
+                        .onFocusChanged {
+                            focused = it.isFocused
+                            if (it.isFocused) onRowSelected(index)
                         }
-                    }
-                    val toggle: () -> Unit = { onFavoriteToggled(item) }
-                    // The row owns focus so that incoming EPG cells never replace the focus target.
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionLeft -> if (currentSelectedTime() == null) station = true else onTimeSelected(null)
+                                Key.DirectionRight -> if (station) station = false else {
+                                    val next = guide?.next(currentSelectedTime() ?: now)
+                                    if (next != null) onTimeSelected(next.startAtMillis)
+                                }
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            true
+                        }
+                        .onRemoteHold(Key.DirectionCenter, enabled = visible && focused,
+                            onShortPress = activate, onLongPress = toggle)
+                        .combinedClickable(role = Role.Button, indication = null, interactionSource = null,
+                            onClickLabel = if (station) favoriteActionLabel(favorite) else if (at == now) "Regarder" else "Détails",
+                            onLongClickLabel = favoriteActionLabel(favorite), onLongClick = toggle, onClick = activate)
+                        .semantics {
+                            contentDescription = listOfNotNull(name, "Favorite".takeIf { favorite },
+                                if (station) favoriteActionLabel(favorite) else current?.title ?: "Horaires indisponibles",
+                                following?.title).joinToString(" · ")
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(10.24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(
-                        Modifier.fillMaxWidth().height(rowHeight)
-                            .then(if (index == row) Modifier.focusRequester(rowFocus) else Modifier)
-                            .focusProperties { if (index == 0) up = activeFilter }
-                            .onFocusChanged {
-                                focused = it.isFocused
-                                if (focused) onRowSelected(index)
-                            }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                val direction = when (event.key) {
-                                    Key.DirectionLeft -> -1
-                                    Key.DirectionRight -> 1
-                                    else -> return@onPreviewKeyEvent false
-                                }
-                                val time = adjacentGuideTime(guide?.programmes.orEmpty(), currentSelectedTime() ?: now, now, direction)
-                                onTimeSelected(time.takeUnless { it == now })
-                                true
-                            }
-                            .onRemoteHold(
-                                Key.DirectionCenter, enabled = visible && focused,
-                                onShortPress = activate, onLongPress = toggle,
-                            )
-                            .combinedClickable(
-                                role = Role.Button, indication = null, interactionSource = null,
-                                onClickLabel = if (playable) "Regarder la chaîne" else "Détails",
-                                onLongClickLabel = favoriteActionLabel(isFavorite(item)),
-                                onLongClick = toggle, onClick = activate,
-                            )
-                            .semantics {
-                                contentDescription = listOfNotNull(
-                                    name, "Favorite".takeIf { isFavorite(item) },
-                                    programme?.title ?: "Horaires indisponibles", programme?.let(::programmeTimeRange),
-                                ).joinToString(" · ")
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.weight(.19f).height(60.54.dp).cinemaTileFocus(focused && station, 0.dp, 1f)
+                            .clearAndSetSemantics { },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
-                        Row(
-                            Modifier.width(headerWidth).padding(end = 12.dp).clearAndSetSemantics { },
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ChannelLogo(name, item.streamIcon, Modifier.width(56.dp).height(40.dp), contentPadding = 3.dp)
-                            Text(
-                                name, color = TextPrimary, style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                            )
-                            if (isFavorite(item)) {
-                                Text("★", color = LiveFavoriteColor, style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics { }) {
-                            val timelineWidth = maxWidth
-                            slots.forEach { cell ->
-                                val left = timelineWidth * ((cell.start - start).toFloat() / GUIDE_SPAN)
-                                val width = timelineWidth * ((cell.end - cell.start).toFloat() / GUIDE_SPAN)
-                                val active = focused && cell.contains(at)
-                                val background = when {
-                                    active -> AccentDeep
-                                    cell.contains(now) -> SurfaceHigh
-                                    else -> SurfaceLow
-                                }
-                                val scale by animateFloatAsState(
-                                    if (active) 1f else .98f,
-                                    tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing),
-                                    label = "Cellule du guide",
-                                )
-                                Column(
-                                    Modifier.offset(x = left).width(width).fillMaxHeight().padding(end = 3.dp)
-                                        .graphicsLayer {
-                                            scaleX = scale
-                                            scaleY = scale
-                                        }
-                                        .border(1.dp, if (active) FocusSurface.copy(alpha = .35f) else Color.Transparent)
-                                        .padding(1.dp).background(background)
-                                        .border(1.dp, if (active) FocusSurface else OutlineGhost)
-                                        .padding(horizontal = 9.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    if (width > 45.dp) {
-                                        Text(
-                                            cell.programme?.title ?: if (guide == null || guide.isLoading) "Chargement…" else "Horaires indisponibles",
-                                            color = TextPrimary, style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (width > 115.dp && cell.programme != null) {
-                                        Text(
-                                            programmeTimeRange(cell.programme), color = TextSecondary,
-                                            style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Text(if (favorite) "★" else "☆", color = if (favorite) LiveFavoriteColor else TextSecondary,
+                            fontSize = 24.sp)
+                        ChannelLogo(name, item.streamIcon, Modifier.width(55.dp).height(40.dp), contentPadding = 3.dp)
+                        Text(name, Modifier.weight(1f), color = TextPrimary, fontSize = 18.5.sp, lineHeight = 19.5.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(
+                        Modifier.weight(.42f).height(60.54.dp)
+                            .cinemaTileFocus(focused && !station && at == now, 0.dp, 1f)
+                            .background(Color(0xFF282F39)).drawWithContent {
+                                drawContent()
+                                if (current != null) drawRect(Color(0xFFACBCCF), Offset(0f, size.height - 3.dp.toPx()),
+                                    androidx.compose.ui.geometry.Size(size.width * current.progressAt(now), 3.dp.toPx()))
+                            }.padding(horizontal = 15.6.dp).clearAndSetSemantics { },
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(current?.title ?: if (guide?.isLoading == true) "Chargement…" else "Programme indisponible",
+                            color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = 19.5.sp, lineHeight = 22.sp)
+                        if (current != null) Text(programmeTimeRange(current), color = TextSecondary, fontSize = 15.sp,
+                            lineHeight = 18.sp, maxLines = 1)
+                    }
+                    Row(
+                        Modifier.weight(.3725f).height(60.54.dp)
+                            .cinemaTileFocus(focused && !station && at > now, 0.dp, 1f)
+                            .background(Color(0xFF1C2028)).padding(horizontal = 15.6.dp).clearAndSetSemantics { },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (following != null) Text(programmeClockLabel(following.startAtMillis), color = TextSecondary,
+                            fontSize = 18.sp)
+                        Text(following?.title ?: "—", color = Color(0xFFD8DFE8), fontSize = 19.sp, maxLines = 1,
+                            fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 42.dp),
-            horizontalArrangement = Arrangement.spacedBy(15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val programme = selectedSlot.programme
-            Text(
-                listOfNotNull(catalogDisplayTitle(channel.name), programme?.title).joinToString("   ·   "),
-                color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontSize = 19.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Text(
-                if (programme == null) "OK pour regarder la chaîne" else programmeTimeRange(programme) +
-                    if (selectedSlot.contains(now)) "   ·   OK pour regarder" else "   ·   OK pour les détails",
-                color = TextSecondary, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-            )
-
         }
     }
     val (anchor, programme) = details ?: return
@@ -636,13 +571,13 @@ internal fun LiveGuideAction(
     foreground: Color = TextPrimary,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         if (focused) 1f else .97f,
         tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing),
         label = "Commande du guide",
     )
     Box(
-        modifier.widthIn(min = 40.dp, max = 235.dp).heightIn(min = 38.dp)
+        modifier.widthIn(min = 40.dp, max = 235.dp).heightIn(min = 46.dp)
             .onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
             .semantics {
@@ -650,21 +585,18 @@ internal fun LiveGuideAction(
                 this.selected = selected
             }
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             }
             .border(1.dp, if (focused) FocusSurface.copy(alpha = .35f) else Color.Transparent)
             .padding(1.dp)
-            .background(if (selected) AccentDeep else SurfaceLow)
+            .background(if (selected) Color(0xFFD3DCE4) else Color(0x15FFFFFF))
             .border(1.dp, if (focused || selected) FocusSurface else OutlineGhost)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
+            .padding(horizontal = 19.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(21.dp), tint = foreground)
-        else Text(label, modifier = Modifier.clearAndSetSemantics { }, color = foreground, style = MaterialTheme.typography.titleMedium,
+        else Text(label, modifier = Modifier.clearAndSetSemantics { }, color = if (selected) Color(0xFF0D0E11) else foreground, fontSize = 19.sp, style = MaterialTheme.typography.titleMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
-private const val GUIDE_STEP = 30 * 60_000L
-private const val GUIDE_SPAN = 5 * GUIDE_STEP

@@ -19,8 +19,11 @@ class PlayerRemoteInputTest {
     }
 
     @Test
-    fun videoArrowsOpenTheMenuAndOkTogglesPlayback() {
-        for (key in listOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
+    fun onlyHorizontalArrowsOpenTheVideoMenuAndOkTogglesPlayback() {
+        for (key in listOf(Key.DirectionUp, Key.DirectionDown)) {
+            assertNull(hiddenPlayerCommand(key, isLive = false, canZap = false))
+        }
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
             assertEquals(HiddenPlayerCommand.OpenMenu, hiddenPlayerCommand(key, isLive = false, canZap = false))
         }
         assertEquals(HiddenPlayerCommand.ToggleVideo, hiddenPlayerCommand(Key.DirectionCenter, isLive = false, canZap = false))

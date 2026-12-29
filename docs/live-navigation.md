@@ -1,14 +1,24 @@
 # Guide TV et lecteur Android TV
 
-Dans **Direct**, ouvrez **Guide TV**. La rangée de filtres reprend les catégories disponibles du catalogue et comprend **Toutes** et **Favoris**. Gauche et droite parcourent les filtres. Bas descend dans la grille des horaires. Depuis une ligne, gauche et droite changent l'heure sélectionnée. **Maintenant** revient au programme en cours. OK regarde la chaîne si le programme est en cours ou si les horaires manquent. Pour un autre horaire, OK affiche les détails du programme. Retour depuis le lecteur restaure la ligne du guide.
+## À la télécommande
 
-Maintenez OK sur une chaîne ou utilisez l'étoile dans l'en-tête pour ajouter ou retirer cette chaîne des favoris. L'étoile pleine indique une chaîne favorite. La loupe et l'appui long sur Haut ouvrent la recherche dans le Direct avec le filtre courant. Un appui bref sur Haut remonte normalement. Retour rejoint l’écran depuis lequel le guide a été ouvert, Accueil ou grille du Direct.
+Choisir **Guide TV** ou descendre sous les quatre chaînes de l’accueil ouvre le guide. Les quatre lignes affichent la chaîne, le programme en cours et la suite. Les titres et les horaires viennent du guide du fournisseur. Une absence de données laisse la chaîne accessible.
 
-Le lecteur affiche ses raccourcis pendant 2,8 secondes lorsque la lecture est prête. En direct, Haut et Bas zappent quand la file contient plusieurs chaînes. Gauche, droite et OK ouvrent le menu. L'étoile et OK long gèrent le favori de la chaîne. La loupe du menu ouvre la recherche Direct quand l'action est disponible. En film ou en série, les flèches ouvrent le menu et OK met en pause ou reprend la lecture. Le menu garde les commandes de recul et d'avance de 10 secondes et la barre de position. Retour ferme le panneau actif ou quitte le lecteur si aucun panneau n'est ouvert.
+- **↑** remonte vers les catégories. **←** et **→** parcourent les filtres. **↓** rejoint les programmes. Un appui maintenu sur **↑** ouvre la recherche de la catégorie.
+- Sur le programme courant, **←** rejoint l’étoile de la chaîne. **OK** ajoute ou retire le favori. Maintenir **OK** sur la ligne offre le même raccourci. **→** depuis l’étoile revient au programme.
+- **OK** sur le programme courant lance le direct. **→** sélectionne le prochain programme disponible et **OK** affiche ses détails. **←** revient au direct. Un programme futur choisi dans les résultats de recherche ouvre le guide sur sa chaîne.
+- **Retour** ferme d’abord les détails, puis revient à l’écran qui a ouvert le guide.
+
+## Lecteur
+
+L’aide en haut de l’écran s’efface au bout de trois secondes ou dès l’ouverture des commandes. Elle indique les actions disponibles. En direct, **↑** et **↓** changent de chaîne si la file en contient plusieurs. **←** ou **→** ouvre les commandes. **↓** y rejoint les chaînes favorites du profil, par groupes visibles de cinq. En l’absence de favoris, un message explique comment les ajouter. Le menu garde les sources, les pistes et la recherche.
+
+Pour un film ou un épisode, **OK** commande la lecture ou la pause et les flèches horizontales ouvrent les commandes. Le menu conserve le saut de dix secondes.
 
 ## Vérification
 
-- Ouvrir le guide, parcourir des catégories hors écran, passer sur **Favoris** vide puis revenir à **Toutes**. Vérifier le retour vers la grille et ses positions de défilement.
-- Sur une chaîne avec programmes, changer d'heure, ouvrir un programme à venir puis revenir à la même cellule. Essayer aussi une chaîne sans horaires. Vérifier qu'une chaîne favorite peut être ajoutée et retirée sans lancer la lecture, y compris si c'est la dernière de la liste.
-- Presser brièvement Haut depuis deux lignes différentes, puis maintenir Haut. Vérifier que la recherche s'ouvre une seule fois dans la catégorie affichée. Fermer la recherche, retrouver la ligne et réessayer depuis la loupe.
-- Lancer la lecture avec une puis plusieurs chaînes dans la file. Contrôler l'aide, chaque flèche, OK, OK maintenu, l'étoile du menu et Retour. Tester la recherche depuis le menu puis le retour à la chaîne ouverte au départ. En VOD, vérifier la pause, la reprise, l'avance, le recul et les pistes audio.
+Sur un appareil de développement, essayer une catégorie vide, une chaîne sans horaire, un favori et un programme à venir. Vérifier aussi un passage rapide du direct au guide, puis à la recherche et au lecteur. Les tests de navigation utilisent des données synthétiques.
+
+```bash
+./gradlew :app:testDebugUnitTest --tests '*LiveRemoteTest' --tests '*LiveGuide*Test' --tests '*PlayerRemoteInputTest'
+```

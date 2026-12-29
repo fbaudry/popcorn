@@ -131,8 +131,8 @@ internal enum class HiddenPlayerCommand { PreviousChannel, NextChannel, OpenMenu
 
 internal fun hiddenPlayerCommand(key: Key, isLive: Boolean, canZap: Boolean): HiddenPlayerCommand? = when (key) {
     Key.DirectionLeft, Key.DirectionRight -> HiddenPlayerCommand.OpenMenu
-    Key.DirectionUp -> if (!isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.PreviousChannel.takeIf { canZap }
-    Key.DirectionDown -> if (!isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.NextChannel.takeIf { canZap }
+    Key.DirectionUp -> HiddenPlayerCommand.PreviousChannel.takeIf { isLive && canZap }
+    Key.DirectionDown -> HiddenPlayerCommand.NextChannel.takeIf { isLive && canZap }
     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.ToggleVideo
     else -> null
 }
@@ -480,11 +480,10 @@ fun PlayerScreen(
         if (waiting) {
             PlaybackLoadingOverlay(content, liveChannelControls, lineOnly = firstVideoFrame || !videoOnly)
         }
-        PlayerLayer(showShortcutGuide && canShowShortcutGuide, Modifier.align(Alignment.BottomCenter)) {
+        PlayerLayer(showShortcutGuide && canShowShortcutGuide, Modifier.align(Alignment.TopCenter)) {
             PlayerShortcutGuide(
                 isLive = isLive,
                 canZap = liveChannelControls?.canChangeChannel == true,
-                canFavorite = liveChannelControls?.onFavoriteToggled != null,
             )
         }
         val controlsSize = Modifier.onSizeChanged {
@@ -494,37 +493,39 @@ fun PlayerScreen(
         if (isLive) {
             val controls = checkNotNull(liveChannelControls)
             PlayerLayer(showLiveOverlay, Modifier.align(Alignment.BottomCenter)) {
-                LivePlaybackOverlay(
-                    content = content,
-                    controls = controls.copy(
-                        onPreviousChannel = {
-                            remoteInput.controlsFocus = PlayerControlsFocus.Previous
-                            controls.onPreviousChannel()
-                        },
-                        onNextChannel = {
-                            remoteInput.controlsFocus = PlayerControlsFocus.Next
-                            controls.onNextChannel()
-                        },
-                    ),
-                    isPlaying = wantsToPlay,
-                    onBack = onBack,
-                    canPause = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
-                    onTogglePlay = { player.playWhenReady = !player.playWhenReady },
-                    onTrackSelection = if (trackSelection.hasAvailableTracks) {
-                        { remoteInput.panel = PlayerPanel.Tracks }
-                    } else null,
-                    onOpenZapper = if (controls.zapChannels.size > 1) {
-                        { remoteInput.panel = PlayerPanel.Zapper }
-                    } else null,
-                    onOpenSources = if (controls.sources.size > 1) {
-                        { remoteInput.panel = PlayerPanel.Source }
-                    } else null,
-                    playFocus = livePlayFocus,
-                    initialFocus = remoteInput.controlsFocus,
-                    showOffer = showCatalogueTile,
-                    onOfferFocusChanged = { catalogueFocused = it },
-                    modifier = controlsSize,
-                )
+                com.popcorn.live.ui.theme.TvCanvas {
+                    LivePlaybackOverlay(
+                        content = content,
+                        controls = controls.copy(
+                            onPreviousChannel = {
+                                remoteInput.controlsFocus = PlayerControlsFocus.Previous
+                                controls.onPreviousChannel()
+                            },
+                            onNextChannel = {
+                                remoteInput.controlsFocus = PlayerControlsFocus.Next
+                                controls.onNextChannel()
+                            },
+                        ),
+                        isPlaying = wantsToPlay,
+                        onBack = onBack,
+                        canPause = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
+                        onTogglePlay = { player.playWhenReady = !player.playWhenReady },
+                        onTrackSelection = if (trackSelection.hasAvailableTracks) {
+                            { remoteInput.panel = PlayerPanel.Tracks }
+                        } else null,
+                        onOpenZapper = if (controls.zapChannels.size > 1) {
+                            { remoteInput.panel = PlayerPanel.Zapper }
+                        } else null,
+                        onOpenSources = if (controls.sources.size > 1) {
+                            { remoteInput.panel = PlayerPanel.Source }
+                        } else null,
+                        playFocus = livePlayFocus,
+                        initialFocus = remoteInput.controlsFocus,
+                        showOffer = showCatalogueTile,
+                        onOfferFocusChanged = { catalogueFocused = it },
+                        modifier = controlsSize,
+                    )
+                }
             }
             if (controls.sources.size > 1) {
                 PlayerLayer(showSources, Modifier.align(Alignment.CenterEnd), edge = 1) {
@@ -611,7 +612,6 @@ fun PlayerScreen(
     }
 }
 
-private const val SHORTCUT_GUIDE_MILLIS = 2_800L
 private const val LIVE_STOPPED_MESSAGE = "Direct interrompu"
 
 private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
