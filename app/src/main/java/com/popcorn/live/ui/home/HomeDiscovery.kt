@@ -1,11 +1,7 @@
 package com.popcorn.live.ui.home
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,14 +31,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.selected
@@ -51,14 +43,16 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.popcorn.live.R
 import com.popcorn.live.ui.media.rememberLoadedMediaCard
+import com.popcorn.live.ui.theme.Accent
 import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.theme.SurfaceLow
 import com.popcorn.live.ui.theme.TextPrimary
 
 private val TicketShade = Brush.verticalGradient(
-    0f to Color(0x28111426), .44f to Color(0x99090A15), 1f to Color(0xFF0A0A16),
+    0f to Obsidian.copy(.12f), .44f to Obsidian.copy(.60f), 1f to Obsidian,
 )
-private val RevealEase = CubicBezierEasing(.16f, .88f, .25f, 1f)
-private val MoodEase = CubicBezierEasing(.22f, .75f, .19f, 1f)
 
 private val Mood.artwork: Int get() = when (this) {
     Mood.Escape -> R.drawable.startup_coast
@@ -102,70 +96,47 @@ internal fun ColumnScope.DiscoveryDeck(
         else -> "Voir la fiche"
     }
     val reduced = reducedHomeMotion()
-    val cover = remember(ticket?.key, revealed) { Animatable(if (reduced) 1f else 0f) }
-    val title = remember(ticket?.key, revealed) { Animatable(if (reduced || !revealed) 1f else 0f) }
-    LaunchedEffect(cover) {
-        cover.animateTo(1f, if (revealed) tween(570, easing = RevealEase) else tween(400, easing = MoodEase))
-    }
-    LaunchedEffect(title) { title.animateTo(1f, tween(460, easing = LinearOutSlowInEasing)) }
-    HomeButton(target(HomeTarget.Ticket).fillMaxWidth().weight(1f), onTicket, zoom = 1.052f) { drift ->
+    val fade = homeTween()
+    val cover = remember(ticket?.key, revealed, reduced) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(cover) { if (!reduced) cover.animateTo(1f, fade) }
+    HomeButton(target(HomeTarget.Ticket).fillMaxWidth().weight(1f), onTicket) { drift ->
         Column(Modifier.fillMaxSize().background(TileBase)) {
             Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                 val image = if (revealed) ticket?.image ?: mood.artwork else mood.artwork
                 AsyncImage(image, null, Modifier.fillMaxSize().graphicsLayer {
-                    val progress = cover.value
-                    val extra = if (revealed) 1f - progress else 0f
-                    scaleX = drift.value * (1f + .22f * extra)
+                    scaleX = drift.value
                     scaleY = scaleX
-                    alpha = .18f + .82f * progress
-                    // Hardware blur is available from Android 12. Avoid software blur on older TVs.
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val radius = 6.dp.toPx() * extra
-                        renderEffect = if (radius > .1f) BlurEffect(radius, radius) else null
-                    }
+                    alpha = cover.value
                 }, contentScale = ContentScale.Crop)
-                Column(Modifier.fillMaxSize().background(TicketShade).padding(horizontal = 19.dp, vertical = 15.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                Column(Modifier.fillMaxSize().background(TicketShade).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Copy("✦  $clue", 15, Modifier.background(Color(0xDD121322)).padding(horizontal = 10.dp, vertical = 6.dp), Honey)
+                    Copy("✦  $clue", 15, Modifier.background(SurfaceLow).padding(horizontal = 10.dp, vertical = 6.dp), Accent)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.BottomStart) {
-                        Copy(copy, if (revealed) 35 else if (copy.length > 65) 22 else 25,
-                            Modifier.graphicsLayer {
-                                alpha = title.value
-                                translationY = 9.6.dp.toPx() * (1f - title.value)
-                            }, lines = if (revealed) 3 else 4,
+                        Copy(copy, if (revealed) 22 else 17,
+                            Modifier.graphicsLayer { alpha = cover.value }, lines = if (revealed) 2 else 4,
                         )
                     }
                     if (ticket != null) {
                         val (meta, end) = remember(ticket, now) { ticket.ticketTiming(now) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Copy(meta, 16, Modifier.weight(1f))
-                            if (end != null) Copy(end, 16, color = Honey)
+                            Copy(meta, 15, Modifier.weight(1f))
+                            if (end != null) Copy(end, 15, color = Accent)
                         }
                     }
                 }
             }
             Row(
-                Modifier.fillMaxWidth().height(53.dp).background(Gold).drawBehind {
-                    val ink = Color(0x504C310C)
-                    val cut = Color(0xFF161620)
-                    var x = 12.dp.toPx()
-                    while (x < size.width - 12.dp.toPx()) {
-                        drawLine(ink, Offset(x, 5.dp.toPx()), Offset(x + 6.dp.toPx(), 5.dp.toPx()), 2.dp.toPx())
-                        x += 11.dp.toPx()
-                    }
-                    drawCircle(cut, 10.dp.toPx(), Offset.Zero)
-                    drawCircle(cut, 10.dp.toPx(), Offset(size.width, 0f))
-                },
+                Modifier.fillMaxWidth().height(40.dp).background(Accent),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
             ) {
                 if (revealed) Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = FocusText)
-                Copy(action, 21, color = FocusText)
+                Copy(action, 16, color = FocusText)
             }
         }
     }
-    Row(Modifier.fillMaxWidth().height(54.5.dp), horizontalArrangement = Arrangement.spacedBy(HomeGap)) {
+    Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(HomeGap)) {
         TurnButton(if (mood == Mood.Any) "Mon envie" else mood.label,
             target(HomeTarget.Mood).weight(1f).fillMaxHeight(), onChoose)
         TurnButton("Autre idée", target(HomeTarget.Shuffle).weight(1f).fillMaxHeight(), onSwap, shuffle = true)
@@ -175,30 +146,30 @@ internal fun ColumnScope.DiscoveryDeck(
 @Composable
 private fun TurnButton(label: String, modifier: Modifier, onClick: () -> Unit, shuffle: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
-    HomeButton(modifier.onFocusChanged { focused = it.isFocused }, onClick, zoom = 1.057f) {
+    HomeButton(modifier.onFocusChanged { focused = it.isFocused }, onClick) {
         val ink = if (focused) FocusText else TextPrimary
         Row(
-            Modifier.fillMaxSize().background(if (focused) TextPrimary else Color(0xFF272938)),
+            Modifier.fillMaxSize().background(if (focused) Accent else SurfaceHighest),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (shuffle) Icon(Icons.Rounded.Refresh, null, tint = ink)
-            Copy(label, 18, color = ink)
+            Copy(label, 15, color = ink)
         }
     }
 }
 
 @Composable
 private fun MoodArt(mood: Mood, selected: Boolean, pair: Boolean, drift: State<Float>) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         AsyncImage(mood.artwork, null, Modifier.fillMaxSize().graphicsLayer {
             scaleX = drift.value
             scaleY = scaleX
         }, contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Shade))
-        Copy(mood.label, if (pair) 26 else 20, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+        Copy(mood.label, if (pair) 18 else 15, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
         if (selected) Icon(Icons.Rounded.Check, null,
-            Modifier.align(Alignment.TopEnd).padding(6.dp).background(TileBase), tint = Honey)
+            Modifier.align(Alignment.TopEnd).padding(6.dp).background(TileBase), tint = Accent)
     }
 }
 
@@ -214,21 +185,23 @@ internal fun nextMood(at: Int, dx: Int, dy: Int, pair: Boolean): Int = when {
 internal fun ColumnScope.MoodGrid(current: Mood, onPick: (Mood) -> Unit) {
     val targets = remember { List(5) { FocusRequester() } }
     var at by remember { mutableIntStateOf(ticketMoods.indexOf(current).takeIf { it in 0..3 } ?: 0) }
-    val entrance = remember { Animatable(.18f) }
-    LaunchedEffect(Unit) {
+    val reduced = reducedHomeMotion()
+    val fade = homeTween()
+    val entrance = remember(reduced) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(entrance) {
         withFrameNanos { }
         targets[at].requestFocus()
-        entrance.animateTo(1f, tween(400, easing = MoodEase))
+        if (!reduced) entrance.animateTo(1f, fade)
     }
     Column(
-        Modifier.fillMaxWidth().weight(1f).background(Color(0xF512141F)).padding(HomeGap)
+        Modifier.fillMaxWidth().weight(1f).background(SurfaceLow).padding(HomeGap)
             .onArrow { dx, dy ->
                 targets[nextMood(at, dx, dy, false)].requestFocus()
                 true
             },
         verticalArrangement = Arrangement.spacedBy(HomeGap),
     ) {
-        Copy("Envie de…", 27)
+        Copy("Envie de…", 20)
         repeat(2) { row ->
             Row(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = entrance.value },
                 horizontalArrangement = Arrangement.spacedBy(HomeGap),
@@ -244,7 +217,7 @@ internal fun ColumnScope.MoodGrid(current: Mood, onPick: (Mood) -> Unit) {
                 }
             }
         }
-        TurnButton("✦  Surprends-moi", Modifier.fillMaxWidth().height(56.dp).focusRequester(targets[4])
+        TurnButton("✦  Surprends-moi", Modifier.fillMaxWidth().height(40.dp).focusRequester(targets[4])
             .onFocusChanged { if (it.isFocused) at = 4 }, { onPick(Mood.Any) })
     }
 }
@@ -254,7 +227,9 @@ internal fun PairPicker(onDismiss: () -> Unit, onPick: (Mood, Mood) -> Unit) {
     val targets = remember { List(5) { FocusRequester() } }
     var first by remember { mutableStateOf<Mood?>(null) }
     var at by remember { mutableIntStateOf(0) }
-    val entrance = remember(first) { Animatable(0f) }
+    val reduced = reducedHomeMotion()
+    val fade = homeTween()
+    val entrance = remember(first, reduced) { Animatable(if (reduced) 1f else 0f) }
     fun back() {
         val initial = first
         if (initial == null) onDismiss()
@@ -264,29 +239,30 @@ internal fun PairPicker(onDismiss: () -> Unit, onPick: (Mood, Mood) -> Unit) {
         }
     }
     BackHandler { back() }
-    LaunchedEffect(first) {
+    LaunchedEffect(entrance) {
         withFrameNanos { }
         targets[at].requestFocus()
-        entrance.animateTo(1f, tween(290, easing = HomeScroll))
+        if (!reduced) entrance.animateTo(1f, fade)
     }
     Column(
-        Modifier.fillMaxSize().background(Color(0xFA0A0C15)).padding(bottom = 51.dp)
+        Modifier.fillMaxSize().background(Obsidian).padding(bottom = 51.dp)
             .onArrow { dx, dy ->
                 targets[nextMood(at, dx, dy, true)].requestFocus()
                 true
             },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
     ) {
-        Copy(if (first == null) "✦  À deux  ·  1 sur 2" else "✦  À deux  ·  2 sur 2  ·  Passe la télécommande", 21, color = Honey)
-        Copy(if (first == null) "De quoi as-tu envie ?" else "Et toi, de quoi as-tu envie ?", 44)
-        Row(Modifier.padding(vertical = 17.dp).graphicsLayer {
-            alpha = .3f + .7f * entrance.value
-            translationY = (1f - entrance.value) * 16.64.dp.toPx()
-        }, horizontalArrangement = Arrangement.spacedBy(23.8.dp)) {
+        Copy(if (first == null) "✦  À deux  ·  1 sur 2" else "✦  À deux  ·  2 sur 2  ·  Passe la télécommande", 17, color = Accent)
+        Copy(if (first == null) "De quoi as-tu envie ?" else "Et toi, de quoi as-tu envie ?", 30)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = LocalHomeLayout.current.inset)
+                .fillMaxHeight(.29f).graphicsLayer { alpha = entrance.value },
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             pairMoods.forEachIndexed { index, mood ->
                 HomeButton(
-                    Modifier.width(266.dp).height(206.6.dp).focusRequester(targets[index])
+                    Modifier.weight(1f).fillMaxHeight().focusRequester(targets[index])
                         .onFocusChanged { if (it.isFocused) at = index },
                     {
                         val a = first
@@ -295,12 +271,11 @@ internal fun PairPicker(onDismiss: () -> Unit, onPick: (Mood, Mood) -> Unit) {
                             at = 0
                         } else onPick(a, mood)
                     },
-                    zoom = 1.074f,
                 ) { drift -> MoodArt(mood, false, true, drift) }
             }
         }
         TurnButton(if (first == null) "←  Annuler" else "←  Modifier la première envie",
-            Modifier.width(345.dp).height(56.dp).focusRequester(targets[4])
+            Modifier.width(if (first == null) 140.dp else 285.dp).height(40.dp).focusRequester(targets[4])
                 .onFocusChanged { if (it.isFocused) at = 4 }, ::back)
     }
 }

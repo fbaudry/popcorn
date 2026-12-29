@@ -1,8 +1,6 @@
 package com.popcorn.live.ui.home
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,13 +24,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,16 +40,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import com.popcorn.live.ui.theme.Accent
 import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.PopcornMotion
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 
-internal val Honey = Color(0xFFFFDF9F)
-internal val TileBase = Color(0xFF202633)
-internal val Shade = Brush.verticalGradient(0f to Color.Transparent, .43f to Color(0x33040912), 1f to Color(0xFA050813))
-internal val Gold = Brush.horizontalGradient(listOf(Color(0xFFFFDEA5), Color(0xFFFFF0C7), Color(0xFFFFDA88)))
+// Compatibility aliases for the shared catalog controls.
+internal val Honey = Accent
+internal val TileBase = SurfaceHigh
+internal val Shade = Brush.verticalGradient(0f to Color.Transparent, .43f to Obsidian.copy(.24f), 1f to Obsidian.copy(.96f))
+internal val Gold: Brush = SolidColor(Accent)
 
 @Composable
 internal fun Copy(
@@ -64,77 +68,51 @@ internal fun Copy(
 ) {
     Text(
         text, modifier, style = MaterialTheme.typography.titleLarge, fontSize = size.sp,
-        lineHeight = (size * 1.12f).sp, letterSpacing = (-size * .035f).sp, fontWeight = weight,
+        lineHeight = (size * 1.12f).sp, letterSpacing = 0.sp, fontWeight = weight,
         color = color, maxLines = lines, overflow = TextOverflow.Ellipsis,
     )
 }
 
-private val StillArtwork = object : State<Float> { override val value = 1f }
-private val Rise = CubicBezierEasing(.24f, .62f, .22f, 1f)
-private val Glide = CubicBezierEasing(.2f, .8f, .23f, 1f)
+internal fun Modifier.homeFocusOutline(focused: Boolean): Modifier = drawWithContent {
+    drawContent()
+    if (focused && size.minDimension > 0f) {
+        val edge = 2.dp.toPx().coerceAtLeast(1f)
+        // The ring is immediate, outside the artwork layer, and does not change hit bounds.
+        drawRect(Accent.copy(.12f), style = Stroke(edge * 5f))
+        drawRect(Accent.copy(.24f), style = Stroke(edge * 3f))
+        val inside = Size((size.width - edge).coerceAtLeast(0f), (size.height - edge).coerceAtLeast(0f))
+        val origin = Offset(edge / 2, edge / 2)
+        drawRect(Obsidian, origin, inside, style = Stroke(edge * 1.7f))
+        drawRect(Accent, origin, inside, style = Stroke(edge))
+    }
+}
 
 @Composable
 internal fun HomeButton(
     modifier: Modifier,
     onClick: () -> Unit,
-    zoom: Float = 1.061f,
-    pivot: TransformOrigin = TransformOrigin.Center,
+    zoom: Float = PopcornMotion.ARTWORK_FOCUS_SCALE,
+    @Suppress("UNUSED_PARAMETER") pivot: TransformOrigin = TransformOrigin.Center,
     content: @Composable BoxScope.(State<Float>) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val reduced = reducedHomeMotion()
-    val scale = animateFloatAsState(
-        if (focused && !reduced) zoom else 1f,
-        tween(if (focused) 385 else 308, easing = if (focused) Rise else Glide), label = "Home focus",
-    )
-    if (compactHomeLayers) {
-        Box(
-            modifier.onFocusChanged { focused = it.isFocused }
-                .graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = pivot }
-                .drawWithContent {
-                    drawContent()
-                    if (focused) {
-                        val edge = 2.dp.toPx().coerceAtLeast(1f)
-                        drawRect(Color(0x44FFDBA7), style = Stroke(edge * 3f))
-                        drawRect(Color(0xFFF0F5FF), style = Stroke(edge))
-                    }
-                }
-                .clickable(role = Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) { content(StillArtwork) }
-        return
-    }
-    val glow = animateFloatAsState(if (focused) 1f else 0f, tween(170), label = "Home outline")
     val drift = animateFloatAsState(
-        if (focused && !reduced) 1.023f else 1f, tween(520, easing = Glide), label = "Home artwork",
+        if (focused && !reducedHomeMotion()) zoom.coerceIn(1f, PopcornMotion.ARTWORK_FOCUS_SCALE) else 1f,
+        homeTween(PopcornMotion.FOCUS_MILLIS), label = "Home artwork",
     )
     Box(
-        modifier.onFocusChanged { focused = it.isFocused }.zIndex(if (focused) 1f else 0f)
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = pivot }
+        modifier.onFocusChanged { focused = it.isFocused }.homeFocusOutline(focused)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) { content(drift) }
-        // The small overlay is redrawn independently of text, logos and artwork.
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = glow.value }.drawBehind {
-            val edge = 2.dp.toPx().coerceAtLeast(1f)
-            for (i in 1..5) {
-                val d = edge * i
-                drawRect(Color(0xFFFFDBA7), Offset(-d, -d), Size(size.width + d * 2, size.height + d * 2),
-                    alpha = .28f / i, style = Stroke(edge * 1.5f))
-            }
-            drawRect(Color(0xFFF0F5FF), Offset(edge / 2, edge / 2),
-                Size(size.width - edge, size.height - edge), style = Stroke(edge))
-        })
-    }
+    ) { content(drift) }
 }
 
 @Composable
 internal fun Artwork(image: String?, modifier: Modifier = Modifier, drift: State<Float>? = null) {
-    Box(modifier.fillMaxSize().background(TileBase)) {
+    Box(modifier.fillMaxSize().clipToBounds().background(TileBase)) {
         if (!image.isNullOrBlank()) {
             AsyncImage(
-                image, null, Modifier.fillMaxSize().then(if (drift == null || drift === StillArtwork) Modifier else Modifier.graphicsLayer {
+                image, null, Modifier.fillMaxSize().then(if (drift == null) Modifier else Modifier.graphicsLayer {
                     scaleX = drift.value
                     scaleY = scaleX
                 }),
@@ -156,28 +134,22 @@ internal fun HomePoster(
     onClick: () -> Unit,
 ) {
     val rail = shelf != null
-    val zoom = when {
-        rail -> 1.061f
-        pivot != TransformOrigin.Center -> 1.055f
-        wide -> 1.052f
-        else -> 1.071f
-    }
-    HomeButton(modifier, onClick, zoom, pivot) { drift ->
+    HomeButton(modifier, onClick, pivot = pivot) { drift ->
         if (card is HomeCard.More && shelf != null && shelf.doorwayCards.isNotEmpty()) {
             Doorway(shelf, drift)
             return@HomeButton
         }
         val door = card == HomeCard.Pairing || card is HomeCard.More || card == HomeCard.Browse
-        if (door) Box(Modifier.fillMaxSize().background(Gold)) else Artwork(card.image, drift = drift)
-        if (paired) Copy("✦  Votre film", 14, Modifier.align(Alignment.TopStart).padding(10.dp).background(Gold).padding(6.dp), FocusText)
+        if (door) Box(Modifier.fillMaxSize().background(Accent)) else Artwork(card.image, drift = drift)
+        if (paired) Copy("✦  Votre film", 14, Modifier.align(Alignment.TopStart).padding(10.dp).background(Accent).padding(6.dp), FocusText)
         Column(
             Modifier.align(if (door) Alignment.Center else Alignment.BottomStart)
-                .padding(if (wide) 14.dp else 11.dp),
+                .padding(if (wide) 12.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Copy(card.title, if (wide && !rail) 26 else 20,
-                color = if (door) FocusText else TextPrimary, lines = if (rail) 2 else 3)
-            Copy(card.caption, if (wide && !rail) 18 else 15, color = if (door) FocusText else TextSecondary, weight = FontWeight.Medium)
+            Copy(card.title, if (wide && !rail) 20 else 17,
+                color = if (door) FocusText else TextPrimary, lines = 2)
+            Copy(card.caption, 15, color = if (door) FocusText else TextSecondary, weight = FontWeight.Medium)
             if (card is HomeCard.Resume && card.progress.durationMillis > 0) {
                 ProgressLine(card.progress.positionMillis.toFloat() / card.progress.durationMillis)
             }
@@ -192,30 +164,31 @@ internal fun miniatures(cards: List<HomeCard>): List<HomeCard> =
 internal fun Doorway(shelf: HomeShelf, focus: State<Float>? = null) {
     val cards = shelf.doorwayCards
     val tiles = remember(cards) { miniatures(cards) }
-    Row(Modifier.fillMaxSize().background(Gold).padding(horizontal = 18.dp, vertical = 19.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    Row(Modifier.fillMaxSize().background(Accent).padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.fillMaxWidth(.475f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val rows = if (tiles.size == 3) listOf(tiles.take(1), tiles.drop(1)) else tiles.chunked(2)
-            rows.forEachIndexed { y, row ->
+            rows.forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEachIndexed { x, card ->
-                        Box(Modifier.weight(1f).fillMaxHeight().graphicsLayer {
-                            val delta = ((focus?.value ?: 1f) - 1f) * 2.17f
-                            translationX = if (row.size == 1) 0f else size.width * delta * (2 * x - 1)
-                            translationY = if (rows.size == 1) 0f else size.height * delta * (2 * y - 1)
-                        }.background(Color(0xFF5D4B37))) {
-                            if (card.image != null) AsyncImage(card.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    row.forEach { card ->
+                        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(SurfaceHighest)) {
+                            if (card.image != null) AsyncImage(
+                                card.image, null, Modifier.fillMaxSize().graphicsLayer {
+                                    scaleX = focus?.value ?: 1f
+                                    scaleY = scaleX
+                                }, contentScale = ContentScale.Crop,
+                            )
                         }
                     }
                 }
             }
         }
         Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            Copy("→", 30, color = FocusText)
+            Copy("→", 22, color = FocusText)
             Column {
-                Copy("Tout voir", 23, color = FocusText)
-                Copy(shelf.doorwayCaption, 17, color = Color(0xFF594024), weight = FontWeight.Medium)
+                Copy("Tout voir", 17, color = FocusText)
+                Copy(shelf.doorwayCaption, 14, color = FocusText, weight = FontWeight.Medium)
             }
         }
     }
@@ -223,7 +196,7 @@ internal fun Doorway(shelf: HomeShelf, focus: State<Float>? = null) {
 
 @Composable
 internal fun ProgressLine(value: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(.32f))) {
-        Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(4.dp).background(Honey))
+    Box(modifier.fillMaxWidth().height(4.dp).background(OutlineGhost)) {
+        Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).height(4.dp).background(Accent))
     }
 }

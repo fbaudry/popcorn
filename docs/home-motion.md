@@ -17,7 +17,11 @@ Une série utilise la durée de la saison 1, épisode 1. Une reprise conserve l�
 
 La mosaïque transmet la position de la fenêtre vidéo. En descendant dans les rangées, un aperçu déjà prêt peut rester attaché pendant 900 ms pour finir le mouvement. Revenir d’une collection aux rangées masquées derrière elle ne redémarre pas de décodeur. La remontée vers la mosaïque réactive la fenêtre.
 
-Le gabarit suit la largeur de l’écran, avec 1 280 × 720 comme référence. Le focus est lu localement. Le guide et l’aperçu de la dernière colonne latérale restent prêts. Un passage rapide ne déclenche pas la préparation des rangées complètes. Les déplacements de la mosaïque, de l’aperçu et des rangées utilisent des couches distinctes et un temps commun réversible de 555 ms. Le profil de rendu jusqu’à Android 10 réduit les couches imbriquées en conservant le zoom externe et le contour. Le flou matériel du billet exige Android 12. Les versions antérieures utilisent le zoom et un fondu. Le réglage système qui désactive les animations désactive également la pulsation du direct.
+La [charte TV](../DESIGN.md) s’applique à la mosaïque, au billet et aux rangées. L’accueil utilise la densité de l’application à 85 % et la taille de texte système. Chaque colonne garde sa place. Les titres de rubrique sont en Geist 30 sp, le texte courant en 15 sp. Une affiche réserve au plus deux lignes à son titre. Les logos sont cadrés sur fond charbon, avec un bandeau opaque pour le nom de la chaîne.
+
+Le contour argent apparaît dès le changement de focus. Les commandes et les libellés restent fixes. Seule l’image peut grandir de 2 % en 120 ms. Les panneaux se fondent en 115 ms. Les durées et la courbe proviennent de `PopcornMotion`. Les animations sont désactivées quand le réglage système est à zéro.
+
+Le guide et l’aperçu de la dernière colonne latérale restent prêts. Un passage rapide ne déclenche pas la préparation des rangées complètes. La télécommande reste utilisable pendant les transitions.
 
 Depuis la racine du dépôt, exécuter les tests de l’accueil.
 
@@ -25,4 +29,4 @@ Depuis la racine du dépôt, exécuter les tests de l’accueil.
 ./gradlew --max-workers=2 :app:testDebugUnitTest --tests 'com.popcorn.live.ui.home.*'
 ```
 
-Le parcours Robolectric couvre les API 28 et 35, le billet, les deux choix d’envie, les retours, la mémorisation des rangées et l’absence de lecture réseau au focus. Il utilise un faux accès aux durées. Sur appareil, contrôler aussi le cadrage du flux, les changements rapides de sens, le coût des animations, les titres longs, les différentes tailles de texte et le retour depuis une fiche ou une collection.
+Les tests de géométrie vérifient les marges et le cadrage de la vidéo en 960 × 540, 1 280 × 720 et 1 920 × 1 080. Un test de focus vérifie que le bouton et son voisin gardent leurs dimensions. Le parcours Robolectric couvre les API 28 et 35, le billet, les deux choix d’envie, les retours, la mémorisation des rangées et l’absence de lecture réseau au focus. Il utilise un faux accès aux durées. Sur appareil, contrôler aussi le cadrage du flux, les changements rapides de sens, le coût des animations, les titres longs, les différentes tailles de texte et le retour depuis une fiche ou une collection.

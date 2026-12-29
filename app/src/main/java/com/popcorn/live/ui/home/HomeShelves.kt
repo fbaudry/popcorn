@@ -2,7 +2,6 @@ package com.popcorn.live.ui.home
 
 import android.view.KeyEvent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.text.font.FontWeight
-import com.popcorn.live.catalog.LiveProgramme
-import com.popcorn.live.ui.live.programmeClockLabel
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -31,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -44,11 +39,20 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.LiveProgrammeGuide
+import com.popcorn.live.ui.live.programmeClockLabel
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
+import com.popcorn.live.ui.theme.Accent
 import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.PopcornMotion
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 
 internal fun Modifier.onArrow(move: (Int, Int) -> Boolean) = onPreviewKeyEvent {
@@ -63,7 +67,7 @@ internal fun Modifier.onArrow(move: (Int, Int) -> Boolean) = onPreviewKeyEvent {
 }
 
 private val PeekShade = Brush.verticalGradient(
-    0f to Color.Transparent, .42f to Color(0x3010131E), 1f to Color(0xFF10131E),
+    0f to Color.Transparent, .42f to Obsidian.copy(.12f), 1f to Obsidian,
 )
 
 @Composable
@@ -75,17 +79,17 @@ private fun PeekFrame(
 ) {
     Column(
         Modifier.fillMaxSize().clipToBounds().drawWithContent { if (shown) drawContent() }
-            .padding(top = 12.dp).clearAndSetSemantics { },
-        verticalArrangement = Arrangement.spacedBy(9.7.dp),
+            .padding(top = 4.dp).clearAndSetSemantics { },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(37.dp),
+            Modifier.fillMaxWidth().height(29.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Copy(caption, 24, Modifier.widthIn(max = 775.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(.24f)))
-            Copy(cue, 17, color = Honey)
+            Copy(caption, 18, Modifier.weight(2f, fill = false))
+            Box(Modifier.weight(1f).height(1.dp).background(OutlineGhost))
+            Copy(cue, 15, color = Accent)
         }
         Box(Modifier.fillMaxSize()) {
             content()
@@ -105,11 +109,11 @@ internal fun GuidePeek(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             channels.take(2).forEach { channel ->
                 val guide = guides[channel.streamId]
-                Row(Modifier.fillMaxWidth().height(35.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().height(31.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(.24f).fillMaxHeight().background(TileBase).padding(horizontal = 12.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Copy(catalogDisplayTitle(channel.name), 17)
+                        Copy(catalogDisplayTitle(channel.name), 15)
                     }
                     PeekProgramme(guide?.now(now), Modifier.weight(.40f), true)
                     PeekProgramme(guide?.next(now), Modifier.weight(.36f), false)
@@ -123,19 +127,20 @@ internal fun GuidePeek(
 @Composable
 private fun PeekProgramme(programme: LiveProgramme?, modifier: Modifier, current: Boolean) {
     Row(
-        modifier.fillMaxHeight().background(if (current) Color(0xFF423938) else TileBase).padding(horizontal = 12.dp),
+        modifier.fillMaxHeight().background(if (current) SurfaceHighest else TileBase).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (programme != null) {
             Copy(programmeClockLabel(programme.startAtMillis), 15, color = TextSecondary, weight = FontWeight.Medium)
         }
-        Copy(programme?.title ?: "Programme indisponible", 17)
+        Copy(programme?.title ?: "Programme indisponible", 15)
     }
 }
 
 @Composable
 internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Boolean, open: Boolean) {
     // The blurred bottom edge does not have to follow the cursor while browsing full rows.
+    val layout = LocalHomeLayout.current
     val (first, left) = remember(shelves, places, open) {
         val shelf = shelves[places.row(shelves)]
         shelf to places.position(shelf).left
@@ -145,17 +150,17 @@ internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Bool
     PeekFrame(first.title, "↓  Explorer $count", shown) {
         Row(
             Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start, unbounded = true)
-                .wrapContentHeight(Alignment.Top, unbounded = true).height(CardHeight),
-            horizontalArrangement = Arrangement.spacedBy(CardGap),
+                .wrapContentHeight(Alignment.Top, unbounded = true).height(layout.cardHeight),
+            horizontalArrangement = Arrangement.spacedBy(layout.cardGap),
         ) {
             first.cards.drop(left).take(5).forEach { card ->
-                Box(Modifier.width(CardWidth).fillMaxHeight()) {
+                Box(Modifier.width(layout.cardWidth).fillMaxHeight()) {
                     when {
                         card is HomeCard.More && first.doorwayCards.isNotEmpty() -> Doorway(first)
                         card == HomeCard.Pairing || card is HomeCard.More ->
-                            Copy(card.title, 17, Modifier.fillMaxSize().background(Gold).padding(10.dp), FocusText, 2)
+                            Copy(card.title, 17, Modifier.fillMaxSize().background(Accent).padding(10.dp), FocusText, 2)
                         card.image != null -> Artwork(card.image)
-                        else -> Copy(card.title, 16, Modifier.fillMaxSize().background(TileBase).padding(10.dp), Color.White, 2)
+                        else -> Copy(card.title, 16, Modifier.fillMaxSize().background(TileBase).padding(10.dp), TextPrimary, 2)
                     }
                 }
             }
@@ -172,28 +177,29 @@ internal fun HomeShelves(
     onBack: () -> Unit,
     onClick: (HomeShelf, HomeCard) -> Unit,
 ) {
+    val layout = LocalHomeLayout.current
     val row = places.row(shelves)
     val shelf = shelves[row]
     val current = places.position(shelf)
     val first = firstVisibleShelf(row, shelves.size)
-    val scroll = animateFloatAsState(first.toFloat(), tween(290, easing = HomeScroll), label = "Shelf row")
+    val scroll = animateFloatAsState(first.toFloat(), homeTween(PopcornMotion.FOCUS_MILLIS), label = "Shelf row")
     val targets = remember(shelves) { shelves.map { row -> row.cards.map { FocusRequester() } } }
     LaunchedEffect(visible, targets, row, current.column) {
         if (visible) targets[row][current.column].requestFocus()
     }
     Row(
-        Modifier.offset(y = 129.28.dp).fillMaxWidth().height(49.66.dp).padding(horizontal = HomeInset)
+        Modifier.offset(y = layout.bannerTop).fillMaxWidth().height(layout.bannerHeight).padding(horizontal = layout.inset)
             .then(travel.layer(HomeLayer.Banner)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Copy(if (shelf.discover) "À découvrir" else "Ciné & séries", 46)
+        Copy(if (shelf.discover) "À découvrir" else "Ciné & séries", 30)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            Copy(shelf.cards[current.column].title, 21)
+            Copy(shelf.cards[current.column].title, 17)
         }
-        Copy("Rubrique ${(row + 1).toString().padStart(2, '0')} / ${shelves.size}", 18, color = TextSecondary)
+        Copy("Rubrique ${(row + 1).toString().padStart(2, '0')} / ${shelves.size}", 15, color = TextSecondary)
     }
     Box(
-        Modifier.offset(y = ShelfTop).fillMaxWidth().height(RowStep * 2 + 20.dp)
+        Modifier.offset(y = layout.shelfTop).fillMaxWidth().height(layout.rowStep * 2)
             .then(travel.layer(HomeLayer.Rows)).clipToBounds()
             .onArrow { dx, dy ->
                 val from = places.row(shelves)
@@ -209,20 +215,20 @@ internal fun HomeShelves(
         for (index in (first - 1).coerceAtLeast(0)..minOf(first + 1, shelves.lastIndex)) {
             val item = shelves[index]
             key(item.id) {
-                val opacity = animateFloatAsState(if (row == index) 1f else .72f, tween(190), label = "Active shelf")
+                val opacity = animateFloatAsState(if (row == index) 1f else .72f, homeTween(), label = "Active shelf")
                 Column(
-                    Modifier.fillMaxWidth().height(RowStep).graphicsLayer {
-                        translationY = (index - scroll.value) * RowStep.toPx()
+                    Modifier.fillMaxWidth().height(layout.rowStep).offset(y = layout.rowStep * (index - first)).graphicsLayer {
+                        translationY = (first - scroll.value) * layout.rowStep.toPx()
                         alpha = opacity.value
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     }.focusProperties { canFocus = visible && index >= first },
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().height(StripTop).padding(start = HomeInset).then(travel.layer(HomeLayer.Labels)),
+                        Modifier.fillMaxWidth().height(layout.stripTop).padding(start = layout.inset),
                         horizontalArrangement = Arrangement.spacedBy(17.dp),
                     ) {
-                        Copy(item.title, 24, Modifier.weight(1f, fill = false))
-                        if (item.collection.isNotEmpty()) Copy(quantity(item.collection.size), 17, color = TextSecondary)
+                        Copy(item.title, 18, Modifier.weight(1f, fill = false))
+                        if (item.collection.isNotEmpty()) Copy(quantity(item.collection.size), 15, color = TextSecondary)
                     }
                     ShelfStrip(item, targets[index], places, onClick)
                 }
@@ -242,19 +248,20 @@ private fun ShelfStrip(
     places: HomePlaces,
     onClick: (HomeShelf, HomeCard) -> Unit,
 ) {
+    val layout = LocalHomeLayout.current
     val left by remember(shelf, places) { derivedStateOf { places.position(shelf).left } }
-    val scroll = animateFloatAsState(left.toFloat(), tween(290, easing = HomeScroll), label = "Shelf strip")
+    val scroll = animateFloatAsState(left.toFloat(), homeTween(PopcornMotion.FOCUS_MILLIS), label = "Shelf strip")
     Row(
-        Modifier.fillMaxWidth().height(CardHeight).wrapContentWidth(Alignment.Start, unbounded = true)
-            .graphicsLayer { translationX = HomeInset.toPx() - scroll.value * (CardWidth + CardGap).toPx() },
-        horizontalArrangement = Arrangement.spacedBy(CardGap),
+        Modifier.fillMaxWidth().height(layout.cardHeight).wrapContentWidth(Alignment.Start, unbounded = true)
+            .graphicsLayer { translationX = layout.inset.toPx() - scroll.value * (layout.cardWidth + layout.cardGap).toPx() },
+        horizontalArrangement = Arrangement.spacedBy(layout.cardGap),
     ) {
         shelf.cards.forEachIndexed { x, card ->
             // The position is sampled only on OK, including any interrupted translation.
             val door = if (card is HomeCard.More) remember { DoorCoordinates() } else null
             HomePoster(
                 card,
-                Modifier.width(CardWidth).fillMaxHeight().focusRequester(targets[x])
+                Modifier.width(layout.cardWidth).fillMaxHeight().focusRequester(targets[x])
                     .onFocusChanged { if (it.isFocused) places.select(shelf, x) }
                     .then(if (door == null) Modifier else Modifier.onGloballyPositioned { door.layout = it }),
                 wide = true,

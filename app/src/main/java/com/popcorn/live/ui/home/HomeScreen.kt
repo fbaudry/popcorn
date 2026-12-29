@@ -30,23 +30,20 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.LiveProgrammeGuide
@@ -59,6 +56,8 @@ import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.profile.LocalCatalogProfile
 import com.popcorn.live.ui.startup.StartupTransition
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
@@ -213,42 +212,45 @@ internal fun HomeScreen(
     )) {
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val bounds = remember(width, height) { homePreviewBounds(width, height) }
+        val density = LocalDensity.current
+        val minimumHeading = with(density) { 34.sp.toDp() + HomeGap + 2.dp }
+        val bounds = remember(width, height, density, minimumHeading) {
+            homePreviewBounds(width, height, with(density) { minimumHeading.toPx() })
+        }
         DisposableEffect(bounds, preview) {
             if (preview) motion.value(bounds)
             onDispose { if (preview) motion.value(null) }
         }
-        // The native mockup expresses controls in fractions of a 1280 × 720 TV canvas.
-        val density = Density(width.coerceAtLeast(1) / 1280f, LocalConfiguration.current.fontScale)
-        CompositionLocalProvider(LocalDensity provides density) {
+        val layout = remember(maxWidth, maxHeight, minimumHeading) { HomeLayout(maxWidth, maxHeight, minimumHeading) }
+        CompositionLocalProvider(LocalHomeLayout provides layout) {
             // Four opaque bands keep the video surface visible without a full-screen stencil.
             Box(Modifier.fillMaxSize().then(page.backdrop).drawBehind {
                 if (!canWatch) {
-                    drawRect(HomeShade)
+                    drawRect(Obsidian)
                 } else {
-                    drawRect(HomeShade, size = Size(size.width, bounds.top))
-                    drawRect(HomeShade, Offset(0f, bounds.bottom), Size(size.width, size.height - bounds.bottom))
-                    drawRect(HomeShade, Offset(0f, bounds.top), Size(bounds.left, bounds.height))
-                    drawRect(HomeShade, Offset(bounds.right, bounds.top), Size(size.width - bounds.right, bounds.height))
+                    drawRect(Obsidian, size = Size(size.width, bounds.top))
+                    drawRect(Obsidian, Offset(0f, bounds.bottom), Size(size.width, size.height - bounds.bottom))
+                    drawRect(Obsidian, Offset(0f, bounds.top), Size(bounds.left, bounds.height))
+                    drawRect(Obsidian, Offset(bounds.right, bounds.top), Size(size.width - bounds.right, bounds.height))
                 }
             })
             Box(Modifier.fillMaxSize().then(page.controls)) {
                 HomeHeader(
                     now, startup, targetModifier, onOpenSettings, searchShelf,
-                    Modifier.offset(y = 18.14.dp).padding(horizontal = HomeInset).fillMaxWidth().height(52.5.dp)
+                    Modifier.offset(y = layout.headerTop).padding(horizontal = layout.inset).fillMaxWidth().height(layout.headerHeight)
                         .focusProperties { canFocus = !open }.onArrow(::move),
                 )
                 Box(Modifier.fillMaxSize().then(page.cards).then(startup?.cards ?: Modifier)) {
                     Row(
-                        Modifier.offset(y = DeckTop).fillMaxWidth().height(DeckHeight).padding(horizontal = HomeInset)
+                        Modifier.offset(y = layout.deckTop).fillMaxWidth().height(layout.deckHeight).padding(horizontal = layout.inset)
                             .then(travel.layer(HomeLayer.Decks)).then(inactiveHomeLayer(open)).onArrow(::move),
-                        horizontalArrangement = Arrangement.spacedBy(25.71.dp),
+                        horizontalArrangement = Arrangement.spacedBy(layout.columnGap),
                     ) {
                         headings.forEachIndexed { index, id ->
                             Column(
                                 Modifier.weight(if (index == 1) 35.6f else 30f).fillMaxHeight(),
                                 verticalArrangement = Arrangement.spacedBy(
-                                    if (index == 1) 0.dp else if (index == 2 && picks.size == 3) 17.41.dp else HomeGap,
+                                    if (index == 1) 0.dp else HomeGap,
                                 ),
                             ) {
                                 HomeHeading(id, targetModifier(id), target, column) { enter(index) }
@@ -282,21 +284,20 @@ internal fun HomeScreen(
                                         },
                                     )
                                     1 -> GuideDeck(
-                                        channels, sourcesByStreamId, guides, now, target, canWatch, visible && !open,
+                                        channels, sourcesByStreamId, guides, now, target, canWatch,
                                         startup, targetModifier, onPlayChannel,
                                     ) { onSectionSelected(AppSection.Live) }
                                     2 -> navigation.columns[2].forEachIndexed { y, cells ->
                                         Row(
                                             Modifier.fillMaxWidth().weight(if (picks.size == 3 && y == 0) 1.28f else 1f),
-                                            horizontalArrangement = Arrangement.spacedBy(if (picks.size == 3) 17.41.dp else HomeGap),
+                                            horizontalArrangement = Arrangement.spacedBy(HomeGap),
                                         ) {
-                                            cells.forEachIndexed { x, cell ->
+                                            cells.forEach { cell ->
                                                 val card = picks.getOrNull(posters.indexOf(cell))
                                                 HomePoster(
                                                     card ?: HomeCard.More(AppSection.Movies),
                                                     targetModifier(cell).weight(1f).fillMaxHeight(),
                                                     cells.size == 1,
-                                                    pivot = if (picks.size == 3 && y > 0) TransformOrigin(x.toFloat(), .5f) else TransformOrigin.Center,
                                                 ) { if (card != null) onDetails(card.item) else enter(2) }
                                             }
                                         }
@@ -328,19 +329,17 @@ internal fun HomeScreen(
                     }
                 }
                 Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = HomeInset)
-                        .padding(bottom = 15.dp).then(startup?.information ?: Modifier),
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = layout.inset)
+                        .padding(bottom = layout.footerInset).then(startup?.information ?: Modifier),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Copy("↑ maintenu   Rechercher", 17, color = TextSecondary)
-                    Copy(if (open) "Retour   Accueil" else if (channels.isEmpty()) "Retour   Quitter" else "Retour   Plein écran", 17)
+                    Copy("↑ maintenu   Rechercher", 15, color = TextSecondary)
+                    Copy(if (open) "Retour   Accueil" else if (channels.isEmpty()) "Retour   Quitter" else "Retour   Plein écran", 15)
                 }
             }
         }
     }
 }
-
-private val HomeShade = Color(0xFF10131E)
 
 private fun inactiveHomeLayer(inactive: Boolean) =
     if (inactive) Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { } else Modifier
@@ -359,13 +358,16 @@ private fun HomeHeading(
         1 -> "Guide TV"
         else -> "Ciné & séries"
     }
+    val height = LocalHomeLayout.current.headingHeight
     Row(
-        modifier.fillMaxWidth().height(if (index == 1) 49.54.dp else 36.74.dp).semantics { heading() }
+        modifier.fillMaxWidth().height(if (index == 1) height else height - HomeGap)
+            .homeFocusOutline(id == selected.value).padding(horizontal = 6.dp).semantics { heading() }
             .clickable(role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Copy(title, 30, Modifier.weight(1f, fill = false), if (id == selected.value) Honey else TextPrimary)
-        Copy("⌄", 26, color = if (column.intValue == index) Honey else TextSecondary)
+        Copy(title, 30, Modifier.weight(1f, fill = false), if (id == selected.value) Accent else TextPrimary)
+        Copy("⌄", 18, color = if (column.intValue == index) Accent else TextSecondary)
     }
 }
 
@@ -397,9 +399,10 @@ private fun HomeSections(
             lastSide = 0
         }
     }
+    val layout = LocalHomeLayout.current
     val peek = if (side == 1) lastSide else side
     Box(
-        Modifier.offset(y = PeekTop).fillMaxWidth().height(134.dp).padding(horizontal = HomeInset)
+        Modifier.offset(y = layout.peekTop).fillMaxWidth().height(layout.peekHeight).padding(horizontal = layout.inset)
             .then(travel.layer(HomeLayer.Peek)),
     ) {
         GuidePeek(channels, guides, now, shown = side == 1)

@@ -3,12 +3,12 @@
 Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut rejoint le titre cliquable, puis la recherche, les paramètres et le profil. Bas au bord de chaque colonne ouvre les rangées correspondantes ou le guide TV. Retour ferme le sélecteur d’envie ou les rangées avant de lancer la première chaîne disponible.
 
 - **À découvrir** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions. Dans « À deux », chacun choisit une envie. Le classement privilégie les titres correspondant aux deux envies, puis à l’une d’elles. Sans genre correspondant, les propositions restent accessibles.
-- **Guide TV** utilise la dernière chaîne enregistrée du profil, puis les chaînes vues dans la session et les premières stations du catalogue. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
+- **Guide TV** utilise la dernière chaîne enregistrée du profil, puis les chaînes vues dans la session et les premières stations du catalogue. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. En cas d’échec, la tuile utilise l’illustration du programme ou le logo de la chaîne. Le nom reste lisible sur une bande opaque.
 - **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
 
 ## Depuis « Tout voir »
 
-La grille part des miniatures de « Tout voir ». Le déploiement dure 613 ms et le retour 467 ms à vitesse normale. La touche Retour et la remontée depuis les filtres retrouvent la carte d’origine. Une nouvelle pression pendant la transition inverse le mouvement depuis sa position courante. Le réglage système qui désactive les animations est respecté.
+La carte « Tout voir » conserve sa place en fin de rangée. La touche Retour et la remontée depuis les filtres retrouvent la carte d’origine. Le contour argent apparaît immédiatement, sans déplacer les commandes. Les transitions respectent la [charte TV](../DESIGN.md) et le réglage système des animations.
 
 Les sélections éditoriales et les reprises conservent leurs identifiants, leur ordre et leurs types. Les deux catalogues complets restent paginés. Consulter [la découverte et les durées](home-motion.md), [les filtres](catalogue-filters.md) et [les fiches](cinema-navigation.md).
 

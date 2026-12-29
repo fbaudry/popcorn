@@ -26,22 +26,23 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Scale
 import com.popcorn.live.R
+import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.PopcornMotion
 import kotlinx.coroutines.delay
 
 private val TitleShade = Brush.horizontalGradient(
-    0f to Color(0xF5000000),
-    .32f to Color(0xE0000000),
-    .52f to Color(0x99000000),
+    0f to Obsidian.copy(.96f),
+    .32f to Obsidian.copy(.88f),
+    .52f to Obsidian.copy(.60f),
     .72f to Color.Transparent,
 )
 private val EdgeShade = Brush.verticalGradient(
-    0f to Color(0xB8000000),
-    .12f to Color(0x88000000),
+    0f to Obsidian.copy(.72f),
+    .12f to Obsidian.copy(.53f),
     .26f to Color.Transparent,
     .57f to Color.Transparent,
-    .82f to Color(0xCC000000),
-    1f to Color(0xF5000000),
+    .82f to Obsidian.copy(.80f),
+    1f to Obsidian.copy(.96f),
 )
 
 @Composable
@@ -66,7 +67,7 @@ internal fun CinemaPanorama(
         settled
     }
     val fadeMillis = when {
-        reducedMotion -> 0
+        reducedMotion || reducedHomeMotion() -> 0
         zapping -> PopcornMotion.CONTEXT_MILLIS
         else -> PopcornMotion.PANORAMA_MILLIS
     }
