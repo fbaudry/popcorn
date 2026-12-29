@@ -1,5 +1,13 @@
 package com.popcorn.live.ui.live
 
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.FocusSurface
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.SurfaceLow
+import com.popcorn.live.ui.components.cinemaTileFocus
+import com.popcorn.live.xtream.XtreamNormalizer
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -22,9 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,11 +62,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.BitmapImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
-import coil3.request.allowHardware
 import coil3.size.Scale
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
@@ -69,7 +73,6 @@ import com.popcorn.live.ui.components.ChannelMonogram
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.LiveRed
-import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -77,7 +80,7 @@ import kotlinx.coroutines.flow.first
 
 internal const val LIVE_COLUMNS = 4
 
-// Up on the first row belongs to the sports shelf or the TV tab.
+// Up on the first row belongs to the sports shelf or Guide TV.
 internal fun liveGridVerticalTarget(index: Int, size: Int, key: Key): Int? = when (key) {
     Key.DirectionUp -> (index - LIVE_COLUMNS).takeIf { it >= 0 }
     Key.DirectionDown -> {
@@ -119,6 +122,10 @@ internal fun RestoreLiveRow(
     }
 }
 
+// Compare complete station names so a similarly named feed keeps its own logo.
+internal fun stationIdentity(name: String): String =
+    XtreamNormalizer.cleanChannelName(name, removeVideoQuality = true).uppercase().replace(" ", "")
+
 internal fun channelLogoUrls(icon: String?, sources: List<LiveChannelVariant>): List<String> =
     (listOf(icon) + sources.map { it.channel.streamIcon })
         .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
@@ -139,36 +146,24 @@ internal fun ChannelCard(
 ) {
     val name = remember(channel.name) { catalogDisplayTitle(channel.name) }
     val identity = remember(name) { stationIdentity(name) }
-    val reference = remember(identity) { stationPalette(identity) }
     val current = guide?.now(now)?.takeIf { it.title.isNotBlank() }
     val urls = remember(channel.streamIcon, sources) { channelLogoUrls(channel.streamIcon, sources) }
     var logoIndex by remember(urls) { mutableIntStateOf(0) }
     val url = urls.getOrNull(logoIndex)
-    val colors = LocalChannelLogoColors.current
-    var palette by remember(identity, url, colors) {
-        mutableStateOf(reference ?: if (url == null) monogramPalette(identity) else colors[url])
-    }
     val logo = if (url == null) null else key(url) {
         val context = LocalContext.current
-        val request = remember(context, reference) {
+        val request = remember(context) {
             ImageRequest.Builder(context).data(url).size(256, 144).scale(Scale.FIT)
-                .allowHardware(reference != null).build()
+                .build()
         }
         val state by rememberAsyncImagePainter(request).state.collectAsState()
         if (state is AsyncImagePainter.State.Error) LaunchedEffect(Unit) { logoIndex++ }
         state as? AsyncImagePainter.State.Success
     }
-    if (palette == null && url != null && logo != null) {
-        val bitmap = (logo.result.image as? BitmapImage)?.bitmap
-        if (bitmap != null) LaunchedEffect(url, bitmap, colors) { palette = colors.extract(url, bitmap) }
-    }
-    val background = remember(palette) { Modifier.channelCardBackground(palette ?: Graphite) }
-    val shape = RoundedCornerShape(14.dp)
-    val frame = RoundedCornerShape(18.dp)
     var focused by remember { mutableStateOf(false) }
     val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val zoom = animateFloatAsState(
-        if (focused) 1.02f else 1f,
+        if (focused) PopcornMotion.ARTWORK_FOCUS_SCALE else 1f,
         tween(if (reduced) 0 else PopcornMotion.FOCUS_MILLIS, easing = PopcornMotion.Easing),
         label = "Channel logo",
     )
@@ -188,15 +183,13 @@ internal fun ChannelCard(
                     append(", ").append(current?.title ?: "En direct")
                 }
             }
-            .background(if (focused) Obsidian else Color.Transparent, frame)
-            .border(2.5.dp, if (focused) CinemaFocus else Color.Transparent, frame)
-            .padding(4.dp)
-            .clip(shape)
-            .then(background)
-            .border(1.dp, Color(0x27FFFFFF), shape),
+            .padding(3.dp)
+            .cinemaTileFocus(focused, 0.dp)
+            .background(SurfaceHigh)
+            .border(1.dp, if (focused) FocusSurface else OutlineGhost),
     ) {
         Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.60f),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.64f),
             contentAlignment = Alignment.Center,
         ) {
             // Compensate for transparent margins in the wide logos, keeping the preview anchor fixed.
@@ -223,53 +216,35 @@ internal fun ChannelCard(
                 }
             }
             if (logo == null) {
-                Column(
-                    Modifier.fillMaxWidth(.76f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    ChannelMonogram(name, Modifier.fillMaxHeight(.46f).graphicsLayer {
-                        scaleX = zoom.value
-                        scaleY = zoom.value
-                    })
-                    Text(
-                        name, color = TextPrimary, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                ChannelMonogram(name, Modifier.fillMaxWidth(.48f).fillMaxHeight(.75f).graphicsLayer {
+                    scaleX = zoom.value
+                    scaleY = zoom.value
+                })
             }
         }
         if (number != null) {
             Text(
                 number.toString().padStart(2, '0'), Modifier.padding(start = 12.dp, top = 8.dp),
-                color = Color(0xCFFFFFFF), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                color = TextSecondary, style = MaterialTheme.typography.labelLarge, maxLines = 1,
             )
         }
         if (favorite) {
             Icon(
-                Icons.Rounded.Favorite, null,
-                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 9.dp).size(16.dp), tint = LiveRed,
+                Icons.Rounded.Star, null,
+                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 9.dp).size(16.dp), tint = LiveFavoriteColor,
             )
         }
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth(.89f).fillMaxHeight(.60f),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.36f)
+                .background(SurfaceLow).padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
+            Text(
+                current?.title ?: name, color = TextPrimary, style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             if (current != null) {
-                Text(
-                    current.title, color = TextPrimary, style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Spacer(Modifier.size(8.dp).background(LiveRed, CircleShape))
-                    Text("En direct", color = Color(0xFFDAE0E9), style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-        if (current != null) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxHeight(.22f), contentAlignment = Alignment.Center) {
-                ProgrammeProgress(current.progressAt(now), CinemaFocus, Modifier.fillMaxWidth(.87f))
+                ProgrammeProgress(current.progressAt(now), Accent, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             }
         }
     }
@@ -320,7 +295,7 @@ internal fun ChannelBanner(
                 style = when {
                     title.length > 54 -> MaterialTheme.typography.headlineMedium
                     title.length > 34 -> MaterialTheme.typography.headlineLarge
-                    else -> MaterialTheme.typography.displayLarge
+                    else -> MaterialTheme.typography.displaySmall
                 },
                 maxLines = if (current != null) 2 else 1, overflow = TextOverflow.Ellipsis,
             )

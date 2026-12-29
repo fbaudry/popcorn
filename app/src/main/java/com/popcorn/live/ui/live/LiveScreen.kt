@@ -1,5 +1,12 @@
 package com.popcorn.live.ui.live
 
+import com.popcorn.live.ui.theme.FocusSurface
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.navigation.catalogCategoryEmoji
+import com.popcorn.live.ui.navigation.catalogMenuLabel
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -31,7 +38,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateMap
@@ -89,6 +96,8 @@ import com.popcorn.live.sports.SportsPoster
 import com.popcorn.live.ui.components.CatalogTopBar
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.TvActionButton
+import com.popcorn.live.ui.components.catalogSearchShortcut
+import com.popcorn.live.ui.components.CatalogSearchShortcutHint
 import com.popcorn.live.ui.home.CinemaPanorama
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
@@ -107,7 +116,6 @@ import kotlinx.coroutines.flow.first
 // The TV pivot scrolls even fully visible cards, leaving two clipped rows and an extra EPG request.
 private object WholeChannelRows : BringIntoViewSpec
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LiveScreen(
     state: LiveUiState,
@@ -126,6 +134,76 @@ internal fun LiveScreen(
     onFavoriteToggled: (LiveChannel) -> Unit,
     programmeGuides: Map<Int, LiveProgrammeGuide> = emptyMap(),
     onLoadProgrammeWindow: (List<Int>) -> Unit = {},
+    openGuideRequested: Boolean = false,
+    onGuideRequestConsumed: () -> Unit = {},
+    guideAnchor: LiveGuideAnchor? = null,
+    onAnchorConsumed: () -> Unit = {},
+    onGuideSearch: ((menuId: String, label: String) -> Unit)? = null,
+) {
+    var guideOpen by rememberSaveable { mutableStateOf(false) }
+    var guideFromHome by rememberSaveable { mutableStateOf(false) }
+    val closeGuide: () -> Unit = {
+        guideOpen = false
+        if (guideFromHome) onSectionSelected(AppSection.Home)
+        guideFromHome = false
+    }
+    val surfaces = rememberSaveableStateHolder()
+    LaunchedEffect(visible, openGuideRequested) {
+        if (visible && openGuideRequested) {
+            guideFromHome = true
+            guideOpen = true
+            onGuideRequestConsumed()
+        }
+    }
+    if (guideOpen || openGuideRequested) {
+        BackHandler(visible, onBack = closeGuide)
+        surfaces.SaveableStateProvider("guide") {
+            LiveGuideScreen(
+                requestedAnchor = guideAnchor,
+                onAnchorConsumed = onAnchorConsumed,
+                state = state,
+                guides = programmeGuides,
+                visible = visible,
+                onMenuItemSelected = onMenuItemSelected,
+                onLoadWindow = onLoadProgrammeWindow,
+                onChannelSelected = onChannelSelected,
+                onFavoriteToggled = onFavoriteToggled,
+                onBack = closeGuide,
+                onSearch = onGuideSearch,
+            )
+        }
+    } else {
+        surfaces.SaveableStateProvider("grid") {
+            LiveChannelGrid(
+                state, sportsPosters, visible, selectedSection, onSectionSelected, onOpenSettings,
+                onMenuItemSelected, onSearchChanged, onSearchEverywhere, onRefresh, onChannelSelected,
+                onPreviewRequestChanged, previewMode, onFavoriteToggled,
+                programmeGuides, onLoadProgrammeWindow, onOpenGuide = { guideOpen = true },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LiveChannelGrid(
+    state: LiveUiState,
+    sportsPosters: List<SportsPoster>,
+    visible: Boolean,
+    selectedSection: AppSection,
+    onSectionSelected: (AppSection) -> Unit,
+    onOpenSettings: () -> Unit,
+    onMenuItemSelected: (String) -> Unit,
+    onSearchChanged: (String) -> Unit,
+    onSearchEverywhere: () -> Unit,
+    onRefresh: () -> Unit,
+    onChannelSelected: (LiveChannel) -> Unit,
+    onPreviewRequestChanged: (LivePreviewRequest?) -> Unit,
+    previewMode: LivePreviewMode,
+    onFavoriteToggled: (LiveChannel) -> Unit,
+    programmeGuides: Map<Int, LiveProgrammeGuide>,
+    onLoadProgrammeWindow: (List<Int>) -> Unit,
+    onOpenGuide: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     val page = LocalCatalogPage.current
     val channels = state.visibleChannels
@@ -133,6 +211,7 @@ internal fun LiveScreen(
     val favorites = filterId == CatalogMenuIds.FAVORITES
     val filters = rememberLazyListState()
     val activeTab = remember { FocusRequester() }
+    val guideButton = remember { FocusRequester() }
     val activeFilter = remember { FocusRequester() }
     // Keep one live grid and save just the scroll offset for each visited filter.
     val scrollPositions = rememberSaveable { mutableMapOf<String, Pair<Int, Int>>() }
@@ -270,6 +349,7 @@ internal fun LiveScreen(
     }
     Column(
         modifier = Modifier.fillMaxSize()
+            .catalogSearchShortcut(enabled = visible)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     // A long OK can send another key-down while Room is updating the list.
@@ -294,7 +374,22 @@ internal fun LiveScreen(
                 } else false
             },
         )
-        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().then(page.controls),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LiveGuideAction(
+                "Guide TV", onOpenGuide,
+                Modifier.focusRequester(guideButton).focusProperties { up = activeTab }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                        if (channel != null) enterSelection() else activeFilter.requestFocus()
+                        true
+                    },
+            )
+            CatalogSearchShortcutHint()
+        }
         Column(Modifier.weight(1f).then(page.controls)) {
             val status = when {
                 state.isRefreshing -> "Mise à jour…"
@@ -342,6 +437,7 @@ internal fun LiveScreen(
                             Modifier.then(if (selected) Modifier.focusRequester(activeFilter) else Modifier)
                                 .focusProperties {
                                     if (index == 0) up = activeTab
+                                    left = guideButton
                                     if (index == state.menuItems.lastIndex) down = FocusRequester.Cancel
                                 },
                             onFocus = { requestedFilter = item.id },
@@ -477,7 +573,7 @@ internal fun LiveScreen(
                                                         right = FocusRequester.Cancel
                                                     }
                                                     if (index < LIVE_COLUMNS && firstSportsPoster == null) {
-                                                        up = activeTab
+                                                        up = guideButton
                                                     }
                                                 }.onFocusChanged {
                                                     if (it.isFocused) {
@@ -508,6 +604,9 @@ private fun LiveFilter(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().heightIn(min = 49.dp)
+            .background(if (selected || focused) SurfaceHighest else Color.Transparent)
+            .border(1.5.dp, if (focused) FocusSurface else Color.Transparent)
+            .padding(horizontal = 8.dp)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus()
@@ -517,13 +616,19 @@ private fun LiveFilter(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Spacer(Modifier.size(3.dp, 26.dp).background(if (focused) CinemaFocus else Color.Transparent, CircleShape))
+        val category = remember(label) { catalogMenuLabel(label) }
+        Text(remember(category) { catalogCategoryEmoji(category.title) }, fontSize = 16.sp,
+            modifier = Modifier.clearAndSetSemantics { })
         Text(
-            label, Modifier.weight(1f), color = if (selected || focused) CinemaFocus else TextSecondary,
+            category.title, Modifier.weight(1f), color = if (selected || focused) TextPrimary else TextSecondary,
             style = CinemaStyle.ActionLabel, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Box(Modifier.size(22.dp)) {
+        category.qualifier?.let {
+            Text(it, color = TextSecondary, fontSize = 14.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 50.dp))
+        }
+        Box(Modifier.size(18.dp)) {
             if (selected) Icon(painterResource(R.drawable.ic_check), null, tint = CinemaFocus)
         }
     }

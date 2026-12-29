@@ -1,5 +1,12 @@
 package com.popcorn.live.ui.settings
 
+import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.SurfaceLow
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.Obsidian
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -200,13 +207,13 @@ internal fun UpdateDialog(updates: AppUpdates, initial: AppRelease?, onDismiss: 
             }
         }
         Box(
-            Modifier.fillMaxSize().background(Color(0x80050308)),
+            Modifier.fillMaxSize().background(Obsidian.copy(alpha = .5f)),
             contentAlignment = Alignment.Center,
         ) {
             BoxWithConstraints(
                 Modifier.fillMaxWidth(if (largeText) .88f else .8f).fillMaxHeight(if (largeText) .78f else .64f)
-                    .cinemaTicket(.67f, 17.dp, Color(0x998F7859), Color(0x80FFE4BF))
-                    .background(Color(0xFF141216))
+                    .cinemaTicket(.67f, 17.dp, OutlineGhost, Accent.copy(alpha = .5f))
+                    .background(SurfaceLow)
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown || scroll.maxValue == 0) return@onPreviewKeyEvent false
                         val direction = when (event.key) {
@@ -228,8 +235,8 @@ internal fun UpdateDialog(updates: AppUpdates, initial: AppRelease?, onDismiss: 
                 Spacer(
                     Modifier.matchParentSize().background(
                         Brush.horizontalGradient(
-                            0f to Color(0xFF151217), .42f to Color(0xFF1C1313),
-                            .61f to Color(0xE6231615), .78f to Color.Transparent,
+                            0f to SurfaceLow, .42f to SurfaceHigh,
+                            .61f to SurfaceHighest.copy(alpha = .90f), .78f to Color.Transparent,
                         ),
                     ),
                 )
@@ -267,14 +274,14 @@ internal fun UpdateDialog(updates: AppUpdates, initial: AppRelease?, onDismiss: 
                             if (step == UpdateStep.Current) {
                                 Icon(
                                     painterResource(R.drawable.ic_settings_check), null,
-                                    Modifier.size(22.dp).background(Color(0xFFA9E4BF), CircleShape).padding(3.dp),
-                                    tint = Color(0xFF102319),
+                                    Modifier.size(22.dp).background(Accent, CircleShape).padding(3.dp),
+                                    tint = FocusText,
                                 )
                             }
                             Text(
                                 if (offered == null) "Version installée · ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
                                 else "Version ${offered.versionName}",
-                                color = Color(0xFFFFDEA6), style = MaterialTheme.typography.headlineSmall,
+                                color = TextPrimary, style = MaterialTheme.typography.headlineSmall,
                             )
                             if (offered != null) {
                                 Text("·   ${megabytes(offered.sizeBytes)}", color = TextSecondary, style = MaterialTheme.typography.titleLarge)

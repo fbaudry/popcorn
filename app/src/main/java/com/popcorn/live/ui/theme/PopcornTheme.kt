@@ -23,18 +23,18 @@ val Obsidian = Color(0xFF0D0E11)
 val SurfaceLow = Color(0xFF15181D)
 val SurfaceHigh = Color(0xFF1C2025)
 val SurfaceHighest = Color(0xFF272D34)
-val Accent = Color(0xFFF8F8FA)
-val AccentDeep = Color(0xFF343E4A)
-val LiveRed = Color(0xFFFF625F)
-val TextPrimary = Color(0xFFF8F8FA)
-val TextSecondary = Color(0xFFC7CAD2)
+val Accent = Color(0xFFD3DCE4)
+val AccentDeep = SurfaceHighest
+val LiveRed = Color(0xFFDC5364)
+val TextPrimary = Color(0xFFF3F4F2)
+val TextSecondary = Color(0xFFAEB8C2)
 val OutlineGhost = Color(0xFF333A42)
 val FocusSurface = Accent
-internal val CinemaFocus = Color(0xFFFFF7E7)
-val FocusText = Color(0xFF11151A)
+internal val CinemaFocus = FocusSurface
+val FocusText = Obsidian
 
 val CatalogBackground = Brush.verticalGradient(
-    0f to Color(0xFF181D29),
+    0f to SurfaceLow,
     0.75f to Obsidian,
 )
 
@@ -93,27 +93,30 @@ private val PopcornTypography = Typography(
 )
 
 internal object CinemaStyle {
-    val Title = tvText(50, 56, FontWeight.Bold)
-    val Instruction = tvText(21, 28)
-    val ActionLabel = tvText(20, 26, FontWeight.SemiBold)
+    val Title = tvText(30, 35, FontWeight.Bold)
+    val Instruction = tvText(15, 22)
+    val ActionLabel = tvText(16, 21, FontWeight.SemiBold)
 
-    val ActionHeight = 58.dp
-    val MenuRowHeight = 79.dp
+    val ActionHeight = 46.dp
+    val MenuRowHeight = 64.dp
     val Shape = RoundedCornerShape(16.dp)
     val FocusPadding = 4.dp
     val FocusShape = RoundedCornerShape(16.dp + FocusPadding)
-    val Glass = Color.White.copy(alpha = .08f)
-    val Outline = Color.White.copy(alpha = .22f)
+    val Glass = SurfaceLow.copy(alpha = .94f)
+    val Outline = OutlineGhost
 }
 
 private const val TV_LAYOUT_SCALE = 0.85f
-private const val TV_TEXT_SCALE = 0.84f
+
+// Apply the TV layout scale once. Type still follows the viewer’s system preference.
+internal fun popcornDensity(system: Density): Density =
+    Density(system.density * TV_LAYOUT_SCALE, system.fontScale)
 
 @Composable
 fun PopcornTheme(content: @Composable () -> Unit) {
     val systemDensity = LocalDensity.current
     val appDensity = remember(systemDensity) {
-        Density(systemDensity.density * TV_LAYOUT_SCALE, systemDensity.fontScale * TV_TEXT_SCALE)
+        popcornDensity(systemDensity)
     }
     CompositionLocalProvider(LocalDensity provides appDensity) {
         MaterialTheme(

@@ -3,6 +3,7 @@ package com.popcorn.live.ui.player
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -62,7 +62,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import com.popcorn.live.R
 import com.popcorn.live.ui.theme.CinemaFocus
-import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.FocusSurface
+import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 
@@ -210,7 +211,7 @@ internal fun TracksCommand(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = "Audio et sous-titres"
     Text(
         label, Modifier.widthIn(max = 190.dp).graphicsLayer { alpha = if (showLabel) 1f else 0f }.clearAndSetSemantics { },
-        color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp,
+        color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontSize = 15.sp,
         maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
     PlayerCommand(label, onClick, modifier.onFocusChanged { showLabel = it.isFocused }) {
@@ -250,20 +251,22 @@ internal fun PlayerCommand(
     Row(
         modifier.onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
-            .clearAndSetSemantics { contentDescription = description },
+            .semantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.size(38.dp).background(if (focused) CinemaFocus else Color.Transparent, CircleShape),
+                Modifier.size(40.dp).background(if (focused) SurfaceHigh else Color.Transparent)
+                    .border(1.dp, if (focused) FocusSurface.copy(alpha = .4f) else Color.Transparent)
+                    .padding(1.dp).border(1.dp, if (focused) FocusSurface else Color.Transparent),
                 contentAlignment = Alignment.Center,
             ) {
-                icon(if (focused) FocusText else TextPrimary)
+                icon(TextPrimary)
             }
         }
         if (showText) {
-            Text(description, color = TextPrimary, style = MaterialTheme.typography.titleLarge,
-                fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(description, modifier = Modifier.clearAndSetSemantics { }, color = TextPrimary,
+                style = MaterialTheme.typography.titleLarge, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.settings
 
+import com.popcorn.live.ui.theme.Obsidian
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,7 +63,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val CinemaShade = Brush.horizontalGradient(
-    0f to Color(0xFF060509), .33f to Color(0xCC060509), .71f to Color.Transparent,
+    0f to Obsidian, .33f to Obsidian.copy(alpha = .80f), .71f to Color.Transparent,
 )
 
 @Composable
@@ -107,7 +108,7 @@ internal fun SettingsScreen(
                     Text("Version", color = TextSecondary, style = CinemaStyle.ActionLabel, fontWeight = FontWeight.Normal)
                     Text(
                         BuildConfig.VERSION_NAME, modifier = Modifier.padding(start = 9.dp),
-                        color = TextPrimary, style = CinemaStyle.ActionLabel, fontSize = 21.sp,
+                        color = TextPrimary, style = CinemaStyle.ActionLabel, fontSize = 16.sp,
                     )
                 }
                 Spacer(Modifier.height(width * .018f))
@@ -186,7 +187,7 @@ private fun TvCategoriesDialog(useThemes: Boolean, onSelect: (Boolean) -> Unit, 
         val current = remember { FocusRequester() }
         LaunchedEffect(Unit) { current.requestFocus() }
         Column(
-            modifier = Modifier.fillMaxSize().background(Color(0xEB09080B)),
+            modifier = Modifier.fillMaxSize().background(Obsidian.copy(alpha = .92f)),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -238,7 +239,7 @@ private fun SignOutConfirmation(onCancel: () -> Unit, onSignOut: suspend () -> U
         LaunchedEffect(Unit) { cancelFocus.requestFocus() }
 
         Column(
-            modifier = Modifier.fillMaxSize().background(Color(0xEB09080B)),
+            modifier = Modifier.fillMaxSize().background(Obsidian.copy(alpha = .92f)),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {

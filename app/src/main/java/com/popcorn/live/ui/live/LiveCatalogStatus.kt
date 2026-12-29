@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.live
 
+import com.popcorn.live.ui.theme.Accent
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -60,7 +61,7 @@ internal enum class LiveCatalogMessage(val title: String, val hint: String, val 
 @Composable
 internal fun LiveCatalogStatus(message: LiveCatalogMessage, modifier: Modifier, onRefresh: () -> Unit) {
     val failed = message == LiveCatalogMessage.Failed
-    val coral = Color(0xFFFFB2A5)
+    val coral = MaterialTheme.colorScheme.error
     val color = if (failed) coral else CinemaFocus
     val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     var litDot by remember { mutableIntStateOf(0) }
@@ -89,7 +90,7 @@ internal fun LiveCatalogStatus(message: LiveCatalogMessage, modifier: Modifier, 
             when (message) {
                 LiveCatalogMessage.Loading -> repeat(3) { i ->
                     val light = if (reduced || litDot == i) 1f else .4f
-                    drawCircle(Color(0xFFFFBA54), 2.6.dp.toPx(), Offset(size.width * (.3f + i * .2f), center.y), light)
+                    drawCircle(Accent, 2.6.dp.toPx(), Offset(size.width * (.3f + i * .2f), center.y), light)
                 }
                 LiveCatalogMessage.Failed -> {
                     line(.5f, .37f, .5f, .53f)

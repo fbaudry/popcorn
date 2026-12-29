@@ -1,6 +1,9 @@
 package com.popcorn.live.ui.player
 
-import androidx.compose.animation.core.CubicBezierEasing
+import com.popcorn.live.ui.theme.PopcornMotion
+import com.popcorn.live.ui.theme.TextPrimary
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.SurfaceHighest
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -45,7 +48,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,11 +102,11 @@ internal fun PlaybackLoadingOverlay(content: PlayerContent, live: LiveChannelCon
                 if (image != null) {
                     Image(image, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
-                        0f to Color(0x7705080D), .38f to Color(0xB805080D),
-                        .58f to Color(0xB805080D), 1f to Color(0x8805080D),
+                        0f to Obsidian.copy(alpha = .47f), .38f to Obsidian.copy(alpha = .72f),
+                        .58f to Obsidian.copy(alpha = .72f), 1f to Obsidian.copy(alpha = .53f),
                     )))
                 } else {
-                    Spacer(Modifier.matchParentSize().background(Brush.radialGradient(listOf(Color(0xFF3C211B), Obsidian))))
+                    Spacer(Modifier.matchParentSize().background(Brush.radialGradient(listOf(SurfaceHighest, Obsidian))))
                 }
             }
             Column(
@@ -135,18 +137,12 @@ internal fun PlaybackLoadingOverlay(content: PlayerContent, live: LiveChannelCon
                     if (live != null) Spacer(Modifier.size(11.dp).background(LiveRed, CircleShape))
                     Text(
                         label.uppercase(), color = CinemaFocus, style = MaterialTheme.typography.titleLarge,
-                        fontSize = 18.sp, letterSpacing = 3.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = 15.sp, letterSpacing = 2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.height(20.dp))
-                val titleSize = when {
-                    title.length < 17 -> 63
-                    title.length < 32 -> 56
-                    else -> 43
-                }
                 Text(
                     title, color = CinemaFocus, style = MaterialTheme.typography.displayLarge,
-                    fontWeight = FontWeight.SemiBold, fontSize = titleSize.sp, lineHeight = (titleSize + 4).sp,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -164,23 +160,22 @@ private fun HorizonLine(modifier: Modifier) {
         initialValue = .095f,
         targetValue = .905f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1_200, easing = CubicBezierEasing(.42f, 0f, .58f, 1f)),
+            animation = tween(1_200, easing = PopcornMotion.Easing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "Lueur",
     )
     Spacer(modifier.drawWithCache {
         val rail = Brush.horizontalGradient(
-            0f to Color.Transparent, .14f to Color(0x87FFF4D8), .86f to Color(0x87FFF4D8), 1f to Color.Transparent,
+            0f to Color.Transparent, .14f to Accent.copy(alpha = .53f), .86f to Accent.copy(alpha = .53f), 1f to Color.Transparent,
         )
         val radius = size.width * .145f
-        val amber = Color(0xFFFFCF89)
         val streak = Brush.horizontalGradient(
-            listOf(Color.Transparent, amber, Color.White, amber, Color.Transparent),
+            listOf(Color.Transparent, Accent, TextPrimary, Accent, Color.Transparent),
             startX = -radius, endX = radius,
         )
         val halo = Brush.radialGradient(
-            listOf(Color(0xDDFFB971), Color.Transparent), center = Offset.Zero, radius = radius,
+            listOf(Accent.copy(alpha = .87f), Color.Transparent), center = Offset.Zero, radius = radius,
         )
         val stroke = 1.5.dp.toPx()
         onDrawBehind {

@@ -4,7 +4,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 
 internal object PopcornMotion {
     const val FOCUS_MILLIS = 120
-    const val ARTWORK_FOCUS_SCALE = 1.045f
+    const val ARTWORK_FOCUS_SCALE = 1.02f
     const val TAB_MILLIS = 135
     const val PANORAMA_MILLIS = 220
     const val MOVIE_OPEN_MILLIS = 320

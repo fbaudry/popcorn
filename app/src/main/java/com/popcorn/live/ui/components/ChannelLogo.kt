@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
-import coil3.request.crossfade
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.ui.live.channelLogoUrls
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
@@ -74,7 +73,6 @@ fun ChannelLogo(
             SubcomposeAsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(url)
-                    .crossfade(true)
                     .build(),
                 contentDescription = null,
                 contentScale = contentScale,

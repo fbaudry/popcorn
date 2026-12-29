@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
@@ -71,6 +72,19 @@ internal data class LivePreviewRequest(
     val source: Rect,
     val destination: Rect,
 )
+
+private val PreviewCorner = 32.dp
+
+internal class LivePreviewDecoration(destination: Rect, private val viewport: Rect, fullscreen: Boolean) {
+    // The muted Home backdrop already fills the viewport before promotion.
+    private val expansionWidth = viewport.width - destination.width
+    val showBorder = !fullscreen && expansionWidth > 0f
+
+    fun cornerRadius(frame: Rect): Dp {
+        if (expansionWidth <= 0f) return 0.dp
+        return PreviewCorner * ((viewport.width - frame.width) / expansionWidth).coerceIn(0f, 1f)
+    }
+}
 
 internal class LivePreviewPlayback(
     val request: LivePreviewRequest,
@@ -176,11 +190,11 @@ internal fun LiveChannelPreview(
         val bounds = animateValueAsState(
             targetValue = target,
             typeConverter = Rect.VectorConverter,
-            animationSpec = if (fullscreen) tween(PopcornMotion.PLAYER_OPEN_MILLIS, easing = PopcornMotion.Easing) else tween(360),
+            animationSpec = tween(PopcornMotion.PLAYER_OPEN_MILLIS, easing = PopcornMotion.Easing),
             label = "Live video bounds",
             finishedListener = { if (fullscreen && it == viewport) onFullscreenReached() },
         )
-        val previewCorner = 32.dp
+        val decoration = LivePreviewDecoration(if (request.title.isEmpty()) viewport else request.destination, viewport, fullscreen)
         // Keep one native surface throughout the transition so the decoder never loses its output.
         Box(
             Modifier.matchParentSize()
@@ -192,13 +206,15 @@ internal fun LiveChannelPreview(
                     scaleY = frame.height / size.height.coerceAtLeast(1f)
                     translationX = frame.left
                     translationY = frame.top
-                    val expansion = (frame.width - request.destination.width) /
-                        (viewport.width - request.destination.width).coerceAtLeast(1f)
-                    shape = RoundedCornerShape(previewCorner * (1f - expansion.coerceIn(0f, 1f)))
+                    shape = RoundedCornerShape(decoration.cornerRadius(frame))
                     clip = true
                 }
                 .background(Obsidian)
-                .then(if (fullscreen) Modifier else Modifier.border(1.dp, OutlineGhost, RoundedCornerShape(previewCorner))),
+                .then(
+                    if (decoration.showBorder) {
+                        Modifier.border(1.dp, OutlineGhost, RoundedCornerShape(PreviewCorner))
+                    } else Modifier,
+                ),
         ) {
             AndroidView(
                 modifier = Modifier.matchParentSize(),
@@ -224,9 +240,9 @@ internal fun LiveChannelPreview(
         }
         val labelWidth = with(LocalDensity.current) { request.destination.width.toDp() }
         AnimatedVisibility(
-            visible = showVideo && !fullscreen,
+            visible = showVideo && !fullscreen && request.title.isNotEmpty(),
             enter = EnterTransition.None,
-            exit = fadeOut(tween(120)),
+            exit = fadeOut(tween(PopcornMotion.CONTROLS_MILLIS, easing = PopcornMotion.Easing)),
             modifier = Modifier.width(labelWidth).graphicsLayer {
                 val frame = bounds.value
                 transformOrigin = TransformOrigin(0f, 1f)
