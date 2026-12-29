@@ -45,7 +45,7 @@ fun catalogMenuLabel(rawTitle: String): CatalogMenuLabel {
     )
 }
 
-private fun stripLanguage(rawTitle: String): Pair<String, List<String>> {
+internal fun stripLanguage(rawTitle: String): Pair<String, List<String>> {
     val original = rawTitle.replace(whitespace, " ").trim()
     var title = original
     val languages = mutableListOf<String>()

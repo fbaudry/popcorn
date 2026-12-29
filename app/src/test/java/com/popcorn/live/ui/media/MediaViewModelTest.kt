@@ -24,6 +24,7 @@ import com.popcorn.live.xtream.XtreamVodStreamDto
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -78,15 +79,49 @@ class MediaViewModelTest {
             viewModel.onSearchChanged("etoiles")
             advanceUntilIdle()
             viewModel.onSeriesSelected(viewModel.uiState.value.visibleItems.first())
+            assertEquals(2, viewModel.openSeries.value?.id)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isLoadingDetails)
             viewModel.clearSeriesSelection()
+            assertNull(viewModel.openSeries.value)
             pending.complete(detailsFixture())
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.selectedSeries)
             assertNull(viewModel.uiState.value.seriesDetails)
             assertEquals("etoiles", viewModel.uiState.value.searchQuery)
             assertFalse(viewModel.uiState.value.isLoadingDetails)
+        }
+    }
+
+    @Test
+    fun followingEpisodeAcrossSeasonsSetsReturnTargetButBrowsingDoesNotChangeResume() = runTest {
+        withMainDispatcher { dispatcher ->
+            val progress = PlaybackProgress(LibraryItemKind.Series, "a", "1", "Une histoire", null, "mp4", 90_000, 2_400_000, 1)
+            val viewModel = seriesViewModel(
+                dispatcher, details = { detailsFixture() },
+                library = fakeUserLibraryRepository(progress = mapOf(LibraryItemKind.Series to listOf(progress))),
+            )
+            advanceUntilIdle()
+            viewModel.onSeriesSelected(viewModel.uiState.value.visibleItems.first())
+            advanceUntilIdle()
+            viewModel.onSeasonSelected(2)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.lastPlayedEpisodeId)
+            assertEquals("Reprendre S01 E01", viewModel.uiState.value.seriesViewing.primaryAction)
+
+            val episodes = viewModel.uiState.value.seriesViewing.episodes
+            viewModel.onEpisodePlaying(episodes.first())
+            advanceUntilIdle()
+            assertEquals(1, viewModel.uiState.value.seriesViewing.selectedSeason)
+            assertEquals("a", viewModel.uiState.value.lastPlayedEpisodeId)
+            viewModel.onEpisodePlaying(episodes.last())
+            advanceUntilIdle()
+            assertEquals(2, viewModel.uiState.value.seriesViewing.selectedSeason)
+            assertEquals("b", viewModel.uiState.value.lastPlayedEpisodeId)
+
+            viewModel.clearSeriesSelection()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.lastPlayedEpisodeId)
         }
     }
 
@@ -136,6 +171,76 @@ class MediaViewModelTest {
     }
 
     @Test
+    fun pendingResumeCanBeDismissedBeforeMissingSeriesStartsPlayback() = runTest {
+        withMainDispatcher { dispatcher ->
+            val lookup = CompletableDeferred<Unit>()
+            val delayedStore = object : MediaCatalogStore by FakeMediaStore() {
+                override suspend fun item(kind: MediaKind, id: Int): MediaItem? {
+                    lookup.await()
+                    return null
+                }
+            }
+            val viewModel = SeriesViewModel(
+                MediaCatalogRepository(StaticMediaXtreamApi(), delayedStore),
+                fakeUserLibraryRepository(),
+                dispatcher,
+            )
+            val resume = PlaybackProgress(LibraryItemKind.Series, "a", "3", "Une histoire", null, "mp4", 90_000, 2_400_000, 1)
+            var playbackStarted = false
+            advanceUntilIdle()
+            viewModel.onSeriesResumeSelected(resume) { playbackStarted = true }
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isLoadingDetails)
+            assertNull(viewModel.uiState.value.selectedSeries)
+
+            viewModel.clearSeriesSelection()
+            lookup.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(playbackStarted)
+            assertFalse(viewModel.uiState.value.isLoadingDetails)
+
+            viewModel.onSeriesResumeSelected(resume) { playbackStarted = true }
+            advanceUntilIdle()
+            assertTrue(playbackStarted)
+            assertFalse(viewModel.uiState.value.isLoadingDetails)
+        }
+    }
+
+    @Test
+    fun lateResumeLookupCannotReplaceANewerSelection() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = FakeMediaStore()
+            val first = MediaItem(1, MediaKind.Series, "Une histoire", "drama", null, null, null, null, null, null, 0)
+            val second = first.copy(id = 2, name = "Nouvelle série")
+            store.replaceCatalog(MediaKind.Series, emptyList(), listOf(first, second), refreshedAtMillis = 1_000L)
+            val lookup = CompletableDeferred<Unit>()
+            val delayedStore = object : MediaCatalogStore by store {
+                override suspend fun item(kind: MediaKind, id: Int): MediaItem? {
+                    if (id != second.id) lookup.await()
+                    return store.item(kind, id)
+                }
+            }
+            val viewModel = SeriesViewModel(
+                MediaCatalogRepository(StaticMediaXtreamApi(), delayedStore, clock = { 2_000L }),
+                fakeUserLibraryRepository(),
+                dispatcher,
+            )
+            val resume = PlaybackProgress(LibraryItemKind.Series, "a", "1", "Une histoire", null, "mp4", 90_000, 2_400_000, 1)
+            advanceUntilIdle()
+            viewModel.onSeriesResumeSelected(resume)
+            advanceUntilIdle()
+            viewModel.onSeriesSelected(second)
+            advanceUntilIdle()
+
+            lookup.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(second, viewModel.uiState.value.selectedSeries)
+            assertEquals(2, viewModel.uiState.value.seriesDetails?.seriesId)
+        }
+    }
+
+    @Test
     fun showsCachedMoviesWhileTheFullRoomReadAndNetworkRefreshArePending() = runTest {
         withMainDispatcher { dispatcher ->
             val first = MediaItem(1, MediaKind.Movies, "Film en cache", "movies", null, null, null, null, null, "mp4", 0)
@@ -165,13 +270,18 @@ class MediaViewModelTest {
             )
 
             advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isMoviePreview)
+            assertTrue(viewModel.uiState.value.isCatalogPreview)
             assertEquals(listOf(first), viewModel.uiState.value.visibleItems)
+
+            val search = async { viewModel.searchResults("autre", CatalogMenuIds.ALL, null).first() }
+            advanceUntilIdle()
+            assertFalse(search.isCompleted)
 
             roomRead.complete(Unit)
             advanceUntilIdle()
-            assertFalse(viewModel.uiState.value.isMoviePreview)
+            assertFalse(viewModel.uiState.value.isCatalogPreview)
             assertEquals(listOf(first, second), viewModel.uiState.value.visibleItems)
+            assertEquals(listOf(second), search.await().items)
 
             network.complete(Unit)
             advanceUntilIdle()
@@ -184,7 +294,8 @@ class MediaViewModelTest {
         withMainDispatcher { dispatcher ->
             val store = FakeMediaStore()
             val category = MediaCategory("movies", "Films", MediaKind.Movies, 0)
-            store.replaceCatalog(MediaKind.Movies, listOf(category), emptyList(), refreshedAtMillis = 1_000L)
+            val cached = MediaItem(1, MediaKind.Movies, "Film en cache", "movies", null, null, null, null, null, "mp4", 0)
+            store.replaceCatalog(MediaKind.Movies, listOf(category), listOf(cached), refreshedAtMillis = 1_000L)
             var readFailed = true
             val unreadableStore = object : MediaCatalogStore by store {
                 override fun items(kind: MediaKind) = flow {
@@ -210,7 +321,7 @@ class MediaViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf(category), viewModel.uiState.value.categories)
             assertNotNull(viewModel.uiState.value.blockingError)
-            assertFalse(viewModel.uiState.value.isMoviePreview)
+            assertFalse(viewModel.uiState.value.isCatalogPreview)
 
             viewModel.refresh()
             advanceUntilIdle()
@@ -236,6 +347,7 @@ class MediaViewModelTest {
                 }
             }
             val api = object : XtreamApi by StaticMediaXtreamApi() {
+                override suspend fun vodCategories(): List<XtreamMediaCategoryDto> = emptyList()
                 override suspend fun vodStreams(categoryId: String?): List<XtreamVodStreamDto> {
                     readFailed = false
                     return emptyList()
@@ -249,7 +361,7 @@ class MediaViewModelTest {
 
             advanceUntilIdle()
             assertEquals(listOf(preview), viewModel.uiState.value.visibleItems)
-            assertTrue(viewModel.uiState.value.isMoviePreview)
+            assertTrue(viewModel.uiState.value.isCatalogPreview)
             assertTrue(viewModel.uiState.value.catalogReadFailed)
             assertNull(viewModel.uiState.value.blockingError)
 
@@ -257,7 +369,7 @@ class MediaViewModelTest {
             advanceUntilIdle()
 
             assertTrue(viewModel.uiState.value.visibleItems.isEmpty())
-            assertFalse(viewModel.uiState.value.isMoviePreview)
+            assertFalse(viewModel.uiState.value.isCatalogPreview)
             assertFalse(viewModel.uiState.value.catalogReadFailed)
         }
     }
@@ -398,6 +510,63 @@ class MediaViewModelTest {
     }
 
     @Test
+    fun movieVersionsKeepDistinctIdsAndNeverOfferAnUndatedHomonymOrARemake() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = MoviesViewModel(
+                repository = MediaCatalogRepository(
+                    api = StaticMediaXtreamApi(
+                        movies = listOf(
+                            movieDto("|FR| Le départ (2023) VFF", 1),
+                            movieDto("|FR| Le départ 2023 VFQ", 2),
+                            movieDto("|FR| Le départ (1993) VFF", 3),
+                            movieDto("|ES| Le départ", 4),
+                            movieDto("|FR| Le départ", 5),
+                            movieDto("|FR| Blade Runner 2049 VFF", 6),
+                            movieDto("|FR| Blade Runner 2049 VFQ", 7),
+                            movieDto("|FR| 1917 (2019) VFF", 8),
+                            movieDto("|FR| 1917 (2019) VFQ", 9),
+                            movieDto("|FR| 1917 (2022) VFQ", 10),
+                            movieDto("|ES| Wonka", 11),
+                            movieDto("|DE| Wonka (2023)", 12),
+                            movieDto("|FR| Wonka 2023 FHD MULTI VFF", 13),
+                            movieDto("|FR| Wonka 2023 FHD MULTI VFQ", 14),
+                            movieDto("|PT| Wonka (2023) VP", 15),
+                        ),
+                    ),
+                    store = FakeMediaStore(),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(
+                    favorites = mapOf(LibraryItemKind.Movies to setOf("2", "4")),
+                ),
+                dispatcher = dispatcher,
+            )
+            advanceUntilIdle()
+            val state = viewModel.uiState.value
+            assertEquals((1..15).toList(), state.visibleItems.map { it.id })
+            val wonka = listOf(11, 12, 13, 14, 15)
+            assertEquals(
+                mapOf(
+                    1 to listOf(1, 2), 2 to listOf(1, 2), 8 to listOf(8, 9), 9 to listOf(8, 9),
+                    11 to wonka, 12 to wonka, 13 to wonka, 14 to wonka, 15 to wonka,
+                ),
+                state.movieVersions.mapValues { it.value.map { movie -> movie.id } },
+            )
+            assertEquals(listOf(1, 3, 4, 5, 6, 7, 8, 10, 11), state.moviePosters.map { it.id })
+            assertEquals(wonka, viewModel.searchResults("Wonka", CatalogMenuIds.ALL, null).first().items.map { it.id })
+
+            viewModel.selectFavorites()
+            advanceUntilIdle()
+            assertEquals(listOf(2, 4), viewModel.uiState.value.moviePosters.map { it.id })
+            viewModel.selectLanguage("FR")
+            advanceUntilIdle()
+            assertEquals(listOf(2), viewModel.uiState.value.moviePosters.map { it.id })
+            viewModel.onMenuItemSelected(CatalogMenuIds.ALL)
+            advanceUntilIdle()
+            assertEquals(listOf(1, 3, 5, 6, 7, 8, 10, 13), viewModel.uiState.value.moviePosters.map { it.id })
+        }
+    }
+
+    @Test
     fun languageFilterUsesProviderLabelsAndKeepsUnlabelledMoviesInTheFullCatalog() = runTest {
         withMainDispatcher { dispatcher ->
             val viewModel = MoviesViewModel(
@@ -408,6 +577,9 @@ class MediaViewModelTest {
                             movieDto("Le retour VF", 2),
                             movieDto("|ES| El regreso", 3),
                             movieDto("La nuit", 4),
+                            movieDto("Le départ 4K MULTI", 5),
+                            movieDto("Le départ VFQ", 6),
+                            movieDto("|VFF| Le départ", 7),
                         ),
                     ),
                     store = FakeMediaStore(),
@@ -416,13 +588,13 @@ class MediaViewModelTest {
                 dispatcher = dispatcher,
             )
             advanceUntilIdle()
-            assertEquals(listOf("ES", "FR"), viewModel.uiState.value.languageChoices)
-            assertEquals(listOf(1, 2, 3, 4), viewModel.uiState.value.visibleItems.map { it.id })
+            assertEquals(listOf("ES", "FR", "MULTI"), viewModel.uiState.value.languageChoices)
+            assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), viewModel.uiState.value.visibleItems.map { it.id })
 
             viewModel.selectLanguage("FR")
             advanceUntilIdle()
             assertEquals("FR", viewModel.uiState.value.selectedLanguage)
-            assertEquals(listOf(1, 2), viewModel.uiState.value.visibleItems.map { it.id })
+            assertEquals(listOf(1, 2, 6, 7), viewModel.uiState.value.visibleItems.map { it.id })
 
             viewModel.onSearchChanged("regreso")
             advanceUntilIdle()

@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -73,6 +74,7 @@ class PlaybackViewModelTest {
             val next = SeriesEpisode("two", "Retour", 1, 2, "mp4")
             viewModel.selectEpisode(seriesFixture(), first, episodes = listOf(first, next))
             val initial = viewModel.selectedPlayback.value!!
+            viewModel.onFirstFrameRendered(initial.content.key)
             viewModel.playNextEpisode(initial.content.key)
             viewModel.recordPlaybackProgress(initial, 90_000L, 2_400_000L)
             viewModel.closePlayback()
@@ -93,9 +95,11 @@ class PlaybackViewModelTest {
             val next = SeriesEpisode("two", "Retour", 1, 2, "mp4")
             viewModel.selectEpisode(seriesFixture(), first, episodes = listOf(first, next))
             val initial = viewModel.selectedPlayback.value!!
+            viewModel.onFirstFrameRendered(initial.content.key)
             viewModel.recordPlaybackProgress(initial, 2_400_000L, 2_400_000L)
             viewModel.onPlaybackEnded(initial)
             viewModel.playNextEpisode(initial.content.key)
+            viewModel.recordPlaybackProgress(initial, 2_400_000L, 2_400_000L, terminal = true)
             advanceUntilIdle()
             assertEquals(setOf("one"), store.watched.value)
             assertEquals(emptyList<PlaybackProgress>(), store.progress.value[LibraryItemKind.Series])
@@ -192,6 +196,7 @@ class PlaybackViewModelTest {
             val episode = SeriesEpisode("same-id", "Départ", 1, 1, "mp4")
             oldPlayer.selectEpisode(seriesFixture(), episode)
             val oldPlayback = oldPlayer.selectedPlayback.value!!
+            oldPlayer.onFirstFrameRendered(oldPlayback.content.key)
             oldPlayer.closePlayback()
             oldPlayer.recordPlaybackProgress(oldPlayback, 95_000L, 2_400_000L, terminal = true)
             oldPlayer.retire()
@@ -199,11 +204,13 @@ class PlaybackViewModelTest {
 
             val secondPlayer = playbackViewModel(florian, dispatcher)
             secondPlayer.selectEpisode(seriesFixture(), episode)
+            secondPlayer.onFirstFrameRendered(secondPlayer.selectedPlayback.value!!.content.key)
             secondPlayer.recordPlaybackProgress(secondPlayer.selectedPlayback.value!!, 150_000L, 2_400_000L)
 
             val newPlayer = playbackViewModel(chloe, dispatcher)
             newPlayer.selectEpisode(seriesFixture(), episode)
             val newPlayback = newPlayer.selectedPlayback.value!!
+            newPlayer.onFirstFrameRendered(newPlayback.content.key)
             newPlayer.recordPlaybackProgress(newPlayback, 160_000L, 2_400_000L)
             oldPlayer.recordPlaybackProgress(oldPlayback, 98_000L, 2_400_000L, terminal = true)
             oldPlayer.onPlaybackEnded(oldPlayback)
@@ -212,6 +219,27 @@ class PlaybackViewModelTest {
             assertEquals(160_000L, chloe.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
             assertEquals(150_000L, florian.progress.value.getValue(LibraryItemKind.Series).single().positionMillis)
             assertTrue(chloe.watched.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun selectingAnEditionKeepsItsDeclarationAndRejectsAnUnrelatedResume() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = playbackViewModel(RecordingUserLibraryStore(), dispatcher)
+            val movie = seriesFixture().copy(id = 42, kind = MediaKind.Movies, name = "|FR| Voyage (2023) FHD MULTI VFF", releaseDate = null)
+            val resume = playbackProgress(LibraryItemKind.Movies, "42", movie.name, positionMillis = 2_520_000L)
+            viewModel.selectMovie(movie, resume)
+            val france = viewModel.selectedPlayback.value!!
+            assertEquals("Voyage", france.content.title)
+            assertEquals("2023  ·  VFF annoncée", france.content.label)
+            assertEquals(2_520_000L, france.startPositionMillis)
+            assertEquals("42", france.progressTarget?.itemId)
+
+            viewModel.selectMovie(movie.copy(id = 43, name = "Voyage (2023) VFQ"), resume)
+            val quebec = viewModel.selectedPlayback.value!!
+            assertEquals("2023  ·  VFQ annoncée", quebec.content.label)
+            assertEquals(0L, quebec.startPositionMillis)
+            assertEquals("43", quebec.progressTarget?.itemId)
         }
     }
 
@@ -229,12 +257,138 @@ class PlaybackViewModelTest {
             )
 
             viewModel.selectResume(progress)
+            viewModel.onFirstFrameRendered(viewModel.selectedPlayback.value!!.content.key)
             viewModel.recordPlaybackProgress(viewModel.selectedPlayback.value!!, positionMillis = 120_000L, durationMillis = 240_000L)
             advanceUntilIdle()
 
             assertEquals("https://iptv.example.com/movie/Mike/1234/42.mkv", viewModel.selectedPlayback.value?.urls?.url)
             assertEquals(90_000L, viewModel.selectedPlayback.value?.startPositionMillis)
             assertEquals(120_000L, store.progress.value.getValue(LibraryItemKind.Movies).single().positionMillis)
+        }
+    }
+
+    @Test
+    fun replayingAFinishedMovieKeepsTheNewResumePosition() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = RecordingUserLibraryStore()
+            val viewModel = playbackViewModel(store, dispatcher)
+            viewModel.selectResume(playbackProgress(LibraryItemKind.Movies, "42", "Film"))
+            val movie = viewModel.selectedPlayback.value!!
+            viewModel.onFirstFrameRendered(movie.content.key)
+            viewModel.recordPlaybackProgress(movie, 900_000L, 900_000L)
+            viewModel.onPlaybackEnded(movie)
+            viewModel.recordPlaybackProgress(movie, 93_000L, 0L)
+            advanceUntilIdle()
+            assertEquals(900_000L, store.progress.value.getValue(LibraryItemKind.Movies).single().positionMillis)
+
+            viewModel.onFirstFrameRendered(movie.content.key)
+            viewModel.recordPlaybackProgress(movie, 50_000L, 0L)
+            advanceUntilIdle()
+            assertEquals(50_000L, store.progress.value.getValue(LibraryItemKind.Movies).single().positionMillis)
+            viewModel.closePlayback()
+            viewModel.recordPlaybackProgress(movie, 75_000L, 0L, terminal = true)
+            viewModel.recordPlaybackProgress(movie, 95_000L, 0L, terminal = true)
+            advanceUntilIdle()
+
+            assertEquals(75_000L, store.progress.value.getValue(LibraryItemKind.Movies).single().positionMillis)
+            assertEquals(0L, store.progress.value.getValue(LibraryItemKind.Movies).single().durationMillis)
+            assertTrue(store.watched.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun closingAFinishedMovieDoesNotReinsertAResumePoint() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = RecordingUserLibraryStore()
+            val viewModel = playbackViewModel(store, dispatcher)
+            viewModel.selectResume(playbackProgress(LibraryItemKind.Movies, "42", "Film"))
+            val movie = viewModel.selectedPlayback.value!!
+            viewModel.onFirstFrameRendered(movie.content.key)
+            viewModel.recordPlaybackProgress(movie, 900_000L, 900_000L)
+            viewModel.onPlaybackEnded(movie)
+            viewModel.closePlayback()
+            viewModel.recordPlaybackProgress(movie, 93_000L, 0L, terminal = true)
+            advanceUntilIdle()
+
+            assertEquals(900_000L, store.progress.value.getValue(LibraryItemKind.Movies).single().positionMillis)
+        }
+    }
+
+    @Test
+    fun leavingBeforeTheVideoLoadsKeepsThePreviousResumeIntact() = runTest {
+        withMainDispatcher { dispatcher ->
+            val progress = playbackProgress(LibraryItemKind.Movies, "42", "Film", positionMillis = 93_000L)
+            val store = RecordingUserLibraryStore().apply {
+                this.progress.value = mapOf(LibraryItemKind.Movies to listOf(progress))
+            }
+            val viewModel = playbackViewModel(store, dispatcher)
+            viewModel.selectResume(progress)
+            val resume = viewModel.selectedPlayback.value!!
+            viewModel.recordPlaybackProgress(resume, 93_000L, 0L)
+            viewModel.closePlayback()
+            viewModel.onFirstFrameRendered(resume.content.key)
+            viewModel.recordPlaybackProgress(resume, 93_000L, 0L, terminal = true)
+            advanceUntilIdle()
+            assertEquals(listOf(progress), store.progress.value[LibraryItemKind.Movies])
+
+            viewModel.selectMovie(seriesFixture().copy(id = 42, kind = MediaKind.Movies, name = "Film"))
+            val restart = viewModel.selectedPlayback.value!!
+            viewModel.recordPlaybackProgress(restart, 0L, 900_000L)
+            viewModel.closePlayback()
+            viewModel.recordPlaybackProgress(restart, 0L, 900_000L, terminal = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf(progress), store.progress.value[LibraryItemKind.Movies])
+        }
+    }
+
+    @Test
+    fun endingBeforePlaybackStartsRejectsCompletionUntilTheEpisodeActuallyPlays() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = RecordingUserLibraryStore()
+            val viewModel = playbackViewModel(store, dispatcher)
+            val first = SeriesEpisode("one", "Départ", 1, 1, "mp4")
+            val next = SeriesEpisode("two", "Retour", 1, 2, "mp4")
+            viewModel.selectEpisode(seriesFixture(), first, episodes = listOf(first, next))
+            val episode = viewModel.selectedPlayback.value!!
+            viewModel.recordPlaybackProgress(episode, 0L, 0L)
+            assertFalse(viewModel.onPlaybackEnded(episode))
+            advanceUntilIdle()
+
+            assertTrue(store.watched.value.isEmpty())
+            assertTrue(store.progress.value.isEmpty())
+
+            viewModel.onFirstFrameRendered(episode.content.key)
+            assertTrue(viewModel.onPlaybackEnded(episode))
+            advanceUntilIdle()
+            assertEquals(setOf("one"), store.watched.value)
+        }
+    }
+
+    @Test
+    fun replayingAResumedEpisodeWithoutAQueueKeepsItWatchedAndSavesNewProgress() = runTest {
+        withMainDispatcher { dispatcher ->
+            val store = RecordingUserLibraryStore()
+            val viewModel = playbackViewModel(store, dispatcher)
+            viewModel.selectResume(playbackProgress(LibraryItemKind.Series, "one", "Série").copy(parentId = "99"))
+            val episode = viewModel.selectedPlayback.value!!
+            assertNull(episode.seriesQueue)
+            viewModel.onFirstFrameRendered(episode.content.key)
+            assertTrue(viewModel.onPlaybackEnded(episode))
+            viewModel.recordPlaybackProgress(episode, 55_000L, 180_000L)
+            advanceUntilIdle()
+            assertEquals(setOf("one"), store.watched.value)
+            assertTrue(store.progress.value.getValue(LibraryItemKind.Series).isEmpty())
+
+            viewModel.onFirstFrameRendered(episode.content.key)
+            viewModel.closePlayback()
+            viewModel.recordPlaybackProgress(episode, 65_000L, 180_000L, terminal = true)
+            advanceUntilIdle()
+            assertEquals(setOf("one"), store.watched.value)
+            val saved = store.progress.value.getValue(LibraryItemKind.Series).single()
+            assertEquals("one", saved.itemId)
+            assertEquals("99", saved.parentId)
+            assertEquals(65_000L, saved.positionMillis)
         }
     }
 
@@ -328,6 +482,7 @@ class PlaybackViewModelTest {
             )
 
             viewModel.selectEpisode(series, episode)
+            viewModel.onFirstFrameRendered(viewModel.selectedPlayback.value!!.content.key)
             viewModel.recordPlaybackProgress(viewModel.selectedPlayback.value!!, positionMillis = 60_000L, durationMillis = 120_000L)
             advanceUntilIdle()
 

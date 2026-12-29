@@ -5,6 +5,48 @@ import org.junit.Test
 
 class MediaTitlePresentationTest {
     @Test
+    fun showsOnlyEditionTagsAnnouncedForThisEntry() {
+        assertEquals(
+            MediaTitlePresentation("Les voyageurs (2023)", listOf("4K", "HDR")),
+            mediaTitlePresentation("4k-HDR| Les voyageurs (2023)", null),
+        )
+        assertEquals(
+            MediaTitlePresentation("Les voyageurs", listOf("4K", "MULTI")),
+            mediaTitlePresentation("Les voyageurs 4K MULTI", null),
+        )
+        assertEquals(
+            MediaTitlePresentation("Les voyageurs (2023)", listOf("4K", "MULTI")),
+            mediaTitlePresentation("Les voyageurs 4K MULTI (2023)", null),
+        )
+        assertEquals(
+            MediaTitlePresentation("Les voyageurs", listOf("VFQ")),
+            mediaTitlePresentation("Les voyageurs [VFQ]", null),
+        )
+        assertEquals(
+            MediaTitlePresentation("Les voyageurs", listOf("VFF", "HD")),
+            mediaTitlePresentation("|VFF| Les voyageurs HD", null),
+        )
+        assertEquals(
+            MediaTitlePresentation("Les voyageurs (2023)", listOf("PT", "VP")),
+            mediaTitlePresentation("|PT| Les voyageurs (2023) VP", null),
+        )
+        assertEquals(MediaTitlePresentation("Classe VP"), mediaTitlePresentation("Classe VP", null))
+        assertEquals(MediaTitlePresentation("Les voyageurs"), mediaTitlePresentation("Les voyageurs", null))
+    }
+
+    @Test
+    fun omitsUnreliableMovieDurationsWithoutChangingShortResumeTimes() {
+        assertEquals(null, movieDurationLabel(null))
+        assertEquals(null, movieDurationLabel(0L))
+        assertEquals(null, movieDurationLabel(116_000L))
+        assertEquals(null, movieDurationLabel(117_000L))
+        assertEquals(null, movieDurationLabel(119_999L))
+        assertEquals("2 min", movieDurationLabel(120_000L))
+        assertEquals("1 h 56 min", movieDurationLabel(6_960_000L))
+        assertEquals("45 s", playbackTimeLabel(45_000L))
+    }
+
+    @Test
     fun separatesKnownUppercaseSuffixesInTheirOriginalOrder() {
         assertEquals(
             MediaTitlePresentation("Un voyage", listOf("MULTI", "FHD")),

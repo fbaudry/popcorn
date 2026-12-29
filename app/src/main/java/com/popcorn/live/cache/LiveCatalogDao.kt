@@ -3,6 +3,7 @@ package com.popcorn.live.cache
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -28,6 +29,9 @@ interface LiveCatalogDao {
 
     @Upsert
     suspend fun upsertChannels(channels: List<LiveChannelEntity>)
+
+    @Update(entity = LiveChannelEntity::class)
+    suspend fun updateClassification(rows: List<LiveClassification>)
 
     @Upsert
     suspend fun upsertMetadata(metadata: CatalogMetadataEntity)

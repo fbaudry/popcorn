@@ -7,9 +7,8 @@ import com.popcorn.live.catalog.CatalogSearchQuery
 import com.popcorn.live.catalog.LiveCatalogRepository
 import com.popcorn.live.catalog.LiveCategory
 import com.popcorn.live.catalog.LiveChannel
-import com.popcorn.live.catalog.LiveChannelVariant
+import com.popcorn.live.catalog.LiveChannelClassifier
 import com.popcorn.live.catalog.LiveChannelOrganization
-import com.popcorn.live.catalog.LiveChannelOrganization.Section
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.LiveProgrammeRepository
 import com.popcorn.live.catalog.SearchCatalogResult
@@ -52,6 +51,7 @@ class LiveViewModel(
     private val programmeRepository: LiveProgrammeRepository? = null,
     private val sportsRepository: SportsRepository? = null,
     private val sportsClock: () -> Long = System::currentTimeMillis,
+    popcornCategories: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
     val programmeGuides: StateFlow<Map<Int, LiveProgrammeGuide>> =
         programmeRepository?.guides ?: MutableStateFlow<Map<Int, LiveProgrammeGuide>>(emptyMap()).asStateFlow()
@@ -104,11 +104,13 @@ class LiveViewModel(
         selectedMenuItemId,
         searchQuery,
         isRefreshing,
-    ) { selectedMenuItemId, searchQuery, isRefreshing ->
+        popcornCategories,
+    ) { selectedMenuItemId, searchQuery, isRefreshing, useThemes ->
         LiveControls(
             selectedMenuItemId = selectedMenuItemId,
             searchQuery = searchQuery,
             isRefreshing = isRefreshing,
+            useThemes = useThemes,
         )
     }
 
@@ -174,18 +176,17 @@ class LiveViewModel(
     internal fun searchResults(query: String, menuId: String): Flow<SearchCatalogResult<LiveChannel>> {
         val search = CatalogSearchQuery(query)
         if (search.isBlank) return flowOf(SearchCatalogResult(emptyList()))
+        val station = query.trim()
         return combine(catalog, userLibraryRepository.favorites(LibraryItemKind.Live)) { index, favorites ->
             val selection = index.selectChannels(search, menuId, favorites.mapNotNull(String::toIntOrNull).toSet())
-            SearchCatalogResult(selection.channels, selection.isApproximate)
+            val (exact, partial) = selection.items.partition { it.name.equals(station, ignoreCase = true) }
+            SearchCatalogResult(exact + partial, selection.isApproximate)
         }.flowOn(dispatcher)
     }
 
     fun refresh(silent: Boolean = false) {
+        if (!silent && !isRefreshing.compareAndSet(false, true)) return
         viewModelScope.launch {
-            if (!silent) {
-                isRefreshing.value = true
-            }
-
             try {
                 withContext(dispatcher) {
                     repository.refresh(force = !silent)
@@ -202,11 +203,12 @@ class LiveViewModel(
         if (selectedMenuItemId.value == null) {
             selectedMenuItemId.value = uiState.value.selectedMenuItemId
         }
+        val id = uiState.value.favoriteSourceId(channel.streamId) ?: channel.streamId
         viewModelScope.launch {
             withContext(dispatcher) {
                 userLibraryRepository.toggleFavorite(
                     kind = LibraryItemKind.Live,
-                    itemId = channel.streamId.toString(),
+                    itemId = id.toString(),
                 )
             }
         }
@@ -227,29 +229,30 @@ class LiveViewModel(
         lastPlaybackId: String?,
         controls: LiveControls,
     ): LiveUiState {
-        val menuItems = catalog.menuItems
+        val menuItems = if (controls.useThemes) catalog.themeMenuItems else catalog.menuItems
         val favoriteChannelIds = favoriteIds.mapNotNull(String::toIntOrNull).toSet()
-        val selectedMenuId = controls.selectedMenuItemId
-            ?.takeIf { id -> menuItems.any { item -> item.id == id } }
-            ?: when {
-                favoriteChannelIds.isNotEmpty() && catalog.search.items.any { it.streamId in favoriteChannelIds } ->
-                    CatalogMenuIds.FAVORITES
-                catalog.organization.groups(Section.France).isNotEmpty() -> FRANCE_MENU
-                else -> CatalogMenuIds.ALL
-            }
+        val selectedMenuId = when {
+            controls.selectedMenuItemId != null ->
+                controls.selectedMenuItemId.takeIf { id -> menuItems.any { it.id == id } } ?: CatalogMenuIds.ALL
+            favoriteChannelIds.isNotEmpty() && catalog.search.items.any { it.streamId in favoriteChannelIds } ->
+                CatalogMenuIds.FAVORITES
+            else -> CatalogMenuIds.ALL
+        }
         val selectedCategoryId = CatalogMenuIds.categoryId(selectedMenuId)
         val lastLiveChannelId = lastPlaybackId?.toIntOrNull()
         val query = CatalogSearchQuery(controls.searchQuery)
         val selection = catalog.selectChannels(query, selectedMenuId, favoriteChannelIds)
         val visibleChannels = if (selectedMenuId == CatalogMenuIds.FAVORITES) {
-            selection.channels.sortedByDescending { it.streamId == lastLiveChannelId }
-        } else selection.channels
+            selection.items.sortedByDescending { it.streamId == lastLiveChannelId }
+        } else selection.items
 
         return LiveUiState(
             categories = catalog.categories,
             menuItems = menuItems,
             visibleChannels = visibleChannels,
-            variantsByChannelId = selection.variants,
+            variantsByChannelId = if (selectedMenuId == CatalogMenuIds.FAVORITES) emptyMap() else catalog.sourcesByStreamId,
+            allChannels = catalog.allChannels,
+            sourcesByStreamId = catalog.sourcesByStreamId,
             favoriteChannelIds = favoriteChannelIds,
             lastLiveChannelId = lastLiveChannelId,
             lastLiveChannel = lastLiveChannelId?.let { id -> catalog.search.items.firstOrNull { it.streamId == id } },
@@ -257,10 +260,7 @@ class LiveViewModel(
             selectedCategoryId = selectedCategoryId,
             searchQuery = controls.searchQuery,
             isApproximateSearch = selection.isApproximate,
-            searchSuggestions = searchSuggestions(
-                query = query,
-                names = visibleChannels.map { channel -> channel.name },
-            ),
+            searchSuggestions = searchSuggestions(query, visibleChannels),
             metadata = metadata,
             isRefreshing = controls.isRefreshing,
             blockingError = metadata.lastRefreshError.takeIf {
@@ -271,14 +271,15 @@ class LiveViewModel(
 
     private fun searchSuggestions(
         query: CatalogSearchQuery,
-        names: List<String>,
+        channels: List<LiveChannel>,
     ): List<String> {
         if (query.isBlank) {
             return emptyList()
         }
 
-        return names
+        return channels
             .asSequence()
+            .map { it.name }
             .distinctBy { name -> name.lowercase() }
             .take(MAX_SEARCH_SUGGESTIONS)
             .toList()
@@ -293,27 +294,33 @@ private data class LiveControls(
     val selectedMenuItemId: String?,
     val searchQuery: String,
     val isRefreshing: Boolean,
-)
-
-private const val FRANCE_MENU = "organized:france"
-private val ORGANIZED_SECTIONS = linkedMapOf(
-    FRANCE_MENU to Section.France,
-    "organized:sport" to Section.Sport,
-    "organized:events" to Section.Events,
-    "organized:cinema" to Section.Cinema,
+    val useThemes: Boolean,
 )
 
 private class LiveCatalogIndex(val categories: List<LiveCategory>, channels: List<LiveChannel>) {
-    val search = SearchableCatalog(channels, LiveChannel::name)
-    val organization = LiveChannelOrganization(categories, channels)
-    val menuItems = buildList {
-        add(CatalogMenuItem(CatalogMenuIds.FAVORITES, "Favoris", CatalogMenuItemType.Favorites))
-        ORGANIZED_SECTIONS.forEach { (id, section) ->
-            if (organization.groups(section).isNotEmpty()) {
-                add(CatalogMenuItem(id, section.title, CatalogMenuItemType.Category))
+    val search = SearchableCatalog(channels.filterNot { it.isSectionLabel }, LiveChannel::name)
+    val organization = LiveChannelOrganization(categories, search.items)
+    val sourcesByStreamId = organization.groupsByStreamId.mapValues { it.value.variants }
+    val allChannels = organization.allChannels
+
+    private val channelsByCategory = search.items.groupBy { it.categoryId }
+        .mapValues { (_, channels) -> stations(channels, LiveChannel::categoryId) }
+    private val channelsByTheme = search.items.filter { it.popcornCategory != null }.groupBy { it.popcornCategory }
+        .mapValues { (_, channels) -> stations(channels, LiveChannel::popcornCategory) }
+
+    val themeMenuItems = buildList {
+        addAll(livePrimaryFilters)
+        for (theme in LiveChannelClassifier.themes) {
+            if (theme in channelsByTheme) {
+                add(CatalogMenuItem(CatalogMenuIds.theme(theme), theme, CatalogMenuItemType.Category))
             }
         }
-        (organization.providerCategories + organization.platformCategories).forEach { category ->
+    }
+
+    val menuItems = buildList {
+        addAll(livePrimaryFilters)
+        for (category in categories) {
+            if (category.id.isBlank() || category.name.isBlank() || category.id !in channelsByCategory) continue
             add(CatalogMenuItem(
                 id = CatalogMenuIds.category(category.id),
                 title = category.name,
@@ -321,39 +328,32 @@ private class LiveCatalogIndex(val categories: List<LiveCategory>, channels: Lis
                 categoryId = category.id,
             ))
         }
-        add(CatalogMenuItem(CatalogMenuIds.ALL, "Toutes les chaînes", CatalogMenuItemType.All))
     }
 
-    fun selectChannels(query: CatalogSearchQuery, menuId: String, favoriteIds: Set<Int>): LiveChannelSelection {
-        val groups = ORGANIZED_SECTIONS[menuId]?.let(organization::groups)
-        val categoryId = CatalogMenuIds.categoryId(menuId)
-        val matches = when {
-            groups != null && query.isBlank -> SearchCatalogResult(emptyList())
-            groups != null -> {
-                val streamIds = groups.asSequence().flatMap { it.variants.asSequence() }
-                    .mapTo(mutableSetOf()) { it.channel.streamId }
-                search.search(query) { it.streamId in streamIds }
-            }
-            menuId == CatalogMenuIds.FAVORITES -> search.search(query) { it.streamId in favoriteIds }
-            categoryId != null -> search.search(query) { it.categoryId == categoryId }
-            else -> search.search(query)
+    fun selectChannels(query: CatalogSearchQuery, menuId: String, favoriteIds: Set<Int>): SearchCatalogResult<LiveChannel> {
+        if (menuId == CatalogMenuIds.FAVORITES) return search.search(query) { it.streamId in favoriteIds }
+        val theme = CatalogMenuIds.themeName(menuId)
+        if (theme != null) {
+            if (query.isBlank) return SearchCatalogResult(channelsByTheme[theme].orEmpty())
+            val matches = search.search(query) { it.popcornCategory == theme }
+            return matches.copy(items = stations(matches.items, LiveChannel::popcornCategory))
         }
-        val visibleGroups = if (groups != null && !query.isBlank) {
-            val ids = matches.items.mapTo(mutableSetOf()) { it.streamId }
-            groups.filter { group -> group.variants.any { it.channel.streamId in ids } }
-        } else groups
-        val visible = visibleGroups?.map { it.channel } ?: matches.items
-        return LiveChannelSelection(
-            channels = visible,
-            variants = visibleGroups.orEmpty().filter { it.variants.size > 1 }
-                .associate { it.channel.streamId to it.variants },
-            isApproximate = matches.isApproximate && visible.isNotEmpty(),
-        )
+        val categoryId = CatalogMenuIds.categoryId(menuId)
+        if (categoryId != null) {
+            if (query.isBlank) return SearchCatalogResult(channelsByCategory[categoryId].orEmpty())
+            val matches = search.search(query) { it.categoryId == categoryId }
+            return matches.copy(items = stations(matches.items, LiveChannel::categoryId))
+        }
+        if (query.isBlank) return SearchCatalogResult(allChannels)
+        val matches = search.search(query)
+        return matches.copy(items = organization.groupChannels(matches.items.asSequence()))
     }
-}
 
-private data class LiveChannelSelection(
-    val channels: List<LiveChannel>,
-    val variants: Map<Int, List<LiveChannelVariant>>,
-    val isApproximate: Boolean,
-)
+    // Play the best feed in the selected bouquet or theme and keep all the station's Sources.
+    private fun stations(channels: List<LiveChannel>, scope: (LiveChannel) -> String?): List<LiveChannel> =
+        channels.asSequence().map { channel ->
+            val group = organization.groupsByStreamId[channel.streamId] ?: return@map channel
+            val source = group.variants.first { scope(it.channel) == scope(channel) }
+            source.channel.copy(name = group.channel.name)
+        }.distinctBy { it.streamId }.toList()
+}

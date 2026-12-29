@@ -6,6 +6,8 @@ import com.popcorn.live.catalog.MediaCatalogRepository
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.MovieDetails
+import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.PlaybackProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,8 @@ data class MovieDetailsUiState(
     val details: MovieDetails? = null,
     val isLoading: Boolean = false,
     val error: String? = null,
+    val watched: Boolean = false,
+    val versions: List<MediaItem> = emptyList(),
 )
 
 class MovieDetailsViewModel(
@@ -37,8 +41,26 @@ class MovieDetailsViewModel(
         load(movie, keepDetails = false)
     }
 
+    fun selectResume(progress: PlaybackProgress) {
+        if (progress.kind != LibraryItemKind.Movies) return
+        val id = progress.itemId.toIntOrNull() ?: return
+        // The stored stream stays playable even if its catalogue row is no longer available.
+        selectMovie(
+            MediaItem(
+                id, MediaKind.Movies, progress.title, categoryId = "", posterUrl = progress.imageUrl,
+                plot = null, genre = null, rating = null, releaseDate = null,
+                containerExtension = progress.containerExtension, sortOrder = 0,
+            ),
+        )
+    }
+
     fun retry() {
         mutableState.value.movie?.let { load(it, keepDetails = true) }
+    }
+
+    fun onMovieEnded(id: Int) {
+        val state = mutableState.value
+        if (state.movie?.id == id) mutableState.value = state.copy(watched = true)
     }
 
     fun clearSelection() {
@@ -54,15 +76,23 @@ class MovieDetailsViewModel(
         mutableState.value = MovieDetailsUiState(
             movie = movie,
             details = mutableState.value.details.takeIf { keepDetails },
+            watched = keepDetails && mutableState.value.watched,
             isLoading = true,
         )
         request = viewModelScope.launch {
             try {
                 val cached = withContext(dispatcher) { repository.itemIfReadable(MediaKind.Movies, movie.id) }
                 val available = cached?.copy(plot = cached.plot ?: movie.plot) ?: movie
-                if (requestId == id) mutableState.value = mutableState.value.copy(movie = available)
+                val versions = try {
+                    withContext(dispatcher) { repository.moviePages?.editions(movie.id).orEmpty() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (requestId == id) mutableState.value = mutableState.value.copy(movie = available, versions = versions)
                 val details = withContext(dispatcher) { repository.movieDetails(available) }
-                if (requestId == id) mutableState.value = MovieDetailsUiState(available, details)
+                if (requestId == id) mutableState.value = mutableState.value.copy(details = details, isLoading = false)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {

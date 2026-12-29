@@ -6,7 +6,7 @@ enum class AppSection(
     val emoji: String,
 ) {
     Home(title = "Accueil", sidebarLabel = "Accueil", emoji = "🏠"),
-    Live(title = "Direct", sidebarLabel = "Direct", emoji = "📺"),
+    Live(title = "TV", sidebarLabel = "TV", emoji = "📺"),
     Movies(title = "Films", sidebarLabel = "Films", emoji = "🎬"),
     Series(title = "Séries", sidebarLabel = "Séries", emoji = "🎞️"),
 }

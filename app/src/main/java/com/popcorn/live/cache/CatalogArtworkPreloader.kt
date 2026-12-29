@@ -1,17 +1,12 @@
 package com.popcorn.live.cache
 
 import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import coil.ImageLoader
-import coil.annotation.ExperimentalCoilApi
-import coil.decode.DecodeResult
-import coil.decode.Decoder
-import coil.fetch.SourceResult
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.request.Options
+import coil3.ImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.decode.BlackholeDecoder
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -24,6 +19,8 @@ internal class CatalogArtworkPreloader(
     private val context: Context,
     private val imageLoader: ImageLoader = context.imageLoader,
 ) {
+    private val diskOnly = BlackholeDecoder.Factory()
+
     suspend fun canBackfill(): Boolean = withContext(Dispatchers.IO) {
         try {
             val cache = imageLoader.diskCache ?: return@withContext false
@@ -48,7 +45,7 @@ internal class CatalogArtworkPreloader(
                         ImageRequest.Builder(context)
                             .data(url)
                             .memoryCachePolicy(CachePolicy.DISABLED)
-                            .decoderFactory(DiskOnlyDecoder)
+                            .decoderFactory(diskOnly)
                             .build(),
                     )
                 }
@@ -57,14 +54,5 @@ internal class CatalogArtworkPreloader(
         } catch (_: IOException) {
             // Artwork preloading is optional when app cache storage is unavailable.
         }
-    }
-
-    // Coil has already written the HTTP response to disk before calling the decoder.
-    private object DiskOnlyDecoder : Decoder.Factory {
-        override fun create(
-            result: SourceResult,
-            options: Options,
-            imageLoader: ImageLoader,
-        ) = Decoder { DecodeResult(ColorDrawable(Color.TRANSPARENT), isSampled = false) }
     }
 }

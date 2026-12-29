@@ -56,6 +56,37 @@ class LiveViewModelTest {
     }
 
     @Test
+    fun providerSectionLabelsCannotBePlayedOrReturnedBySearch() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(
+                    listOf(LiveCategory("fr", "France", 0)),
+                    listOf(
+                        LiveChannel(1, "▬▬ FRANCE ▬▬", "fr", "logo", "live", null, 0),
+                        LiveChannel(2, "France 2", "fr", null, "live", null, 1),
+                        LiveChannel(3, "▬▬ SPORTS ▬▬", "fr", null, "live", null, 2),
+                        LiveChannel(4, "Sport", "fr", null, "live", null, 3),
+                    ),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(
+                    lastPlayback = mapOf(LibraryItemKind.Live to "1"),
+                ),
+                dispatcher = dispatcher,
+            )
+            advanceUntilIdle()
+
+            assertEquals(listOf(2, 4), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            assertEquals(listOf(2, 4), viewModel.uiState.value.allChannels.map { it.streamId })
+            assertNull(viewModel.uiState.value.lastLiveChannel)
+            viewModel.onMenuItemSelected(CatalogMenuIds.ALL)
+            advanceUntilIdle()
+            assertEquals(listOf(2, 4), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            val matches = viewModel.searchResults("France", CatalogMenuIds.ALL).first()
+            assertEquals(listOf(2), matches.items.map { it.streamId })
+        }
+    }
+
+    @Test
     fun repeatedPlayerRefreshKeepsTheSameProgrammeRequest() = runTest {
         withMainDispatcher { dispatcher ->
             val categories = listOf(LiveCategory("news", "News", 0))
@@ -114,7 +145,8 @@ class LiveViewModelTest {
             advanceTimeBy(181)
             assertEquals(listOf(1, 2, 3), dispatched)
 
-            viewModel.loadProgrammeWindow(listOf(3, 7, 7, 8))
+            // All twelve visible channels must get a guide, including the bottom-right card.
+            viewModel.loadProgrammeWindow(listOf(3, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17))
             viewModel.loadProgrammes(3)
             advanceTimeBy(181)
             assertEquals(listOf(1, 2, 3), dispatched)
@@ -122,7 +154,8 @@ class LiveViewModelTest {
             response.complete(XtreamEpgResponseDto())
             advanceUntilIdle()
 
-            assertEquals(listOf(1, 2, 3, 7, 8), dispatched)
+            assertEquals(listOf(1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), dispatched)
+            assertNotNull(viewModel.programmeGuides.value.getValue(17).refreshedAtMillis)
         }
     }
 
@@ -176,34 +209,98 @@ class LiveViewModelTest {
             advanceUntilIdle()
 
             assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
-            assertEquals(CatalogMenuIds.FAVORITES, viewModel.uiState.value.menuItems.first().id)
-            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.menuItems.last().id)
+            assertEquals(
+                listOf(
+                    CatalogMenuIds.ALL, CatalogMenuIds.FAVORITES,
+                    CatalogMenuIds.category("news"), CatalogMenuIds.category("sports"),
+                ),
+                viewModel.uiState.value.menuItems.map { it.id },
+            )
             assertNull(viewModel.uiState.value.selectedCategoryId)
             assertEquals(listOf("France 24", "Eurosport"), viewModel.uiState.value.visibleChannels.map { it.name })
-            assertEquals(channels[1], viewModel.uiState.value.lastLiveChannel)
+            assertEquals(channels[1].copy(popcornCategory = "Sport"), viewModel.uiState.value.lastLiveChannel)
 
             viewModel.onMenuItemSelected(CatalogMenuIds.category("news"))
             advanceUntilIdle()
 
             assertEquals("news", viewModel.uiState.value.selectedCategoryId)
             assertEquals(listOf("France 24"), viewModel.uiState.value.visibleChannels.map { it.name })
-            assertEquals(channels[1], viewModel.uiState.value.lastLiveChannel)
+            assertEquals(channels[1].copy(popcornCategory = "Sport"), viewModel.uiState.value.lastLiveChannel)
         }
     }
 
     @Test
-    fun franceOpensWithOneTilePerChannelAndAllKeepsProviderOrder() = runTest {
+    fun switchingCategorySourceKeepsFavoritesQualitiesAndUnclassifiedChannels() = runTest {
+        withMainDispatcher { dispatcher ->
+            val useThemes = MutableStateFlow(false)
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(
+                    categories = listOf(
+                        LiveCategory("sport", "FR| Sport", 0),
+                        LiveCategory("fr", "FR| France", 1),
+                        LiveCategory("loops", "FR| Ciné Collection", 2),
+                    ),
+                    channels = listOf(
+                        LiveChannel(1, "Automoto", "sport", null, "live", null, 0),
+                        LiveChannel(2, "France 2 SD", "fr", null, "live", null, 1),
+                        LiveChannel(3, "France 2 HD", "fr", null, "live", null, 2),
+                        LiveChannel(4, "Station inconnue", "fr", null, "live", null, 3),
+                        LiveChannel(5, "Automoto", "loops", null, "created_live", null, 4),
+                    ),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+                popcornCategories = useThemes,
+            )
+            advanceUntilIdle()
+            val state = viewModel.uiState
+            val original = state.value.menuItems
+            val all = state.value.allChannels
+            assertEquals(setOf(1, 3, 4, 5), all.map { it.streamId }.toSet())
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("sport"))
+            advanceUntilIdle()
+            assertEquals(listOf(1), state.value.visibleChannels.map { it.streamId })
+
+            useThemes.value = true
+            advanceUntilIdle()
+            assertEquals(CatalogMenuIds.ALL, state.value.selectedMenuItemId)
+            assertEquals(all, state.value.visibleChannels)
+            assertEquals(
+                listOf("Toutes les chaînes", "Favoris", "Généralistes", "Sport", "Collections"),
+                state.value.menuItems.map { it.title },
+            )
+            viewModel.onMenuItemSelected(CatalogMenuIds.theme("Généralistes"))
+            advanceUntilIdle()
+            assertEquals(3, state.value.visibleChannels.single().streamId)
+            assertEquals(listOf(3, 2), state.value.variantsByChannelId.getValue(3).map { it.channel.streamId })
+            viewModel.toggleFavorite(state.value.visibleChannels.single())
+            assertEquals(listOf(5), viewModel.searchResults("Automoto", CatalogMenuIds.theme("Collections")).first().items.map { it.streamId })
+            assertTrue(viewModel.searchResults("France", CatalogMenuIds.theme("Sport")).first().items.isEmpty())
+            viewModel.selectFavorites()
+            useThemes.value = false
+            advanceUntilIdle()
+            assertEquals(original, state.value.menuItems)
+            assertEquals(CatalogMenuIds.FAVORITES, state.value.selectedMenuItemId)
+            assertEquals(3, state.value.visibleChannels.single().streamId)
+        }
+    }
+
+    @Test
+    fun allChannelsShowsFranceFirstWithOneTilePerStationAndKeepsTheOtherCountries() = runTest {
         withMainDispatcher { dispatcher ->
             val viewModel = LiveViewModel(
                 repository = repositoryWith(
                     categories = listOf(
-                        LiveCategory("sd", "|FR| France HEVC SD", 0),
-                        LiveCategory("hd", "|FR| France HD", 1),
+                        LiveCategory("be", "BE| Belgique", 0),
+                        LiveCategory("sd", "|FR| France HEVC SD", 1),
+                        LiveCategory("hd", "|FR| France HD", 2),
                     ),
                     channels = listOf(
-                        LiveChannel(1, "Réseau A", "sd", null, "live", null, 0),
-                        LiveChannel(2, "Média B", "sd", null, "live", null, 1),
-                        LiveChannel(3, "Réseau A", "hd", null, "live", null, 2),
+                        LiveChannel(4, "Réseau A", "be", null, "live", null, 0),
+                        LiveChannel(1, "Réseau A", "sd", null, "live", null, 1),
+                        LiveChannel(2, "Média B", "sd", null, "live", null, 2),
+                        LiveChannel(3, "Réseau A", "hd", null, "live", null, 3),
+                        LiveChannel(5, "Réseau A H.265", "sd", null, "live", null, 4),
                     ),
                 ),
                 userLibraryRepository = fakeUserLibraryRepository(),
@@ -212,16 +309,108 @@ class LiveViewModelTest {
 
             advanceUntilIdle()
 
-            val france = viewModel.uiState.value
-            assertEquals("France", france.menuItems.single { it.id == france.selectedMenuItemId }.title)
-            assertEquals(listOf(3, 2), france.visibleChannels.map { it.streamId })
-            assertEquals(listOf(3, 1), france.variantsByChannelId.getValue(3).map { it.channel.streamId })
+            assertEquals(
+                listOf("Toutes les chaînes", "Favoris", "BE| Belgique", "|FR| France HEVC SD", "|FR| France HD"),
+                viewModel.uiState.value.menuItems.map { it.title },
+            )
+            assertEquals(listOf(3, 2, 4), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("sd"))
+            advanceUntilIdle()
+
+            val sd = viewModel.uiState.value
+            assertEquals(listOf(1, 2), sd.visibleChannels.map { it.streamId })
+            assertEquals(listOf(3, 1, 5), sd.sourcesByStreamId.getValue(1).map { it.channel.streamId })
+            viewModel.toggleFavorite(sd.visibleChannels.first())
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("hd"))
+            advanceUntilIdle()
+
+            assertEquals(listOf(3), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            assertEquals(1, viewModel.uiState.value.favoriteSourceId(3))
+            viewModel.selectFavorites()
+            advanceUntilIdle()
+            assertEquals(listOf(1), viewModel.uiState.value.visibleChannels.map { it.streamId })
 
             viewModel.onMenuItemSelected(CatalogMenuIds.ALL)
             advanceUntilIdle()
 
-            assertEquals(listOf(1, 2, 3), viewModel.uiState.value.visibleChannels.map { it.streamId })
-            assertTrue(viewModel.uiState.value.variantsByChannelId.isEmpty())
+            val all = viewModel.uiState.value
+            assertEquals(listOf(3, 2, 4), all.visibleChannels.map { it.streamId })
+            assertEquals(listOf(3, 1, 5), all.variantsByChannelId.getValue(3).map { it.channel.streamId })
+            assertEquals(listOf("HD", "SD", "HEVC"), all.sourcesByStreamId.getValue(3).map { it.qualityLabel })
+        }
+    }
+
+    @Test
+    fun menuUsesTheCatalogOrderAndFallsBackToAllWhenTheSelectedCategoryDisappears() = runTest {
+        withMainDispatcher { dispatcher ->
+            val categories = listOf(
+                LiveCategory("42", "FR| INFORMATION", 0),
+                LiveCategory("17", "Vide", 1),
+                LiveCategory("8", "FR| ENFANTS FHD HD", 2),
+                LiveCategory("18", "Séparateur", 3),
+            )
+            val channels = listOf(
+                LiveChannel(1, "Gulli HD", "8", null, "live", null, 0),
+                LiveChannel(2, "France 24", "42", null, "live", null, 1),
+                LiveChannel(3, "▬▬ TV ▬▬", "18", null, "live", null, 2),
+            )
+            val store = FakeLiveCatalogStore(categories, channels, CatalogMetadata(System.currentTimeMillis()))
+            val viewModel = LiveViewModel(
+                repository = LiveCatalogRepository(MirroringXtreamApi(categories, channels), store),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("42"))
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf("Toutes les chaînes", "Favoris", "FR| INFORMATION", "FR| ENFANTS FHD HD"),
+                viewModel.uiState.value.menuItems.map { it.title },
+            )
+            assertEquals(listOf(2), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("8"))
+            advanceUntilIdle()
+            assertEquals(listOf(1), viewModel.uiState.value.visibleChannels.map { it.streamId })
+
+            store.replaceCatalog(categories.take(1), listOf(channels[1]), System.currentTimeMillis())
+            advanceUntilIdle()
+            assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
+            assertEquals(listOf(2), viewModel.uiState.value.visibleChannels.map { it.streamId })
+        }
+    }
+
+    @Test
+    fun globalSearchAndZappingKeepOneChannelPerGroupAndAllSourcesAccessible() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = LiveViewModel(
+                repository = repositoryWith(
+                    categories = listOf(LiveCategory("fr", "France", 0), LiveCategory("other", "Infos", 1)),
+                    channels = listOf(
+                        LiveChannel(7, "BE| TF1 HD", "other", "logo", "live", null, 0),
+                        LiveChannel(1, "TF1 FHD", "fr", "logo", "live", null, 1),
+                        LiveChannel(2, "TF1 Séries Films HD", "fr", "logo", "live", null, 1),
+                        LiveChannel(3, "TF1 HD", "fr", "logo", "live", null, 2),
+                        LiveChannel(4, "TF1 SD", "fr", "logo", "live", null, 3),
+                        LiveChannel(5, "TF1 Séries Films SD", "fr", "logo", "live", null, 4),
+                        LiveChannel(6, "Actualités", "other", "logo", "live", null, 5),
+                    ),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+            viewModel.onMenuItemSelected(CatalogMenuIds.FAVORITES)
+            advanceUntilIdle()
+
+            val results = viewModel.searchResults("tf1", CatalogMenuIds.ALL).first()
+            assertEquals(
+                listOf(3 to "TF1", 7 to "BE| TF1 HD", 2 to "TF1 Séries Films"),
+                results.items.map { it.streamId to it.name },
+            )
+            val state = viewModel.uiState.value
+            assertEquals(listOf(3, 2, 7, 6), state.allChannels.map { it.streamId })
+            assertEquals(listOf(3, 1, 4), state.sourcesByStreamId.getValue(4).map { it.channel.streamId })
+            assertEquals(listOf(2, 5), state.sourcesByStreamId.getValue(2).map { it.channel.streamId })
+            assertTrue(state.visibleChannels.isEmpty())
         }
     }
 
@@ -354,11 +543,15 @@ class LiveViewModelTest {
             runCurrent()
 
             assertTrue(viewModel.uiState.value.isRefreshing)
+            viewModel.refresh()
+            runCurrent()
+            assertEquals(2, api.liveCategoriesCalls)
 
             api.completeBlockedRefresh()
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isRefreshing)
+            assertEquals(2, api.liveCategoriesCalls)
         }
     }
 
@@ -379,6 +572,7 @@ class LiveViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isInitialCatalogLoading)
+            assertEquals(listOf("Toutes les chaînes", "Favoris"), viewModel.uiState.value.menuItems.map { it.title })
             assertTrue(viewModel.uiState.value.visibleChannels.isEmpty())
             assertNotNull(viewModel.uiState.value.metadata.lastSuccessfulRefreshAt)
         }
@@ -429,7 +623,7 @@ private suspend fun TestScope.withMainDispatcher(
     }
 }
 
-private fun repositoryWith(
+internal fun repositoryWith(
     categories: List<LiveCategory>,
     channels: List<LiveChannel>,
     metadata: CatalogMetadata = CatalogMetadata(),
@@ -511,7 +705,8 @@ private class BlockingXtreamApi(
     private val blockedRefreshCall: Int,
 ) : MirroringXtreamApi(categories, channels) {
     private val refreshGate = CompletableDeferred<Unit>()
-    private var liveCategoriesCalls = 0
+    var liveCategoriesCalls = 0
+        private set
 
     override suspend fun liveCategories(): List<XtreamLiveCategoryDto> {
         liveCategoriesCalls += 1

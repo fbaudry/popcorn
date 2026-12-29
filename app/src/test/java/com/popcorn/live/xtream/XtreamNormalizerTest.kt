@@ -1,7 +1,9 @@
 package com.popcorn.live.xtream
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -80,7 +82,7 @@ class XtreamNormalizerTest {
     }
 
     @Test
-    fun liveChannelNamesHideQualityWhenCategoryAlreadyContainsQuality() {
+    fun liveChannelNamesKeepSourceLabelsInMixedQualityCategories() {
         val channels = listOf(
             streamDto(streamId = 1, name = "|FR| TF1 SD", categoryId = "sd"),
             streamDto(streamId = 2, name = "|FR| Canal + live 1 FHD", categoryId = "fhd"),
@@ -102,8 +104,8 @@ class XtreamNormalizerTest {
             listOf(
                 "TF1",
                 "Canal + live 1",
-                "TF1",
-                "M6",
+                "TF1 4K HDR UHD",
+                "M6 4K",
             ),
             names,
         )
@@ -199,12 +201,16 @@ class XtreamNormalizerTest {
                     cover = "https://example.com/show.jpg",
                     plot = "A plot",
                     rating = JsonPrimitive(7),
+                    backdropPath = Json.parseToJsonElement("""["", "https://example.com/background.jpg"]"""),
                 ),
                 episodes = mapOf(
                     "2" to listOf(
                         XtreamSeriesEpisodeDto(
                             id = JsonPrimitive("ep-3"),
                             title = "Third",
+                            info = Json.parseToJsonElement(
+                                """{"movie_image":"https://example.com/ep.jpg","duration_secs":"2700"}""",
+                            ),
                             season = JsonPrimitive(2),
                             episodeNumber = JsonPrimitive(1),
                             containerExtension = "mkv",
@@ -214,6 +220,7 @@ class XtreamNormalizerTest {
                         XtreamSeriesEpisodeDto(
                             id = JsonPrimitive("ep-2"),
                             title = "Second",
+                            info = Json.parseToJsonElement("""{"movie_image":"file:///bad","duration_secs":0}"""),
                             episodeNumber = JsonPrimitive(2),
                             containerExtension = "mp4",
                         ),
@@ -235,10 +242,69 @@ class XtreamNormalizerTest {
         assertEquals("Example Show", details.name)
         assertEquals("https://example.com/show.jpg", details.coverUrl)
         assertEquals("7", details.rating)
+        assertEquals("https://example.com/background.jpg", details.backdropUrl)
+        assertEquals(listOf(null, null, "https://example.com/ep.jpg"), details.episodes.map { it.imageUrl })
+        assertEquals(listOf(null, null, 2700L), details.episodes.map { it.durationSeconds })
         assertEquals(listOf("ep-1", "ep-2", "ep-3"), details.episodes.map { it.id })
         assertEquals(listOf(1, 1, 2), details.episodes.map { it.season })
         assertEquals("mp4", details.episodes[0].containerExtension)
         assertEquals("mkv", details.episodes[2].containerExtension)
+    }
+
+    @Test
+    fun seriesDetailsDecodeIndexedSeasonsLikeNumberedKeysIncludingSpecials() {
+        val json = Json { ignoreUnknownKeys = true }
+        val indexed = json.decodeFromString<XtreamSeriesInfoResponseDto>(
+            """
+            {"episodes": [
+              [{"id":"s2","episode_num":2},{"id":"s1","episode_num":1}],
+              [{"id":101,"episode_num":1}],
+              [{"id":201,"episode_num":1}],
+              [{"id":301,"episode_num":1}],
+              [{"id":401,"episode_num":1}]
+            ]}
+            """,
+        )
+        val keyed = json.decodeFromString<XtreamSeriesInfoResponseDto>(
+            """
+            {"episodes": {
+              "0": [{"id":"s2","episode_num":2},{"id":"s1","episode_num":1}],
+              "1": [{"id":101,"episode_num":1}],
+              "2": [{"id":201,"episode_num":1}],
+              "3": [{"id":301,"episode_num":1}],
+              "4": [{"id":401,"episode_num":1}]
+            }}
+            """,
+        )
+
+        assertEquals(keyed.episodes, indexed.episodes)
+        val episodes = XtreamNormalizer.seriesDetails(indexed).episodes
+        assertEquals(listOf("s1", "s2", "101", "201", "301", "401"), episodes.map { it.id })
+        assertEquals(listOf(0, 0, 1, 2, 3, 4), episodes.map { it.season })
+        assertEquals(listOf(1, 2, 1, 1, 1, 1), episodes.map { it.episodeNumber })
+    }
+
+    @Test
+    fun explicitSeasonOverridesTheIndexAndNumberedKeysKeepTheirSeason() {
+        val indexed = Json.decodeFromString<XtreamSeriesInfoResponseDto>(
+            """{"episodes":[[{"id":"a","season":"1"}],[],[{"id":"b"}]]}""",
+        )
+        val keyed = Json.decodeFromString<XtreamSeriesInfoResponseDto>(
+            """{"episodes":{"1":[{"id":"a"}],"2":[{"id":"b"}]}}""",
+        )
+
+        val episodes = XtreamNormalizer.seriesDetails(indexed).episodes
+        assertEquals(listOf(1, 2), episodes.map { it.season })
+        assertEquals(XtreamNormalizer.seriesDetails(keyed).episodes, episodes)
+    }
+
+    @Test
+    fun emptyEpisodeGroupsAreValidButMalformedGroupsFailDecoding() {
+        val empty = Json.decodeFromString<XtreamSeriesInfoResponseDto>("""{"episodes":[]}""")
+        assertEquals(emptyMap<String, List<XtreamSeriesEpisodeDto>>(), empty.episodes)
+        assertThrows(SerializationException::class.java) {
+            Json.decodeFromString<XtreamSeriesInfoResponseDto>("""{"episodes":[{"id":42}]}""")
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.popcorn.live.ui.media
 
 import com.popcorn.live.catalog.SeriesEpisode
+import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.PlaybackProgress
 
 data class SeriesViewingState(
@@ -70,6 +71,20 @@ fun episodeLabel(episode: SeriesEpisode): String =
     "S%02d E%02d".format(episode.season, episode.episodeNumber)
 
 fun seasonLabel(season: Int): String = if (season == 0) "Spéciaux" else "Saison $season"
+
+private val episodeTitle = Regex("""(.+?) · S([0-9]{2,4}) E([0-9]{2,4}) · (.+)""")
+
+internal data class EpisodeResumeLabel(val series: String, val season: String, val episode: String, val title: String) {
+    val code get() = "S$season E$episode"
+    val description get() = "${seasonLabel(season.toInt())}  ·  Épisode ${episode.toInt()}"
+}
+
+// Only split the exact label saved by PlaybackViewModel.selectEpisode.
+internal fun PlaybackProgress.episodeResumeLabel(): EpisodeResumeLabel? {
+    if (kind != LibraryItemKind.Series) return null
+    val (series, season, episode, name) = episodeTitle.matchEntire(title)?.destructured ?: return null
+    return EpisodeResumeLabel(series, season, episode, name)
+}
 
 private val languagePrefix = Regex("^(?:\\|[^|]{1,12}\\|\\s*|\\[(?:FR|VF|VOSTFR|EN|MULTI)]\\s*)", RegexOption.IGNORE_CASE)
 private val releaseYear = Regex("\\s*\\(\\d{4}\\)\\s*$")

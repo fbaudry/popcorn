@@ -3,12 +3,11 @@ package com.popcorn.live.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,13 +53,13 @@ fun TvActionButton(
         primary -> Accent
         selected -> AccentDeep
         focused -> SurfaceHighest
-        else -> SurfaceHigh
+        else -> SurfaceHighest.copy(alpha = 0.85f)
     }
     val border = when {
         !enabled -> Color.Transparent
         focused -> FocusSurface
         selected -> Accent.copy(alpha = 0.55f)
-        else -> Color.Transparent
+        else -> TextPrimary.copy(alpha = .16f)
     }
     val contentColor = when {
         !enabled -> TextSecondary.copy(alpha = 0.58f)
@@ -79,15 +78,14 @@ fun TvActionButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .focusable(enabled = enabled, interactionSource = interaction)
             .semantics {
                 contentDescription = description
                 this.selected = selected
             }
             .padding(vertical = 1.dp)
-            .border(1.5.dp, border, RoundedCornerShape(10.dp))
-            .padding(2.dp)
-            .background(background, RoundedCornerShape(8.dp))
+            .border(if (focused) 2.5.dp else 1.dp, border, CircleShape)
+            .padding(3.dp)
+            .background(background, CircleShape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(

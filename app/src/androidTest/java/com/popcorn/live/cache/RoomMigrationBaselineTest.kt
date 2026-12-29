@@ -5,12 +5,16 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.MovieScope
+import com.popcorn.live.catalog.ProgrammeMediaMatcher
 import com.popcorn.live.user.LibraryOwner
 import com.popcorn.live.user.ProfileId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,34 +41,153 @@ class RoomMigrationBaselineTest {
     )
 
     @Test
-    fun liveCatalogSchemaVersionOneOpensAsLatest() {
-        liveHelper.createDatabase(LIVE_DATABASE_NAME, 1).close()
-
-        val database = Room.databaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            PopcornDatabase::class.java,
-            LIVE_DATABASE_NAME,
-        ).build()
-        try {
-            database.openHelper.writableDatabase
-        } finally {
-            database.close()
+    fun populatedLiveVersionOneKeepsBouquetsAndFreshnessAcrossTwoOfflineStarts() = runBlocking {
+        liveHelper.createDatabase(LIVE_DATABASE_NAME, 1).use { db ->
+            db.execSQL("INSERT INTO catalog_metadata VALUES ('catalog', 110, 'Hors ligne')")
+            db.execSQL("INSERT INTO live_categories VALUES ('a', 'FR| France', 0, 100)")
+            db.execSQL(
+                """INSERT INTO live_channels VALUES
+                    (9, 'France 2', 'a', 'logo', 'live', '77', 0, 100),
+                    (8, 'Station inconnue', 'a', NULL, 'live', NULL, 1, 100)""",
+            )
+        }
+        repeat(2) {
+            val database = Room.databaseBuilder(
+                ApplicationProvider.getApplicationContext(),
+                PopcornDatabase::class.java,
+                LIVE_DATABASE_NAME,
+            ).addMigrations(PopcornDatabase.MIGRATION_1_2).build()
+            try {
+                val dao = database.liveCatalogDao()
+                val store = RoomLiveCatalogStore(database)
+                if (it == 0) assertEquals(0, dao.currentMetadata()?.classificationVersion)
+                else assertEquals("Généralistes", store.channels.first().first().popcornCategory)
+                store.prepareClassification()
+                assertEquals(CatalogMetadataEntity("catalog", 110, "Hors ligne", 2), dao.currentMetadata())
+                assertEquals(LiveCategoryEntity("a", "FR| France", 0, 100), dao.observeCategories().first().single())
+                assertEquals(
+                    listOf(
+                        LiveChannelEntity(9, "France 2", "a", "logo", "live", "77", 0, 100, "Généralistes", "fra"),
+                        LiveChannelEntity(8, "Station inconnue", "a", null, "live", null, 1, 100),
+                    ),
+                    dao.observeChannels().first(),
+                )
+            } finally {
+                database.close()
+            }
         }
     }
 
     @Test
-    fun mediaCatalogSchemaVersionOneOpensAsLatest() {
-        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 1).close()
+    fun populatedMediaVersionOneKeepsSearchAndBothEditionsAcrossTwoOfflineStarts() = runBlocking {
+        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 1).use { db ->
+            db.execSQL("INSERT INTO media_metadata VALUES ('movies', 100, 'Hors ligne'), ('series', 110, NULL)")
+            db.execSQL("INSERT INTO media_categories VALUES ('movies', 'a', 'Cinéma', 0, 100)")
+            for (id in 1..42) {
+                val title = when (id) {
+                    41 -> "|FR| Le départ (2023) VFF"
+                    42 -> "|FR| Le départ (2023) VFQ"
+                    else -> "Film $id"
+                }
+                db.execSQL(
+                    """INSERT INTO media_items (kind,id,name,categoryId,sortOrder,lastUpdatedAtMillis)
+                        VALUES ('movies', ?, ?, 'a', ?, 100)""",
+                    arrayOf<Any>(id, title, id),
+                )
+            }
+            db.execSQL(
+                """INSERT INTO media_items (kind,id,name,categoryId,sortOrder,lastUpdatedAtMillis)
+                    VALUES ('series', 41, 'Les roses', 'b', 1, 110)""",
+            )
+        }
+        withMediaDatabase { db ->
+            val store = RoomMediaCatalogStore(db)
+            assertFalse(store.revisions.first().ready)
+            assertEquals("Cinéma", store.categories(MediaKind.Movies).first().single().name)
+            assertEquals(listOf(41, 42), store.editions(41).map { it.id })
+            assertEquals("Les roses", store.item(MediaKind.Series, 41)?.name)
+            store.prepareMovies()
+            store.prepareProgrammeTitles(MediaKind.Series)
+        }
+        withMediaDatabase { db ->
+            val store = RoomMediaCatalogStore(db)
+            store.prepareMovies()
+            store.prepareProgrammeTitles(MediaKind.Series)
+            assertEquals(MediaMetadataEntity("movies", 100, "Hors ligne", 1, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
+            assertEquals(MediaMetadataEntity("series", 110, null, 0, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
+            val hits = store.open(MovieScope(1, query = "depart")).page(null, 0)
+            assertEquals(listOf(41, 42), hits?.items?.map { it.id })
+            assertEquals(listOf(41, 42), store.editions(42).map { it.id })
+            assertEquals(41, store.programmeCandidates(MediaKind.Series, "les roses")?.single()?.id)
+        }
+    }
 
-        val database = Room.databaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            PopcornMediaDatabase::class.java,
-            MEDIA_DATABASE_NAME,
-        ).build()
-        try {
-            database.openHelper.writableDatabase
-        } finally {
-            database.close()
+    @Test
+    fun mediaVersionTwoKeepsProgrammeMatchesBeforeAndAfterOfflineIndexing() = runBlocking {
+        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 2).use { db ->
+            db.execSQL("INSERT INTO media_metadata VALUES ('movies', 100, NULL, 5, 1), ('series', 110, NULL, 0, 0)")
+            db.execSQL(
+                """INSERT INTO media_items (kind,id,name,categoryId,sortOrder,lastUpdatedAtMillis) VALUES
+                    ('movies',1,'|FR| Été (2019) HD','a',2,100),
+                    ('movies',2,'Été (2019)','b',1,100),
+                    ('series',1,'Été (2024)','c',1,110),
+                    ('series',2,'Les roses','c',2,110),
+                    ('series',3,'Les roses','d',3,110),
+                    ('series',4,'Le retour','c',4,110)""",
+            )
+            db.execSQL("INSERT INTO movie_index VALUES (2,0,'b','ete 2019',NULL,NULL),(1,1,'a','fr ete 2019 hd',NULL,NULL)")
+        }
+        mediaHelper.runMigrationsAndValidate(
+            MEDIA_DATABASE_NAME, 4, true, PopcornMediaDatabase.MIGRATION_2_3, PopcornMediaDatabase.MIGRATION_3_4,
+        ).close()
+        withMediaDatabase { db ->
+            val store = RoomMediaCatalogStore(db)
+            suspend fun match(title: String): Pair<MediaKind, Int>? {
+                val matcher = ProgrammeMediaMatcher(title)
+                matcher.search(store, MediaKind.Movies)
+                if (matcher.match == null) matcher.search(store, MediaKind.Series)
+                return matcher.match?.let { it.kind to it.id }
+            }
+            assertEquals(MediaMetadataEntity("movies", 100, null, 5, 1, 0), db.mediaCatalogDao().currentMetadata("movies"))
+            store.prepareMovies()
+            assertEquals(listOf(2, 1), store.open(MovieScope(5, query = "été")).page(null, 0)?.items?.map { it.id })
+            assertEquals(MediaKind.Movies to 2, match("Ete (2019)"))
+            assertEquals(MediaKind.Series to 1, match("Été (2024)"))
+            store.prepareProgrammeTitles(MediaKind.Movies)
+            store.prepareProgrammeTitles(MediaKind.Series)
+            assertEquals(MediaMetadataEntity("movies", 100, null, 5, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
+            assertEquals(MediaKind.Movies to 2, match("Ete (2019)"))
+            assertEquals(MediaKind.Series to 1, match("Été (2024)"))
+            assertEquals(MediaKind.Series to 4, match("Le retour (1999)"))
+            assertNull(match("Les roses"))
+            assertNull(match("Absent"))
+            store.replaceCatalog(MediaKind.Movies, emptyList(), emptyList(), 120L)
+            assertNull(match("Été (2019)"))
+        }
+    }
+
+    @Test
+    fun mediaVersionThreeReusesReadyIndexesAndIgnoresIncompleteProgrammeTitles() = runBlocking {
+        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 3).use { db ->
+            db.execSQL("INSERT INTO media_metadata VALUES ('movies', 100, NULL, 7, 1, 1), ('series', 90, NULL, 0, 0, 0)")
+            db.execSQL(
+                """INSERT INTO media_items (kind,id,name,categoryId,sortOrder,lastUpdatedAtMillis) VALUES
+                    ('movies',42,'Été','a',1,100), ('series',42,'Hiver','a',1,90)""",
+            )
+            db.execSQL("INSERT INTO movie_index VALUES (42,0,'a','ete',NULL,NULL)")
+            db.execSQL("INSERT INTO programme_titles VALUES ('movies','ete',42), ('series','ancien',42)")
+        }
+        mediaHelper.runMigrationsAndValidate(MEDIA_DATABASE_NAME, 4, true, PopcornMediaDatabase.MIGRATION_3_4).close()
+        withMediaDatabase { db ->
+            val store = RoomMediaCatalogStore(db)
+            assertNull(store.programmeCandidates(MediaKind.Series, "ancien"))
+            store.prepareMovies()
+            store.prepareProgrammeTitles(MediaKind.Movies)
+            store.prepareProgrammeTitles(MediaKind.Series)
+            assertEquals(MediaMetadataEntity("movies", 100, null, 7, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
+            assertEquals(42, store.programmeCandidates(MediaKind.Movies, "ete")?.single()?.id)
+            assertEquals(42, store.programmeCandidates(MediaKind.Series, "hiver")?.single()?.id)
+            assertTrue(store.programmeCandidates(MediaKind.Series, "ancien")!!.isEmpty())
         }
     }
 
@@ -135,6 +258,19 @@ class RoomMigrationBaselineTest {
                 assertEquals("43", cursor.getString(2))
                 assertEquals(401L, cursor.getLong(3))
             }
+        }
+    }
+
+    private suspend fun withMediaDatabase(test: suspend (PopcornMediaDatabase) -> Unit) {
+        val database = Room.databaseBuilder(
+            ApplicationProvider.getApplicationContext(), PopcornMediaDatabase::class.java, MEDIA_DATABASE_NAME,
+        ).addMigrations(
+            PopcornMediaDatabase.MIGRATION_1_2, PopcornMediaDatabase.MIGRATION_2_3, PopcornMediaDatabase.MIGRATION_3_4,
+        ).build()
+        try {
+            test(database)
+        } finally {
+            database.close()
         }
     }
 

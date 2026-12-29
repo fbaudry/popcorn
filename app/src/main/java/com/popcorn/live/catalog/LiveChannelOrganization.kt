@@ -6,9 +6,15 @@ internal class LiveChannelOrganization(
 ) {
     private val categoryKinds = categories.associate { it.id to categoryKind(it.name) }
     private val categoryNames = categories.associate { it.id to CatalogSearchQuery.normalize(it.name) }
-    private val organizedChannels = channels.mapNotNull { channel ->
-        val category = categoryKinds[channel.categoryId] ?: return@mapNotNull null
-        if (category == Section.Provider || category == Section.Platforms) return@mapNotNull null
+    private val frenchCategoryIds = categoryNames.filterValues {
+        it == "fr" || it.startsWith("fr ") || it == "france" || it.startsWith("france ")
+    }.keys
+
+    private fun organize(channel: LiveChannel): OrganizedChannel? {
+        val category = categoryKinds[channel.categoryId] ?: return null
+        if ((category == Section.Provider || category == Section.Platforms) && channel.categoryId !in frenchCategoryIds) {
+            return null
+        }
         val name = channel.name.trim()
         val streamName = name.replace(eventNoteSuffix, "")
         val qualityMatch = qualitySuffix.find(streamName)
@@ -20,23 +26,71 @@ internal class LiveChannelOrganization(
         }
         val suffix = qualityMatch?.groupValues?.get(1).orEmpty()
         val quality = quality(suffix.ifEmpty { categoryNames[channel.categoryId].orEmpty() })
+        val label = if (suffix.contains("hdr", ignoreCase = true)) {
+            if (quality == Quality.Unknown) "HDR" else "${quality.label} HDR"
+        } else quality.label
         val backup = suffix.contains("bkp", ignoreCase = true) || suffix.contains("backup", ignoreCase = true)
-        OrganizedChannel(
+        return OrganizedChannel(
             section = section,
             key = CatalogSearchQuery.normalize(cleanName.replace("+", " plus ")).ifEmpty { "stream:${channel.streamId}" },
             name = cleanName.ifEmpty { channel.name },
-            variant = LiveChannelVariant(channel, quality.label + if (backup) " · Secours" else ""),
+            variant = LiveChannelVariant(channel, label + if (backup) " · Secours" else ""),
             priority = quality.priority + if (backup) 10 else 0,
         )
     }
-    private val sections = organizedChannels.groupBy { it.section }.mapValues { (section, candidates) ->
-        val groups = candidates.groupBy { it.key }.map { (key, members) ->
-            val variants = members.sortedBy { it.priority }.map { it.variant }
-            val channel = variants.first().channel.copy(name = members.first().name)
-            key to LiveChannelGroup(channel, variants)
+
+    private val sections: Map<Section, List<LiveChannelGroup>>
+    val groupsByStreamId: Map<Int, LiveChannelGroup>
+    val allChannels: List<LiveChannel>
+
+    init {
+        // A French SD feed can be in France and its HD counterpart in cinema or sport.
+        // Never combine a timed event or a foreign namesake with a permanent French station.
+        val stations = channels.mapNotNull(::organize).groupBy { entry ->
+            val french = entry.variant.channel.categoryId in frenchCategoryIds
+            val section = if (french && entry.section != Section.Events) Section.France else entry.section
+            // A live station and a continuous replay can share the same name.
+            Triple(section, entry.key, entry.variant.channel.streamType)
         }
-        if (section == Section.Events) orderNumberedEvents(groups) else groups.map { it.second }
+        val bySection = mutableMapOf<Section, MutableList<Pair<String, LiveChannelGroup>>>()
+        val byStream = mutableMapOf<Int, LiveChannelGroup>()
+        for (members in stations.values) {
+            val first = members.first()
+            val variants = members.sortedBy { it.priority }.map { it.variant }
+            val group = LiveChannelGroup(variants.first().channel.copy(name = first.name), variants)
+            if (variants.size > 1) variants.forEach { byStream[it.channel.streamId] = group }
+            for (section in members.map { it.section }.distinct()) {
+                bySection.getOrPut(section) { mutableListOf() }.add(first.key to group)
+            }
+        }
+        groupsByStreamId = byStream
+        // Lead with national stations when available, before time-shifted and thematic feeds.
+        bySection[Section.France]?.sortBy { (name, _) ->
+            when (name) {
+                "tf1" -> 0
+                "france 2" -> 1
+                "france 3" -> 2
+                "france 4" -> 3
+                "france 5" -> 4
+                "m6" -> 5
+                "arte" -> 6
+                else -> 7
+            }
+        }
+        sections = bySection.mapValues { (section, groups) ->
+            if (section == Section.Events) orderNumberedEvents(groups) else groups.map { it.second }
+        }
+
+        val national = groups(Section.France).asSequence().map { it.channel }
+        val (french, other) = channels.partition { it.categoryId in frenchCategoryIds }
+        allChannels = groupChannels(national + french.asSequence() + other.asSequence())
     }
+
+    // The grid, search and zap queue resolve each source to the same station.
+    fun groupChannels(channels: Sequence<LiveChannel>): List<LiveChannel> =
+        channels.map { groupsByStreamId[it.streamId]?.channel ?: it }
+            .distinctBy { it.streamId }
+            .toList()
 
     val providerCategories = categories.filter { categoryKinds[it.id] == Section.Provider }
     val platformCategories = categories.filter { categoryKinds[it.id] == Section.Platforms }
@@ -55,6 +109,18 @@ internal class LiveChannelOrganization(
 
 data class LiveChannelVariant(val channel: LiveChannel, val qualityLabel: String)
 
+internal fun List<LiveChannelVariant>.sourceLabels(): List<String> {
+    val counts = groupingBy { it.qualityLabel }.eachCount()
+    val occurrences = mutableMapOf<String, Int>()
+    return map { source ->
+        val quality = source.qualityLabel
+        if (counts.getValue(quality) == 1) return@map quality
+        val occurrence = (occurrences[quality] ?: 0) + 1
+        occurrences[quality] = occurrence
+        "$quality · Flux $occurrence"
+    }
+}
+
 internal data class LiveChannelGroup(val channel: LiveChannel, val variants: List<LiveChannelVariant>)
 
 private data class OrganizedChannel(
@@ -70,12 +136,14 @@ private enum class Quality(val label: String, val priority: Int) {
     FullHD("Full HD", 1),
     UHD("4K", 2),
     SD("SD", 3),
+    HEVC("HEVC", 4),
+    AVC("H.264", 4),
     Low("Basse définition", 4),
     Unknown("Qualité non précisée", 5),
 }
 
 private val qualitySuffix = Regex(
-    """\s+((?:(?:full[\s-]*hd|fhd\+*|ultra[\s-]*hd|uhd|4k|2160p|1080p|720p|hd\+*|sd|low|hdr|hevc|bkp|backup)\s*)+)(?:\s*\([^)]*\))*\s*$""",
+    """\s+((?:(?:full[\s-]*hd|fhd\+*|ultra[\s-]*hd|uhd|4k|2160p|1080p|720p|hd\+*|sd|low|hdr|hevc|h\.?26[45]|bkp|backup)\s*)+)(?:\s*\([^)]*\))*\s*$""",
     RegexOption.IGNORE_CASE,
 )
 private val numberedEvent = Regex("""(.+?) (\d+)$""")
@@ -137,10 +205,13 @@ private val low = Regex("""\blow\b""")
 private fun quality(value: String): Quality {
     val normalized = CatalogSearchQuery.normalize(value)
     return when {
+        fullHd.containsMatchIn(normalized) && uhd.containsMatchIn(normalized) -> Quality.Unknown
         fullHd.containsMatchIn(normalized) -> Quality.FullHD
         uhd.containsMatchIn(normalized) -> Quality.UHD
         hd.containsMatchIn(normalized) -> Quality.HD
         sd.containsMatchIn(normalized) -> Quality.SD
+        normalized == "h265" || normalized == "h 265" || normalized == "hevc" -> Quality.HEVC
+        normalized == "h264" || normalized == "h 264" -> Quality.AVC
         low.containsMatchIn(normalized) -> Quality.Low
         else -> Quality.Unknown
     }

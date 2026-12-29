@@ -119,6 +119,80 @@ The APK uses a square launcher icon with the Fire TV app library's gray backgrou
 The widescreen TV banner is declared separately. Check Popcorn in the Fire TV app
 library after changing the launcher artwork.
 
+## Release from main
+
+For each new release of `fbaudry/popcorn`, push the reviewed source and version
+change to `main` **before** tagging or publishing. A local build or an open PR
+does not meet this requirement. Start from the latest public `main` in a clean,
+isolated checkout. For Android, increase `versionCode` and set `versionName`
+in `app/build.gradle.kts` before committing. Review the entire outgoing history
+and diff. Keep unrelated work, private configuration, credentials, signing
+keys and binaries out of Git.
+Check the fetch and push URLs of `origin` before pushing. Never force-push.
+
+After the targeted checks pass, push the reviewed commit directly. If using a
+PR, wait for the merge and check out the resulting commit on `main` instead.
+
+```bash
+git push --no-follow-tags origin HEAD:refs/heads/main
+```
+
+Pin the full commit ID before building. Keep it with the artifact and its
+SHA-256 outside the checkout. The guard reads GitHub directly and fails on
+local changes, a different commit, or an unreachable remote.
+
+```bash
+RELEASE_SHA=$(git rev-parse --verify HEAD)
+./scripts/check-release-source.sh "$RELEASE_SHA" &&
+  POPCORN_FULL_CHECK=1 ./scripts/check.sh
+```
+
+The build command above is for Android. Use the platform's own build for
+webOS. Run the migration checks on the exact signed artifact. Only reuse a
+build with documented provenance for this commit and a matching digest.
+If `main` advances, stop and repeat from the new commit. Keep the original
+`RELEASE_SHA` throughout a release attempt.
+
+## Stable Android updates
+
+Keep the existing signing key and run the migration checks on the exact
+signed `com.popcorn.live` APK. Attach it once as `Popcorn.apk` to each stable
+GitHub release, with short TV-friendly release notes. Use the release tag
+for the version. Only `v0.1.2-20261227` keeps a dated copy for existing links.
+Verify that the [permanent download](https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk)
+returns the same bytes without authentication.
+The first update from code 3 requires a manual install preserving app data.
+Subsequent installations require confirmation on the TV.
+
+Prepare the manifest before publishing. Use the previous stable `Popcorn.apk`
+and keep both APKs outside the checkout. Set `TAG` to the new version tag,
+`DIST` to the candidate directory, `PREVIOUS` to the previous APK and `NOTES`
+to the release notes file.
+
+```bash
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+python3 scripts/prepare-update.py "$DIST/Popcorn.apk" --previous "$PREVIOUS" --tag "$TAG" --notes "$NOTES"
+```
+
+Once all checks pass, confirm the APK digest still matches the tested build.
+Push only the tag for the pinned commit. Check the public tag and `main`
+together immediately before creating the release. Never move an existing tag.
+
+```bash
+./scripts/check-release-source.sh "$RELEASE_SHA" &&
+  git push --no-follow-tags origin "$RELEASE_SHA:refs/tags/$TAG" &&
+  ./scripts/check-release-source.sh "$RELEASE_SHA" "$TAG" &&
+  gh release create "$TAG" "$DIST/Popcorn.apk" "$DIST/update.json" \
+    --repo fbaudry/popcorn --verify-tag --notes-file "$NOTES"
+```
+
+The optional Android stable update workflow runs after publication and skips
+an existing manifest. Record the commit permalink, tag and APK SHA-256. Verify
+`https://github.com/fbaudry/popcorn/releases/latest/download/update.json`
+and the linked APK after publication. In **Paramètres → Mise à jour**, force
+a second check, including after **Plus tard**. Check the retained profile,
+favorites, playback progress and settings after reopening the app.
+
 ## Android Catalog Search Acceptance
 
 After `./scripts/check.sh` and `./gradlew :app:assembleDebug`, update the Fire TV

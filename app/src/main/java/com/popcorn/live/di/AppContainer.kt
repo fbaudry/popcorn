@@ -1,6 +1,7 @@
 package com.popcorn.live.di
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.popcorn.live.BuildConfig
 import com.popcorn.live.cache.LegacyHistorySplitDao
 import com.popcorn.live.cache.PopcornDatabase
@@ -10,6 +11,7 @@ import com.popcorn.live.cache.RoomLiveCatalogStore
 import com.popcorn.live.cache.RoomMediaCatalogStore
 import com.popcorn.live.cache.RoomUserLibraryStore
 import com.popcorn.live.cache.UserLibraryDao
+import com.popcorn.live.catalog.InitialCatalogSync
 import com.popcorn.live.catalog.LiveCatalogRepository
 import com.popcorn.live.catalog.LiveProgrammeRepository
 import com.popcorn.live.catalog.MediaCatalogRepository
@@ -20,9 +22,12 @@ import com.popcorn.live.config.ProfilePreferences
 import com.popcorn.live.config.SharedPreferencesXtreamConnectionConfigRepository
 import com.popcorn.live.config.XtreamConnectionConfig
 import com.popcorn.live.config.accountKey
+import com.popcorn.live.licv3.king365Discovery
 import com.popcorn.live.sports.SportsRepository
+import com.popcorn.live.update.AppUpdates
 import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.user.LibraryOwner
+import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.LegacyHistorySplitPreview
 import com.popcorn.live.user.ProfileId
 import com.popcorn.live.xtream.OkHttpXtreamApi
@@ -41,6 +46,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.Proxy
@@ -59,11 +65,25 @@ class AppContainer(
     val xtreamConnectionConfigRepository = SharedPreferencesXtreamConnectionConfigRepository(context)
     val livePreviewPreferences = LivePreviewPreferences(context)
     val profilePreferences = ProfilePreferences(context)
+    internal val updates = AppUpdates(context, httpClient, ioDispatcher)
 
     private val accountDatabases = mutableMapOf<String, AccountDatabases>()
-    private val connectionClient = httpClient.newBuilder()
-        .callTimeout(15, TimeUnit.SECONDS)
+    // Xtream API URLs carry the account credentials. Do not follow them to another portal.
+    private val xtreamClient = httpClient.newBuilder()
+        .followRedirects(false)
         .build()
+    private val connectionClient = xtreamClient.newBuilder()
+        .callTimeout(15, TimeUnit.SECONDS)
+        // Each sign-in check gets a fresh connection, even if a portal silently closed its socket.
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .retryOnConnectionFailure(false)
+        .addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            // OkHttp otherwise repeats a 503 with Retry-After: 0 even when retries are disabled.
+            if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build() else response
+        }
+        .build()
+    internal val discoverKing365 = king365Discovery(connectionClient)
     private val configSaveMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -109,6 +129,11 @@ class AppContainer(
         }
     }
 
+    internal suspend fun disconnectXtream() = configSaveMutex.withLock {
+        withContext(ioDispatcher) { xtreamConnectionConfigRepository.clearConnection() }
+        activeServices.value = null
+    }
+
     private fun urlFactory(config: XtreamConnectionConfig) = XtreamUrlFactory(
         baseUrl = config.baseUrl,
         username = config.username,
@@ -126,27 +151,29 @@ class AppContainer(
         }
         val xtreamApi = OkHttpXtreamApi(
             urlFactory = urlFactory,
-            client = httpClient,
+            client = xtreamClient,
             json = json,
             ioDispatcher = ioDispatcher,
         )
 
         val liveCatalogDao = databases.live.liveCatalogDao()
-        val mediaCatalogDao = databases.media.mediaCatalogDao()
         val mediaBrowseDao = databases.media.mediaBrowseDao()
+        val accountKey = config.accountKey()
         return XtreamServices(
             liveCatalogRepository = LiveCatalogRepository(
                 api = xtreamApi,
-                store = RoomLiveCatalogStore(liveCatalogDao),
+                store = RoomLiveCatalogStore(databases.live),
             ),
             mediaCatalogRepository = MediaCatalogRepository(
                 api = xtreamApi,
-                store = RoomMediaCatalogStore(mediaCatalogDao, mediaBrowseDao),
+                store = RoomMediaCatalogStore(databases.media),
             ),
             liveProgrammeRepository = LiveProgrammeRepository(api = xtreamApi, dispatcher = ioDispatcher),
             xtreamUrlFactory = urlFactory,
             sportsRepository = sportsRepository,
-            accountKey = config.accountKey(),
+            accountKey = accountKey,
+            profilePreferences = profilePreferences,
+            syncPreferences = context.getSharedPreferences("popcorn_catalog_$accountKey", Context.MODE_PRIVATE),
             userLibraryDao = databases.user.userLibraryDao(),
             legacyHistorySplitDao = databases.user.legacyHistorySplitDao(),
             ioDispatcher = ioDispatcher,
@@ -168,6 +195,8 @@ data class XtreamServices(
     val xtreamUrlFactory: XtreamUrlFactory,
     val liveProgrammeRepository: LiveProgrammeRepository,
     val accountKey: String,
+    val profilePreferences: ProfilePreferences,
+    private val syncPreferences: SharedPreferences,
     private val userLibraryDao: UserLibraryDao,
     private val legacyHistorySplitDao: LegacyHistorySplitDao,
     private val ioDispatcher: CoroutineDispatcher,
@@ -175,11 +204,23 @@ data class XtreamServices(
     internal val mediaArtworkUrls: suspend (MediaKind, Int) -> List<String>,
     internal val sportsRepository: SportsRepository? = null,
 ) {
+    internal val initialSync = InitialCatalogSync(liveCatalogRepository, mediaCatalogRepository, syncPreferences, ioDispatcher)
     val userLibraryRepository = library(LibraryOwner.Legacy)
 
     internal fun library(owner: LibraryOwner) = UserLibraryRepository(RoomUserLibraryStore(userLibraryDao, owner))
 
     internal suspend fun hasPendingLegacy() = userLibraryDao.hasPendingLegacy()
+
+    internal suspend fun loadProfiles() = profilePreferences.load(accountKey, hasPendingLegacy(), ::hasOriginalLibrary)
+
+    internal suspend fun hasOriginalLibrary(): Boolean = ProfileId.entries.any { id ->
+        val original = library(LibraryOwner.Named(id))
+        original.watchedEpisodeIds().first().isNotEmpty() || LibraryItemKind.entries.any { kind ->
+            original.favorites(kind).first().isNotEmpty() ||
+                original.progress(kind).first().isNotEmpty() ||
+                original.lastPlayback(kind).first() != null
+        }
+    }
 
     internal suspend fun claimLegacy(profile: ProfileId) = userLibraryDao.claimLegacy(profile.storageKey)
 

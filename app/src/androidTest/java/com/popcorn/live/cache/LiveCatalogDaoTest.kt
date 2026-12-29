@@ -6,11 +6,40 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LiveCatalogDaoTest {
+    @Test
+    fun interruptedClassificationRollsBackBeforeRetry() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            PopcornDatabase::class.java,
+        ).build()
+        try {
+            val dao = db.liveCatalogDao()
+            val channel = LiveChannelEntity(3, "TF1", "fr", null, "live", null, 0, 100)
+            val metadata = CatalogMetadataEntity("catalog", 100, null)
+            dao.replaceCatalog(listOf(LiveCategoryEntity("fr", "FR| France", 0, 100)), listOf(channel), metadata)
+            val store = RoomLiveCatalogStore(db)
+            db.openHelper.writableDatabase.execSQL(
+                """CREATE TRIGGER stop_classification BEFORE UPDATE OF classificationVersion ON catalog_metadata
+                    BEGIN SELECT RAISE(ABORT, 'interrupted'); END""",
+            )
+            assertTrue(runCatching { store.prepareClassification() }.isFailure)
+            assertEquals(channel, dao.observeChannels().first().single())
+            assertEquals(metadata, dao.currentMetadata())
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER stop_classification")
+            store.prepareClassification()
+            assertEquals(channel.copy(popcornCategory = "Généralistes", popcornLanguage = "fra"), dao.observeChannels().first().single())
+            assertEquals(metadata.copy(classificationVersion = 2), dao.currentMetadata())
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun replaceCatalogReplacesRowsAndStoresMetadata() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(

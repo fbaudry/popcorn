@@ -34,13 +34,28 @@ internal fun WarmCatalogOnStartup(catalog: CatalogViewModels) {
                     state.metadata.lastRefreshError != null
             }
             withFrameNanos { }
+            catalog.prepareMediaPreviews()
             val artwork = CatalogArtworkPreloader(context)
-            // Opening Live pauses image downloads without cancelling an uncached movie sync.
+            val playback = catalog.playback.selectedPlayback
+            val repository = services.mediaCatalogRepository
+            // Only postpone a refresh that hasn't started and has a usable local copy.
             val refresh = launch(Dispatchers.IO) {
-                services.mediaCatalogRepository.refresh(MediaKind.Movies, force = false)
-                services.mediaCatalogRepository.refresh(MediaKind.Series, force = false)
+                val deferred = mutableListOf<MediaKind>()
+                for (kind in MediaKind.entries) {
+                    if (playback.value != null && repository.metadata(kind).first().lastSuccessfulRefreshAt != null &&
+                        repository.cachedPreview(kind, 1).isNotEmpty()
+                    ) {
+                        deferred.add(kind)
+                    } else {
+                        repository.refresh(kind, force = false)
+                    }
+                }
+                for (kind in deferred) {
+                    playback.first { it == null }
+                    repository.refresh(kind, force = false)
+                }
             }
-            catalog.playback.selectedPlayback.map { it == null }.distinctUntilChanged().collectLatest { browsing ->
+            playback.map { it == null }.distinctUntilChanged().collectLatest { browsing ->
                 if (!browsing) return@collectLatest
 
                 coroutineScope {

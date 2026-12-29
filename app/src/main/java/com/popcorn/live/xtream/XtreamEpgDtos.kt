@@ -20,4 +20,5 @@ data class XtreamEpgProgrammeDto(
     @SerialName("start_timestamp") val startTimestamp: JsonElement? = null,
     @SerialName("stop_timestamp") val stopTimestamp: JsonElement? = null,
     @SerialName("end_timestamp") val endTimestamp: JsonElement? = null,
+    @SerialName("backdrop_path") val backdropPath: JsonElement? = null,
 )

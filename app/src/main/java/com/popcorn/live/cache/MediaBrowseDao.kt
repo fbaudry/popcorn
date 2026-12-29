@@ -1,14 +1,17 @@
 package com.popcorn.live.cache
 
 import androidx.room.Dao
+import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.programmeTitleKey
+import com.popcorn.live.ui.media.mediaTitlePresentation
 
 private const val TITLE_BATCH_SIZE = 256
 
-private const val TITLE_COLUMNS = """
+internal const val TITLE_COLUMNS = """
     id,
     CASE WHEN length(CAST(name AS BLOB)) <= 4096 THEN name ELSE substr(name, 1, 1024) END AS name,
     CASE WHEN length(CAST(categoryId AS BLOB)) <= 256 THEN categoryId ELSE substr(categoryId, 1, 64) END AS categoryId,
@@ -31,14 +34,44 @@ abstract class MediaBrowseDao {
 
     @Transaction
     open suspend fun scanTitles(kind: MediaKind, consume: (MediaItem) -> Unit) {
+        forEachTitleBatch(kind) { page ->
+            for (row in page) consume(row.toDomain(kind))
+        }
+    }
+
+    private suspend fun forEachTitleBatch(kind: MediaKind, consume: suspend (List<MediaTitleRow>) -> Unit) {
         var afterId = Long.MIN_VALUE
         do {
             val page = titlesAfterId(kind.storageKey, afterId)
             if (page.isEmpty()) return
-            for (row in page) consume(row.toDomain(kind))
+            consume(page)
             afterId = page.last().id.toLong()
         } while (page.size == TITLE_BATCH_SIZE)
     }
+
+    @Query("DELETE FROM programme_titles WHERE kind = :kind")
+    internal abstract suspend fun deleteProgrammeTitles(kind: String)
+
+    @Insert
+    internal abstract suspend fun insertProgrammeTitles(rows: List<ProgrammeTitleEntity>)
+
+    // Use the same bounded projection as the original scan, even for truncated provider titles.
+    internal suspend fun rebuildProgrammeTitles(kind: MediaKind) {
+        deleteProgrammeTitles(kind.storageKey)
+        forEachTitleBatch(kind) { page ->
+            insertProgrammeTitles(page.map { row ->
+                val title = mediaTitlePresentation(row.name, row.releaseDate).title
+                ProgrammeTitleEntity(kind.storageKey, programmeTitleKey(title), row.id)
+            })
+        }
+    }
+
+    @Query(
+        """SELECT $TITLE_COLUMNS FROM media_items WHERE kind = :kind AND id IN (
+            SELECT id FROM programme_titles WHERE kind = :kind AND title = :title
+        )""",
+    )
+    abstract suspend fun programmeCandidates(kind: String, title: String): List<MediaTitleRow>
 
     @Query(
         """
@@ -47,6 +80,9 @@ abstract class MediaBrowseDao {
         """,
     )
     abstract suspend fun firstCards(kind: String, limit: Int): List<MediaCardRow>
+
+    @Query("SELECT $CARD_COLUMNS, NULL AS plot FROM media_items WHERE kind = 'movies' AND id IN (:ids)")
+    abstract suspend fun movieCards(ids: List<Int>): List<MediaCardRow>
 
     @Query(
         """

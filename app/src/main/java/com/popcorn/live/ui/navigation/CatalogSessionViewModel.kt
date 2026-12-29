@@ -14,6 +14,7 @@ import com.popcorn.live.ui.media.MoviesViewModel
 import com.popcorn.live.ui.media.SeriesViewModel
 import com.popcorn.live.ui.player.PlaybackViewModel
 import com.popcorn.live.user.LibraryOwner
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +45,17 @@ internal class CatalogSessionViewModel : ViewModel() {
 internal class CatalogViewModels(val services: XtreamServices, val owner: LibraryOwner) {
     val store = ViewModelStore()
     val library = services.library(owner)
+    private val categoryChoice = MutableStateFlow(services.profilePreferences.usesPopcornCategories(services.accountKey, owner))
+    val popcornCategories = categoryChoice.asStateFlow()
+
+    fun setPopcornCategories(enabled: Boolean) {
+        services.profilePreferences.setPopcornCategories(services.accountKey, owner, enabled)
+        categoryChoice.value = enabled
+    }
+
     private val sportsPreviewAt = sportsInstant(BuildConfig.SPORTS_PREVIEW_AT)
+    private val moviesOpened = CompletableDeferred<Unit>()
+    private val seriesOpened = CompletableDeferred<Unit>()
     private val provider = ViewModelProvider.create(
         store = store,
         factory = viewModelFactory {
@@ -54,14 +65,15 @@ internal class CatalogViewModels(val services: XtreamServices, val owner: Librar
                     userLibraryRepository = library,
                     programmeRepository = services.liveProgrammeRepository,
                     sportsRepository = services.sportsRepository,
+                    popcornCategories = popcornCategories,
                     sportsClock = {
                         sportsPreviewAt ?: System.currentTimeMillis()
                     },
                 )
             }
-            initializer { MoviesViewModel(services.mediaCatalogRepository, library) }
+            initializer { MoviesViewModel(services.mediaCatalogRepository, library, firstOpen = moviesOpened) }
             initializer { MovieDetailsViewModel(services.mediaCatalogRepository) }
-            initializer { SeriesViewModel(services.mediaCatalogRepository, library) }
+            initializer { SeriesViewModel(services.mediaCatalogRepository, library, firstOpen = seriesOpened) }
             initializer {
                 PlaybackViewModel(
                     services.xtreamUrlFactory,
@@ -73,9 +85,15 @@ internal class CatalogViewModels(val services: XtreamServices, val owner: Librar
     )
 
     val live get() = provider[LiveViewModel::class]
-    val movies get() = provider[MoviesViewModel::class]
+
+    fun prepareMediaPreviews() {
+        provider[MoviesViewModel::class]
+        provider[SeriesViewModel::class]
+    }
+
+    val movies get() = provider[MoviesViewModel::class].also { moviesOpened.complete(Unit) }
     val movieDetails get() = provider[MovieDetailsViewModel::class]
-    val series get() = provider[SeriesViewModel::class]
+    val series get() = provider[SeriesViewModel::class].also { seriesOpened.complete(Unit) }
     private val playbackProvider = lazy { provider[PlaybackViewModel::class] }
     val playback get() = playbackProvider.value
 

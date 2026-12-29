@@ -1,71 +1,65 @@
 package com.popcorn.live.ui.player
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.MediaItem
-import com.popcorn.live.catalog.MediaKind
-import com.popcorn.live.ui.components.ChannelLogo
-import com.popcorn.live.ui.components.TvActionButton
+import com.popcorn.live.catalog.sourceLabels
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
-import com.popcorn.live.ui.theme.Accent
-import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.LiveRed
-import com.popcorn.live.ui.theme.FocusSurface
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.PopcornMotion
-import com.popcorn.live.ui.theme.SurfaceLow
-import com.popcorn.live.ui.theme.SurfaceHigh
-import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 
@@ -74,6 +68,7 @@ data class PlayerProgramInfo(
     val title: String,
     val timeRange: String,
     val progress: Float? = null,
+    val backdropUrl: String? = null,
 )
 
 data class LiveCatalogueOffer(
@@ -94,6 +89,8 @@ data class LiveChannelControls(
     val currentStreamId: Int? = null,
     val onZapChannel: (Int) -> Unit = {},
     val onLoadProgrammeWindow: (List<Int>) -> Unit = {},
+    val sources: List<LiveChannelVariant> = emptyList(),
+    val onSourceSelected: (LiveChannel) -> Unit = {},
 )
 
 data class LiveZapChannel(
@@ -103,168 +100,215 @@ data class LiveZapChannel(
     val programme: String? = null,
 )
 
-internal enum class LiveControlsFocus { Play, Previous, Next, Zapper }
+internal enum class PlayerControlsFocus { Play, Previous, Next, Zapper, Source, Tracks }
+
+@Composable
+internal fun PlayerLayer(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    edge: Int = 0,
+    content: @Composable () -> Unit,
+) {
+    val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    if (reduced) {
+        if (visible) Box(modifier) { content() }
+        return
+    }
+    val duration = if (edge == 0) PopcornMotion.CONTROLS_MILLIS else PopcornMotion.CONTEXT_MILLIS
+    val fade = tween<Float>(duration, easing = PopcornMotion.Easing)
+    val state = remember { MutableTransitionState(false) }
+    state.targetState = visible
+    AnimatedVisibility(
+        visibleState = state,
+        modifier = modifier,
+        enter = if (edge == 0) fadeIn(fade) else fadeIn(fade) +
+            slideInHorizontally(tween(duration, easing = PopcornMotion.Easing)) { edge * it / 25 },
+        exit = fadeOut(fade),
+    ) { content() }
+}
+
+internal val PlayerFadeHeight = 104.dp
+
+internal fun Modifier.playerScrim() = fillMaxWidth()
+    .background(Brush.verticalGradient(0f to Color.Transparent, .44f to Obsidian.copy(alpha = .78f), 1f to Obsidian))
+    .padding(horizontal = 62.dp).padding(top = PlayerFadeHeight, bottom = 42.dp)
+
+@Composable
+internal fun PlayerHeading(label: String, title: String) {
+    Column {
+        Text(label, color = TextSecondary, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = TextPrimary, style = MaterialTheme.typography.displayMedium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 @Composable
 internal fun LivePlaybackOverlay(
     content: PlayerContent,
     controls: LiveChannelControls,
     isPlaying: Boolean,
-    onTogglePlay: () -> Unit,
+    canPause: Boolean,
     onBack: () -> Unit,
-    onTrackSelection: (() -> Unit)? = null,
-    onOpenZapper: (() -> Unit)? = null,
+    onTogglePlay: () -> Unit,
+    onTrackSelection: (() -> Unit)?,
+    onOpenZapper: (() -> Unit)?,
+    onOpenSources: (() -> Unit)?,
     playFocus: FocusRequester,
+    initialFocus: PlayerControlsFocus,
+    showOffer: Boolean,
+    onOfferFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    initialFocus: LiveControlsFocus = LiveControlsFocus.Play,
 ) {
-    val buttonSize = Modifier.size(width = 146.dp, height = 44.dp)
-    val buttonText = MaterialTheme.typography.titleMedium
     val previousFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
-    val zapperFocus = remember { FocusRequester() }
-    val entrance = remember { Animatable(0f) }
-    LaunchedEffect(entrance) {
-        entrance.animateTo(1f, tween(PopcornMotion.CONTROLS_MILLIS, easing = PopcornMotion.Easing))
+    val sourceFocus = remember { FocusRequester() }
+    val tracksFocus = remember { FocusRequester() }
+    val sourceLabel = remember(controls.sources, controls.currentStreamId) {
+        val index = controls.sources.indexOfFirst { it.channel.streamId == controls.currentStreamId }
+        controls.sources.sourceLabels().getOrNull(index)
     }
     LaunchedEffect(content.key) {
-        withFrameNanos { }
         when (initialFocus) {
-            LiveControlsFocus.Play -> playFocus
-            LiveControlsFocus.Previous -> if (controls.canChangeChannel) previousFocus else playFocus
-            LiveControlsFocus.Next -> if (controls.canChangeChannel) nextFocus else playFocus
-            LiveControlsFocus.Zapper -> if (onOpenZapper != null) zapperFocus else playFocus
+            PlayerControlsFocus.Play, PlayerControlsFocus.Zapper -> playFocus
+            PlayerControlsFocus.Previous -> if (controls.canChangeChannel) previousFocus else playFocus
+            PlayerControlsFocus.Next -> if (controls.canChangeChannel) nextFocus else playFocus
+            PlayerControlsFocus.Source -> if (onOpenSources != null) sourceFocus else playFocus
+            PlayerControlsFocus.Tracks -> if (onTrackSelection != null) tracksFocus else playFocus
         }.requestFocus()
     }
-    val animatedDecoration = Modifier.graphicsLayer {
-        alpha = .74f + .26f * entrance.value
-        translationY = PopcornMotion.CONTROLS_OFFSET_DP.dp.toPx() * (1f - entrance.value)
-    }
-    Box(modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().then(animatedDecoration).background(
-            Brush.verticalGradient(listOf(Color.Transparent, Obsidian.copy(alpha = 0.94f), Obsidian)),
-        ))
-        Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxWidth().padding(start = 36.dp, top = 44.dp, end = 36.dp, bottom = 24.dp),
-        ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).then(animatedDecoration), verticalAlignment = Alignment.CenterVertically) {
-                ChannelLogo(
-                    name = content.title,
-                    imageUrl = content.imageUrl,
-                    modifier = Modifier.size(48.dp),
-                    cornerRadius = 12.dp,
-                    contentPadding = 5.dp,
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("● En direct", color = LiveRed, style = MaterialTheme.typography.labelLarge)
+    val current = controls.currentProgram
+    Column(modifier.playerScrim(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+            Column(Modifier.weight(1.6f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("● En direct", color = LiveRed, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        catalogDisplayTitle(content.title),
-                        color = TextPrimary,
-                        style = MaterialTheme.typography.headlineLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        listOfNotNull(catalogDisplayTitle(content.title), sourceLabel, current?.timeRange).joinToString("  ·  "),
+                        color = TextSecondary, style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            TvActionButton("Retour", onBack, buttonSize, textStyle = buttonText)
-        }
-        Row(modifier = animatedDecoration, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val current = controls.currentProgram
                 Text(
-                    current?.let { "Maintenant · ${it.timeRange}" } ?: "Maintenant",
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.labelLarge,
+                    current?.title ?: if (controls.isLoadingPrograms) "Chargement du programme…" else "Programme non renseigné",
+                    color = TextPrimary, style = MaterialTheme.typography.displayMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    current?.title ?: if (controls.isLoadingPrograms) {
-                        "Chargement du programme…"
-                    } else {
-                        "Programme non renseigné"
-                    },
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                current?.progress?.takeIf(Float::isFinite)?.let { progress ->
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
-                        color = Accent,
-                        trackColor = TextSecondary.copy(alpha = 0.25f),
-                    )
-                }
             }
             controls.nextProgram?.let { next ->
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        "À suivre · ${next.timeRange}",
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        next.title,
-                        color = TextPrimary,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                Column(Modifier.weight(1f)) {
+                    Text("À suivre  ·  ${next.timeRange}", color = TextSecondary, style = MaterialTheme.typography.titleLarge)
+                    Text(next.title, color = TextPrimary, style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val actionSize = Modifier.weight(1f).height(44.dp)
-            if (controls.canChangeChannel) {
-                TvActionButton("‹ Précédente", controls.onPreviousChannel, actionSize.focusRequester(previousFocus), textStyle = buttonText)
+        current?.progress?.takeIf { it in 0f..1f }?.let { progress ->
+            Box(Modifier.fillMaxWidth().height(2.5.dp).background(TextPrimary.copy(alpha = .42f))) {
+                Spacer(Modifier.fillMaxWidth(progress).fillMaxHeight().background(CinemaFocus))
             }
-            TvActionButton(
-                label = if (isPlaying) "Pause" else "Reprendre",
-                onClick = onTogglePlay,
-                primary = true,
-                modifier = actionSize.focusRequester(playFocus),
-                textStyle = buttonText,
-            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             if (controls.canChangeChannel) {
-                TvActionButton("Suivante ›", controls.onNextChannel, actionSize.focusRequester(nextFocus), textStyle = buttonText)
+                PlayerCommand("Chaîne précédente", controls.onPreviousChannel, Modifier.focusRequester(previousFocus)) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null, Modifier.size(24.dp), tint = it)
+                }
             }
             if (onOpenZapper != null) {
-                TvActionButton("Zapper", onOpenZapper, actionSize.focusRequester(zapperFocus), textStyle = buttonText)
+                PlayerCommand("Zapper", onOpenZapper, Modifier.focusRequester(playFocus), showText = true) {
+                    Icon(Icons.AutoMirrored.Rounded.List, null, Modifier.size(22.dp), tint = it)
+                }
             }
-            if (onTrackSelection != null) {
-                TvActionButton("Audio et sous-titres", onTrackSelection, actionSize, textStyle = buttonText)
+            if (controls.canChangeChannel) {
+                PlayerCommand("Chaîne suivante", controls.onNextChannel, Modifier.focusRequester(nextFocus)) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(24.dp), tint = it)
+                }
+            }
+            if (canPause) {
+                PlayCommand(isPlaying, false, onTogglePlay, if (onOpenZapper == null) Modifier.focusRequester(playFocus) else Modifier)
+            }
+            if (!canPause && onOpenZapper == null) {
+                PlayerCommand("Retour", onBack, Modifier.focusRequester(playFocus), showText = true) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(22.dp), tint = it)
+                }
+            }
+            if (onOpenSources != null) {
+                PlayerCommand("Sources", onOpenSources, Modifier.focusRequester(sourceFocus), showText = true) {
+                    Icon(Icons.Rounded.Settings, null, Modifier.size(21.dp), tint = it)
+                }
+            }
+            if (showOffer && controls.catalogueOffer != null) {
+                PlayerCommand("Voir la fiche", controls.catalogueOffer.onOpenDetails,
+                    Modifier.onFocusChanged { onOfferFocusChanged(it.hasFocus) }, showText = true) {
+                    Icon(Icons.Rounded.Info, null, Modifier.size(21.dp), tint = it)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (onTrackSelection != null) TracksCommand(onTrackSelection, Modifier.focusRequester(tracksFocus))
+        }
+    }
+}
+
+internal const val PANEL_WIDTH = .4f
+
+internal fun Modifier.playerPanel(left: Boolean): Modifier {
+    val shade = Obsidian.copy(alpha = .88f)
+    val gradient = if (left) {
+        Brush.horizontalGradient(0f to Obsidian, .66f to shade, 1f to Color.Transparent)
+    } else {
+        Brush.horizontalGradient(0f to Color.Transparent, .34f to shade, 1f to Obsidian)
+    }
+    return fillMaxWidth(.56f).fillMaxHeight().background(gradient)
+        .padding(vertical = 48.dp, horizontal = 56.dp)
+}
+
+@Composable
+internal fun LiveSourceSelection(
+    controls: LiveChannelControls,
+    confirmedStreamId: Int?,
+    onClose: () -> Unit,
+) {
+    val labels = remember(controls.sources) { controls.sources.sourceLabels() }
+    val focusIndex = remember {
+        controls.sources.indexOfFirst { it.channel.streamId == confirmedStreamId }.coerceAtLeast(0)
+    }
+    val focus = remember { FocusRequester() }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = focusIndex)
+    Column(Modifier.playerPanel(left = false), horizontalAlignment = Alignment.End) {
+        Column(Modifier.fillMaxWidth(.69f)) {
+            TrackHeading("SOURCES")
+            LazyColumn(state = list) {
+                itemsIndexed(controls.sources, key = { _, source -> source.channel.streamId }) { index, source ->
+                    TrackRow(
+                        labels[index], source.channel.streamId == confirmedStreamId,
+                        if (index == focusIndex) Modifier.focusRequester(focus) else Modifier,
+                    ) {
+                        onClose()
+                        if (source.channel.streamId != controls.currentStreamId) controls.onSourceSelected(source.channel)
+                    }
+                }
             }
         }
-        Text(
-            if (controls.canChangeChannel) "↑ ↓  Zapper     OK  Commandes" else "OK  Commandes",
-            color = TextSecondary,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        }
+    }
+    LaunchedEffect(Unit) {
+        list.scrollToItem(focusIndex)
+        focus.requestFocus()
     }
 }
 
 @Composable
 internal fun LiveZapper(
     controls: LiveChannelControls,
+    confirmedStreamId: Int?,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val activeIndex = controls.zapChannels.indexOfFirst { it.streamId == controls.currentStreamId }.coerceAtLeast(0)
-    val activeId = controls.zapChannels.getOrNull(activeIndex)?.streamId
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = activeIndex)
+    val initialIndex = remember { controls.zapChannels.indexOfFirst { it.streamId == controls.currentStreamId }.coerceAtLeast(0) }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val activeFocus = remember { FocusRequester() }
     val loadWindow = rememberUpdatedState(controls.onLoadProgrammeWindow)
-    LaunchedEffect(activeId) {
-        if (activeId == null) return@LaunchedEffect
-        list.scrollToItem(activeIndex)
-        withFrameNanos { }
+    LaunchedEffect(Unit) {
+        list.scrollToItem(initialIndex)
         activeFocus.requestFocus()
     }
     LaunchedEffect(list) {
@@ -272,44 +316,18 @@ internal fun LiveZapper(
             if (ids.isNotEmpty()) loadWindow.value(ids)
         }
     }
-    val shape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = modifier.widthIn(max = 500.dp).padding(28.dp)
-            .background(SurfaceLow, shape).border(1.dp, OutlineGhost, shape).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Zapper", Modifier.weight(1f), color = TextPrimary, style = MaterialTheme.typography.headlineSmall)
-            TvActionButton("Commandes", onClose)
-        }
-        LazyColumn(
-            state = list,
-            modifier = Modifier.heightIn(max = 342.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(controls.zapChannels, key = { it.streamId }) { channel ->
-                val active = channel.streamId == controls.currentStreamId
-                var focused by remember { mutableStateOf(false) }
-                val rowShape = RoundedCornerShape(10.dp)
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .then(if (channel.streamId == activeId) Modifier.focusRequester(activeFocus) else Modifier)
-                        .onFocusChanged { focused = it.hasFocus }
-                        .clip(rowShape)
-                        .background(if (focused || active) SurfaceHighest else SurfaceHigh)
-                        .border(1.5.dp, if (focused) FocusSurface else Color.Transparent, rowShape)
-                        .clickable(role = Role.Button) { if (!active) controls.onZapChannel(channel.streamId) }
-                        .semantics { selected = active }
-                        .padding(9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ChannelLogo(channel.title, channel.logoUrl, modifier = Modifier.size(39.dp), contentPadding = 3.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(catalogDisplayTitle(channel.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        channel.programme?.let { Text(it, color = TextSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    Column(Modifier.playerPanel(left = false), horizontalAlignment = Alignment.End) {
+        Column(Modifier.fillMaxWidth(.69f)) {
+            TrackHeading("ZAPPER")
+            LazyColumn(state = list) {
+                itemsIndexed(controls.zapChannels, key = { _, channel -> channel.streamId }) { index, channel ->
+                    TrackRow(
+                        catalogDisplayTitle(channel.title), channel.streamId == confirmedStreamId,
+                        if (index == initialIndex) Modifier.focusRequester(activeFocus) else Modifier,
+                        channel = channel,
+                    ) {
+                        if (channel.streamId == controls.currentStreamId) onClose() else controls.onZapChannel(channel.streamId)
                     }
-                    if (active) Text("À l’écran", color = Accent, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -317,126 +335,35 @@ internal fun LiveZapper(
 }
 
 @Composable
-internal fun LiveCatalogueSuggestion(
-    offer: LiveCatalogueOffer,
-    buttonModifier: Modifier,
-    modifier: Modifier = Modifier,
-) {
-    val item = offer.item
-    val title = catalogDisplayTitle(item.name)
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
-            .background(Obsidian, shape)
-            .border(1.dp, OutlineGhost, shape)
-            .padding(14.dp),
-    ) {
-        ChannelLogo(
-            name = title,
-            imageUrl = item.posterUrl,
-            modifier = Modifier.size(width = 64.dp, height = 96.dp),
-            cornerRadius = 8.dp,
-            contentPadding = 0.dp,
-            framed = false,
-            contentScale = ContentScale.Crop,
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                if (item.kind == MediaKind.Movies) "Film au catalogue" else "Série au catalogue",
-                color = Accent,
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Text(
-                title,
-                color = TextPrimary,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            TvActionButton(
-                label = "Voir la fiche",
-                onClick = offer.onOpenDetails,
-                modifier = buttonModifier,
-                primary = true,
-                description = "Voir la fiche de $title",
-                textStyle = MaterialTheme.typography.titleMedium,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun PlaybackLoadingOverlay() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .background(Obsidian.copy(alpha = 0.85f), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                .padding(20.dp),
-        ) {
-            CircularProgressIndicator(Modifier.size(28.dp), color = Accent, strokeWidth = 3.dp)
-            Text("Chargement de la vidéo…", color = TextPrimary, style = MaterialTheme.typography.titleLarge)
-        }
-    }
-}
-
-@Composable
 internal fun PlaybackFailureOverlay(
+    context: String,
     message: String,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     onNextChannel: (() -> Unit)? = null,
+    onOpenSources: (() -> Unit)? = null,
 ) {
     val retryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        retryFocus.requestFocus()
-    }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .background(Obsidian.copy(alpha = 0.97f))
-            .padding(40.dp),
-    ) {
-        Spacer(Modifier.weight(1f))
-        Text("La lecture s’est interrompue", color = TextPrimary, style = MaterialTheme.typography.headlineLarge)
-        Text(message, color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            TvActionButton("Réessayer", onRetry, Modifier.focusRequester(retryFocus), primary = true)
-            onNextChannel?.let { TvActionButton("Chaîne suivante", it) }
-            TvActionButton("Retour", onBack)
-        }
-        Spacer(Modifier.weight(1f))
-    }
-}
-
-@Composable
-internal fun PlayerTitleOverlay(
-    content: PlayerContent,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .background(Obsidian.copy(alpha = 0.86f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(content.label, color = Accent, style = MaterialTheme.typography.labelLarge)
-            Text(
-                content.title,
-                color = TextPrimary,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+    LaunchedEffect(Unit) { retryFocus.requestFocus() }
+    Column(Modifier.playerScrim(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        PlayerHeading(context, message)
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            PlayerCommand("Réessayer", onRetry, Modifier.focusRequester(retryFocus), showText = true) {
+                Icon(Icons.Rounded.Refresh, null, Modifier.size(22.dp), tint = it)
+            }
+            if (onOpenSources != null) {
+                PlayerCommand("Sources", onOpenSources, showText = true) {
+                    Icon(Icons.Rounded.Settings, null, Modifier.size(22.dp), tint = it)
+                }
+            }
+            if (onNextChannel != null) {
+                PlayerCommand("Chaîne suivante", onNextChannel, showText = true) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(22.dp), tint = it)
+                }
+            }
+            PlayerCommand("Retour", onBack, showText = true) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(22.dp), tint = it)
+            }
         }
     }
 }

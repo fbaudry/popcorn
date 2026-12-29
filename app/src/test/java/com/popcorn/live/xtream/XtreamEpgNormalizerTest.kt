@@ -30,6 +30,21 @@ class XtreamEpgNormalizerTest {
     }
 
     @Test
+    fun programmeArtworkComesOnlyFromTheEntryWithAnExplicitRemoteBackdrop() {
+        val programmes = XtreamEpgNormalizer.programmes(
+            response(
+                """[
+                  {"title":"Matin","start_timestamp":1000,"stop_timestamp":2000,"backdrop_path":["https://example.com/one.jpg"]},
+                  {"title":"Midi","start_timestamp":2000,"stop_timestamp":3000,"backdrop_path":"file:///local"},
+                  {"title":"Soir","start_timestamp":3000,"stop_timestamp":4000,"icon":"https://example.com/logo.png"}
+                ]""",
+            ),
+        )
+
+        assertEquals(listOf("https://example.com/one.jpg", null, null), programmes.map { it.backdropUrl })
+    }
+
+    @Test
     fun base64Utf8HtmlAndUnencodedTextRemainReadable() {
         val encodedTitle = Base64.encode("Émission &amp; découverte".encodeToByteArray())
         val encodedDescription = Base64.encode("<p>Un récit &#233;tonnant.</p><br>La suite.".encodeToByteArray())

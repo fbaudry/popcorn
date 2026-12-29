@@ -1,7 +1,7 @@
 package com.popcorn.live.ui.media
 
 internal fun mediaLanguageCode(tag: String): String? = when (tag) {
-    "VF" -> "FR"
+    "VF", "VFF", "VFQ" -> "FR"
     "ENG" -> "EN"
     "GER" -> "DE"
     "ESP" -> "ES"

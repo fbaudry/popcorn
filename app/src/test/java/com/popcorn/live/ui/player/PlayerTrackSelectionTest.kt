@@ -18,6 +18,14 @@ import org.robolectric.RobolectricTestRunner
 @OptIn(UnstableApi::class)
 class PlayerTrackSelectionTest {
     @Test
+    fun missingLanguageIsExplicitAndGenericFrenchStaysGeneric() {
+        val unknown = Format.Builder().setSampleMimeType("audio/mp4a-latm").setLanguage("und").build()
+        assertEquals("Piste 1 · Langue non précisée", playerTrackLabel(unknown, C.TRACK_TYPE_AUDIO, 1))
+        val french = unknown.buildUpon().setLanguage("fr").build()
+        assertEquals("Français", playerTrackLabel(french, C.TRACK_TYPE_AUDIO, 2))
+    }
+
+    @Test
     fun onlySupportedTracksAppearAndKeepTheRealActiveSelection() {
         val french = TrackGroup("french",
             Format.Builder().setSampleMimeType("audio/mp4a-latm").setLanguage("fre").setChannelCount(2).build())

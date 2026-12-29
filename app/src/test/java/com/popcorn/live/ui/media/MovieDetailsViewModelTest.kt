@@ -6,6 +6,8 @@ import com.popcorn.live.catalog.MediaCatalogStore
 import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.PlaybackProgress
 import com.popcorn.live.xtream.XtreamAccountResponseDto
 import com.popcorn.live.xtream.XtreamApi
 import com.popcorn.live.xtream.XtreamLiveCategoryDto
@@ -40,6 +42,43 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MovieDetailsViewModelTest {
+    @Test
+    fun resumeOpensTheExactEditionEvenWhenItHasLeftTheCatalogue() = runTest {
+        withDispatcher { dispatcher ->
+            val viewModel = viewModel(dispatcher) { id ->
+                assertEquals(43, id)
+                error("Unavailable")
+            }
+            viewModel.selectResume(
+                PlaybackProgress(LibraryItemKind.Movies, "43", null, "Un voyage VFQ", "poster", "mkv", 60_000L, 0L, 1L),
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                MediaItem(43, MediaKind.Movies, "Un voyage VFQ", "", "poster", null, null, null, null, "mkv", 0),
+                viewModel.uiState.value.movie,
+            )
+            assertNotNull(viewModel.uiState.value.error)
+        }
+    }
+
+    @Test
+    fun replayRemainsOnTheCompletedEditionWhileDetailsArrive() = runTest {
+        withDispatcher { dispatcher ->
+            val pending = CompletableDeferred<XtreamVodInfoResponseDto>()
+            val viewModel = viewModel(dispatcher) { pending.await() }
+            viewModel.selectMovie(movie(42))
+            viewModel.onMovieEnded(42)
+            pending.complete(details("Les voyageurs"))
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.watched)
+            viewModel.selectMovie(movie(43))
+            viewModel.onMovieEnded(42)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.watched)
+        }
+    }
+
     @Test
     fun movieIsImmediatelyAvailableWhileDetailsLoad() = runTest {
         withDispatcher { dispatcher ->

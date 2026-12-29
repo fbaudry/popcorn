@@ -6,6 +6,7 @@ data class LiveProgramme(
     val description: String?,
     val startAtMillis: Long,
     val endAtMillis: Long,
+    val backdropUrl: String? = null,
 ) {
     fun progressAt(atMillis: Long): Float =
         if (endAtMillis <= startAtMillis) 0f

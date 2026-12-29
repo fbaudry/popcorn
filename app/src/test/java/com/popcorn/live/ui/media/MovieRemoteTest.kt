@@ -1,0 +1,335 @@
+package com.popcorn.live.ui.media
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.test.platform.app.InstrumentationRegistry
+import com.popcorn.live.catalog.MediaCategory
+import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.MovieDetails
+import com.popcorn.live.catalog.SeriesDetails
+import com.popcorn.live.catalog.SeriesEpisode
+import com.popcorn.live.ui.components.CatalogSearchFocusState
+import com.popcorn.live.ui.components.CatalogSearchKind
+import com.popcorn.live.ui.components.CatalogSearchResult
+import com.popcorn.live.ui.components.CatalogSearchScreen
+import com.popcorn.live.ui.navigation.AppSection
+import com.popcorn.live.ui.navigation.CatalogMenuIds
+import com.popcorn.live.ui.navigation.CatalogMenuItem
+import com.popcorn.live.ui.navigation.CatalogMenuItemType
+import com.popcorn.live.user.LibraryItemKind
+import com.popcorn.live.user.PlaybackProgress
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w1280dp-h720dp-land-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class MovieRemoteTest {
+    private lateinit var controller: ActivityController<ComponentActivity>
+
+    @Before
+    fun open() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+    }
+
+    @After
+    fun close() {
+        controller.pause().stop().destroy()
+        // Drain the last Compose frame before Robolectric replaces the main looper.
+        frame()
+    }
+
+    private fun frame() {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+    }
+
+    private fun drawLazyContent() {
+        val root = controller.get().window.decorView
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        bitmap.recycle()
+        frame()
+    }
+
+    private fun press(key: Int, wait: Boolean = true) {
+        val activity = controller.get()
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+        if (wait) frame()
+    }
+
+    @Test
+    fun gridReturnsToTheSamePosterAfterBrowsingCategoriesAndStopsAtTheLastRealCard() {
+        val titles = (1..13).map {
+            MediaItem(it, MediaKind.Movies, "Film $it", "a", null, null, null, null, null, "mp4", it)
+        }
+        val progress = PlaybackProgress(LibraryItemKind.Movies, "2", null, "Film 2", null, "mp4", 61_000L, 300_000L, 12L)
+        val entries = listOf(
+            CatalogMenuItem(CatalogMenuIds.ALL, "Tous les films", CatalogMenuItemType.All),
+            CatalogMenuItem(CatalogMenuIds.FAVORITES, "Ma liste", CatalogMenuItemType.Favorites),
+            CatalogMenuItem(CatalogMenuIds.category("a"), "Courts", CatalogMenuItemType.Category, "a"),
+        )
+        var active by mutableStateOf(CatalogMenuIds.ALL)
+        val opened = mutableListOf<Int>()
+        val resumed = mutableListOf<PlaybackProgress>()
+        controller.get().setContent {
+            MediaScreen(
+                AppSection.Movies, MediaKind.Movies,
+                MediaUiState(
+                    menuItems = entries, selectedMenuItemId = active,
+                    visibleItems = if (active == CatalogMenuIds.ALL) titles else listOf(titles.last()),
+                    resumeItems = listOf(progress),
+                ),
+                AppSection.Movies, {}, {}, { active = it }, {}, {}, {}, {},
+                onItemSelected = { opened += it.id }, loadFocusDetails = { null }, onFavoriteToggled = {},
+                onResumeSelected = { resumed += it }, onBackFromDetails = {}, onEpisodeSelected = { _, _, _ -> },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(progress), resumed)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals(CatalogMenuIds.ALL, active)
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(6), opened)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(CatalogMenuIds.category("a"), active)
+        assertEquals(listOf(6, 13), opened)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(6, 13, 6), opened)
+        repeat(4) { press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(6, 13, 6, 13), opened)
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        frame()
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(progress, progress), resumed)
+    }
+
+    @Test
+    fun browsingAndMarkingAnEpisodeDoesNotReplaceTheResumeAction() {
+        val series = MediaItem(8, MediaKind.Series, "Nord", "a", null, "Histoire", null, null, null, null, 0)
+        val previous = SeriesEpisode("1", "Départ", 1, 1, "mp4")
+        val current = SeriesEpisode("2", "Arrivée", 2, 1, "mp4")
+        val next = SeriesEpisode("3", "Refuge", 2, 2, "mp4")
+        val details = SeriesDetails(8, "Nord", null, null, null, null, null, listOf(previous, current, next))
+        val resume = PlaybackProgress(LibraryItemKind.Series, "2", "8", "Arrivée", null, "mp4", 61_000L, 300_000L, 12L)
+        var season by mutableStateOf(2)
+        var watched by mutableStateOf(emptySet<String>())
+        val plays = mutableListOf<Pair<String, Boolean>>()
+        val changes = mutableListOf<Pair<String, Boolean>>()
+        controller.get().setContent {
+            SeriesDetailsScreen(
+                series, MediaUiState(
+                    seriesDetails = details,
+                    seriesViewing = seriesViewingState(8, details.episodes, listOf(resume), watched, season),
+                ),
+                onBack = {}, onEpisodeSelected = { _, episode, restart -> plays += episode.id to restart },
+                onSeasonSelected = { season = it },
+                onWatchedChanged = { id, seen ->
+                    changes += id to seen
+                    watched = if (seen) watched + id else watched - id
+                },
+                onFavoriteToggled = {}, onRetry = {},
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("2" to false, "2" to true), plays)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("3" to false, plays.last())
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("3" to true, "3" to false), changes)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals(1, season)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("2" to false, "2" to true, "3" to false, "2" to false), plays)
+    }
+
+    @Test
+    fun synopsisKeepsOkOnBackAndReturnsToTheInformationCommandWhenCreditsArrive() {
+        val film = MediaItem(
+            4, MediaKind.Movies, "Le voyage à travers les montagnes enneigées et les lacs du Nord", "a",
+            null, "Premier paragraphe.\n\n" + "Ligne de lecture. ".repeat(120), null, null, null, "mp4", 0,
+        )
+        var details by mutableStateOf<MovieDetails?>(null)
+        val actions = mutableListOf<String>()
+        controller.get().setContent {
+            MovieDetailsScreen(
+                film, isFavorite = false, details = details, onPlay = { actions += "lecture" },
+                onFavoriteToggled = { actions += "liste" }, onRetry = {},
+                onBack = { actions += "fiche" }, loadFocusDetails = { null },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        details = MovieDetails(film, cast = "Alex, Camille, Nathalie, ".repeat(25) + "Sam")
+        frame()
+        repeat(20) { press(KeyEvent.KEYCODE_DPAD_DOWN, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        frame()
+        assertEquals(emptyList<String>(), actions)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf("liste"), actions)
+    }
+
+    @Test
+    fun latestResumeOpensItsOwnEditionAndLateDetailsDoNotMoveTheRestartAction() {
+        val quebec = MediaItem(1, MediaKind.Movies, "Voyage (2023) VFQ", "films", null, null, null, null, null, null, 0)
+        val france = quebec.copy(id = 2, name = "Voyage (2023) VFF")
+        val resume = PlaybackProgress(LibraryItemKind.Movies, "2", null, france.name, null, null, 2_520_000L, 0L, 12L)
+        val versions = listOf(quebec, france)
+        var movie by mutableStateOf<MediaItem?>(null)
+        var details by mutableStateOf<MovieDetails?>(null)
+        var restart: Boolean? = null
+        var favorite: Int? = null
+
+        controller.get().setContent {
+            val selected = movie
+            if (selected == null) {
+                MovieVersionMenu(
+                    quebec, versions, mapOf("2" to resume), onSelect = { movie = it },
+                    onBack = {}, loadFocusDetails = { null },
+                )
+            } else {
+                MovieDetailsScreen(
+                    selected, isFavorite = false, progress = resume, details = details, versions = versions,
+                    onPlay = { restart = it }, onFavoriteToggled = { favorite = selected.id },
+                    onRetry = {}, onBack = {}, loadFocusDetails = { null },
+                )
+            }
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(france, movie)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        details = MovieDetails(france.copy(plot = "Une aventure"), 6_960_000L)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(true, restart)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(france.id, favorite)
+    }
+
+    @Test
+    fun quickRightPressesAndReturnFromDetailsPreserveResultViewportAndKeyboardKey() {
+        val focus = CatalogSearchFocusState()
+        val results = (1..12).toList()
+        var showing by mutableStateOf(true)
+        var loading by mutableStateOf(false)
+        var query by mutableStateOf("Voyage")
+        val opened = mutableListOf<Int>()
+        controller.get().setContent {
+            if (showing) {
+                CatalogSearchScreen(
+                    kind = CatalogSearchKind.Movies, query = query, scopeLabel = "En famille",
+                    results = results, resultKey = { it.toString() },
+                    resultRow = { CatalogSearchResult(it.toString(), "Voyage") }, cardRevision = null,
+                    onQueryChange = { query = it }, onResultSelected = { opened += it },
+                    onKindSelected = {}, onRetry = {}, onBack = {}, onExpandScope = {},
+                    focusState = focus, isLoading = loading,
+                )
+            }
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        repeat(8) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        repeat(6) { press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(7), opened)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        val first = focus.firstVisibleIndex
+        val offset = focus.firstVisibleOffset
+        assertTrue(first > 0)
+        showing = false
+        frame()
+        loading = true
+        showing = true
+        frame()
+        loading = false
+        frame()
+        // The lazy list is attached on the first draw after the loading placeholders.
+        drawLazyContent()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(7, 7, 7), opened)
+        assertEquals(first, focus.firstVisibleIndex)
+        assertEquals(offset, focus.firstVisibleOffset)
+        repeat(7) { press(KeyEvent.KEYCODE_DPAD_LEFT) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("Voyageh", query)
+    }
+
+    @Test
+    fun leavingTheCategorySubmenuDoesNotApplyFocusAndReturningKeepsTheParentChoice() {
+        val state = MediaUiState(categories = listOf(MediaCategory("family", "En famille", MediaKind.Movies, 0)))
+        var applied: String? = null
+        controller.get().setContent {
+            MovieFilterMenu(state, onMenuItemSelected = { applied = it }, onLanguageSelected = {}, onRefresh = {}, onDismiss = {})
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertNull(applied)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(CatalogMenuIds.category("family"), applied)
+    }
+}

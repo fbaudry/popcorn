@@ -1,12 +1,12 @@
 package com.popcorn.live.xtream
 
+import com.popcorn.live.network.awaitDecoded
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.Callback
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -38,49 +38,36 @@ class OkHttpXtreamApi(
         getJson(urlFactory.accountInfoUrl())
 
     internal suspend fun accountForConnectionCheck(): XtreamAccountResponseDto =
-        suspendCancellableCoroutine { continuation ->
-            val request = Request.Builder().url(urlFactory.accountInfoUrl()).get().build()
-            val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWith(Result.failure(e))
-                }
+        getCancellableJson(urlFactory.accountInfoUrl())
 
-                override fun onResponse(call: Call, response: Response) {
-                    val result = try {
-                        Result.success(response.use { decodeJson<XtreamAccountResponseDto>(it) })
-                    } catch (failure: Exception) {
-                        Result.failure(failure)
-                    }
-                    continuation.resumeWith(result)
-                }
-            })
-        }
+    private suspend inline fun <reified T> getCancellableJson(url: String): T {
+        val request = Request.Builder().url(url).get().build()
+        return client.newCall(request).awaitDecoded { decodeJson<T>(it) }
+    }
 
     override suspend fun liveCategories(): List<XtreamLiveCategoryDto> =
         getJson(urlFactory.liveCategoriesUrl())
 
     override suspend fun liveStreams(categoryId: String?): List<XtreamLiveStreamDto> =
-        getJson(urlFactory.liveStreamsUrl(categoryId))
+        getJson(urlFactory.liveStreamsUrl(categoryId), streamCatalog = true)
 
     override suspend fun vodCategories(): List<XtreamMediaCategoryDto> =
         getJson(urlFactory.vodCategoriesUrl())
 
     override suspend fun vodStreams(categoryId: String?): List<XtreamVodStreamDto> =
-        getJson(urlFactory.vodStreamsUrl(categoryId))
+        getJson(urlFactory.vodStreamsUrl(categoryId), streamCatalog = true)
 
     override suspend fun vodInfo(vodId: Int): XtreamVodInfoResponseDto =
-        getJson(urlFactory.vodInfoUrl(vodId))
+        getCancellableJson(urlFactory.vodInfoUrl(vodId))
 
     override suspend fun seriesCategories(): List<XtreamMediaCategoryDto> =
         getJson(urlFactory.seriesCategoriesUrl())
 
     override suspend fun series(categoryId: String?): List<XtreamSeriesDto> =
-        getJson(urlFactory.seriesUrl(categoryId))
+        getJson(urlFactory.seriesUrl(categoryId), streamCatalog = true)
 
     override suspend fun seriesInfo(seriesId: Int): XtreamSeriesInfoResponseDto =
-        getJson(urlFactory.seriesInfoUrl(seriesId))
+        getCancellableJson(urlFactory.seriesInfoUrl(seriesId))
 
     override suspend fun shortEpg(streamId: Int, limit: Int): XtreamEpgResponseDto =
         getJson(urlFactory.shortEpgUrl(streamId, limit))
@@ -88,15 +75,22 @@ class OkHttpXtreamApi(
     override suspend fun epg(streamId: Int): XtreamEpgResponseDto =
         getJson(urlFactory.epgUrl(streamId))
 
-    private suspend inline fun <reified T> getJson(url: String): T = withContext(ioDispatcher) {
+    private suspend inline fun <reified T> getJson(url: String, streamCatalog: Boolean = false): T = withContext(ioDispatcher) {
         val request = Request.Builder().url(url).get().build()
-        client.newCall(request).execute().use { decodeJson<T>(it) }
+        client.newCall(request).execute().use { decodeJson<T>(it, streamCatalog) }
     }
 
-    private inline fun <reified T> decodeJson(response: Response): T {
+    @OptIn(ExperimentalSerializationApi::class)
+    private inline fun <reified T> decodeJson(response: Response, streamCatalog: Boolean = false): T {
         if (!response.isSuccessful) {
             throw XtreamHttpException(response.code)
         }
-        return json.decodeFromString(response.body.string())
+        val body = response.body
+        if (streamCatalog && (body.contentType()?.charset() ?: Charsets.UTF_8) == Charsets.UTF_8) {
+            val source = body.source()
+            // OkHttp handles byte order marks and non-UTF-8 providers on the string path.
+            if (source.request(1) && source.buffer[0] >= 0) return json.decodeFromStream(body.byteStream())
+        }
+        return json.decodeFromString(body.string())
     }
 }

@@ -29,9 +29,19 @@ class LiveChannelOrganizationTest {
         assertEquals(listOf("Réseau A", "Média 2", "Média+", "Média"), france.map { it.channel.name })
         assertEquals(listOf(3, 6, 7, 8), france.map { it.channel.streamId })
         assertEquals(listOf(3, 5, 1), france[0].variants.map { it.channel.streamId })
-        assertEquals(listOf("HD", "4K", "SD"), france[0].variants.map { it.qualityLabel })
+        assertEquals(listOf("HD", "4K HDR", "SD"), france[0].variants.map { it.qualityLabel })
         assertEquals(listOf(6, 2, 4), france[1].variants.map { it.channel.streamId })
         assertEquals(listOf("Full HD", "SD", "HD · Secours"), france[1].variants.map { it.qualityLabel })
+    }
+
+    @Test
+    fun numbersOnlyDuplicateLabelsAndPreservesTheOrderOfSources() {
+        val sources = listOf(
+            LiveChannelVariant(channel(1, "A", "1"), "Full HD"),
+            LiveChannelVariant(channel(8, "A", "2"), "HDR"),
+            LiveChannelVariant(channel(3, "A", "3"), "Full HD"),
+        )
+        assertEquals(listOf("Full HD · Flux 1", "HDR", "Full HD · Flux 2"), sources.sourceLabels())
     }
 
     @Test

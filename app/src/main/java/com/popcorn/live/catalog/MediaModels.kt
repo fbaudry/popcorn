@@ -35,6 +35,7 @@ data class SeriesDetails(
     val rating: String?,
     val releaseDate: String?,
     val episodes: List<SeriesEpisode>,
+    val backdropUrl: String? = null,
 )
 
 data class SeriesEpisode(
@@ -43,4 +44,6 @@ data class SeriesEpisode(
     val season: Int,
     val episodeNumber: Int,
     val containerExtension: String,
+    val imageUrl: String? = null,
+    val durationSeconds: Long? = null,
 )

@@ -52,18 +52,18 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.popcorn.live.R
 import com.popcorn.live.config.LivePreviewMode
+import com.popcorn.live.ui.player.LiveRemoteInputState
 import com.popcorn.live.ui.player.PlaybackUrls
 import com.popcorn.live.ui.player.SelectedPlayback
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextPrimary
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
-
-internal const val LIVE_PREVIEW_EXPANSION_MILLIS = 420
 
 internal data class LivePreviewRequest(
     val streamId: Int,
@@ -101,6 +101,7 @@ internal fun LiveChannelPreview(
     urls: PlaybackUrls,
     mode: LivePreviewMode,
     fullscreen: Boolean,
+    remoteInput: LiveRemoteInputState,
     onReadyChanged: (LivePreviewPlayback, Boolean) -> Unit,
     onFullscreenReached: () -> Unit,
     modifier: Modifier = Modifier,
@@ -176,12 +177,12 @@ internal fun LiveChannelPreview(
         val bounds = animateValueAsState(
             targetValue = target,
             typeConverter = Rect.VectorConverter,
-            animationSpec = tween(durationMillis = if (fullscreen) LIVE_PREVIEW_EXPANSION_MILLIS else 360),
+            animationSpec = if (fullscreen) tween(PopcornMotion.PLAYER_OPEN_MILLIS, easing = PopcornMotion.Easing) else tween(360),
             label = "Live video bounds",
             finishedListener = { if (fullscreen && it == viewport) onFullscreenReached() },
         )
         val previewCorner = 32.dp
-        // Resize the video layer without remeasuring or detaching the TextureView.
+        // Keep one native surface throughout the transition so the decoder never loses its output.
         Box(
             Modifier.matchParentSize()
                 .graphicsLayer {
@@ -205,7 +206,9 @@ internal fun LiveChannelPreview(
                 factory = { viewContext ->
                     val parent = FrameLayout(viewContext)
                     (LayoutInflater.from(viewContext).inflate(R.layout.popcorn_player_view, parent, false) as PlayerView).apply {
+                        setEnableComposeSurfaceSyncWorkaround(true)
                         useController = false
+                        setKeepContentOnPlayerReset(true)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         isFocusable = false
                         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -214,6 +217,7 @@ internal fun LiveChannelPreview(
                 },
                 update = {
                     it.keepScreenOn = fullscreen
+                    if (fullscreen) remoteInput.applySubtitleInsets(it) else it.subtitleView?.setPadding(0, 0, 0, 0)
                     it.player = player
                 },
                 onRelease = { it.player = null },

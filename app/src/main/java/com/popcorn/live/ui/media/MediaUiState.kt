@@ -3,6 +3,7 @@ package com.popcorn.live.ui.media
 import com.popcorn.live.catalog.CatalogMetadata
 import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.catalog.SeriesDetails
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.CatalogMenuItem
@@ -12,8 +13,12 @@ data class MediaUiState(
     val categories: List<MediaCategory> = emptyList(),
     val menuItems: List<CatalogMenuItem> = emptyList(),
     val visibleItems: List<MediaItem> = emptyList(),
-    val isMoviePreview: Boolean = false,
+    val moviePosters: List<MediaItem> = visibleItems,
+    val movieRevision: Long? = null,
+    val movieNavigation: PageNavigation? = null,
+    val isCatalogPreview: Boolean = false,
     val favoriteItemIds: Set<Int> = emptySet(),
+    val movieVersions: Map<Int, List<MediaItem>> = emptyMap(),
     val progressByItemId: Map<String, PlaybackProgress> = emptyMap(),
     val resumeItems: List<PlaybackProgress> = emptyList(),
     val selectedMenuItemId: String = CatalogMenuIds.ALL,
@@ -28,6 +33,7 @@ data class MediaUiState(
     val catalogReadFailed: Boolean = false,
     val blockingError: String? = null,
     val selectedSeries: MediaItem? = null,
+    val lastPlayedEpisodeId: String? = null,
     val seriesDetails: SeriesDetails? = null,
     val isLoadingDetails: Boolean = false,
     val detailsError: String? = null,

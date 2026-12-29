@@ -9,19 +9,41 @@ val footballApiKey = providers.environmentVariable("POPCORN_API_FOOTBALL_KEY").o
 val sportsListingsKey = providers.environmentVariable("POPCORN_SPORTS_LISTINGS_KEY").orElse("123")
 val sportsPreviewAt = providers.environmentVariable("POPCORN_SPORTS_PREVIEW_AT").orElse("")
 
+val licV3Fields = listOf("LICV3_URL", "ENCRYPTION_KEY_PHP", "ENCRYPTION_IV_PHP")
+val licV3Values = providers.fileContents(rootProject.layout.projectDirectory.file(".env.build"))
+    .asText.getOrElse("")
+    .lineSequence()
+    .mapNotNull { line ->
+        val name = line.substringBefore('=', "").trim()
+        if (name !in licV3Fields) return@mapNotNull null
+        val value = line.substringAfter('=').trim()
+        name to value.removeSurrounding("\"").removeSurrounding("'")
+    }.toMap()
+
+// Only the generated reference belongs in the APK. The source CSVs and tooling stay outside.
+val tvResources = layout.buildDirectory.dir("generated/tvResources")
+val prepareTvReference = tasks.register<Sync>("prepareTvReference") {
+    from(rootProject.file("referentiel-tv/referentiel-tv.json"))
+    into(tvResources)
+}
+tasks.named("preBuild") { dependsOn(prepareTvReference) }
+
 android {
     namespace = "com.popcorn.live"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.popcorn.live"
         minSdk = 23
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 17
+        versionName = "0.1.16"
         buildConfigField("String", "FOOTBALL_API_KEY", footballApiKey.get().asBuildConfigString())
         buildConfigField("String", "SPORTS_LISTINGS_KEY", sportsListingsKey.get().asBuildConfigString())
         buildConfigField("String", "SPORTS_PREVIEW_AT", "\"\"")
+        licV3Fields.forEach { name ->
+            buildConfigField("String", name, licV3Values[name].orEmpty().asBuildConfigString())
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -38,10 +60,14 @@ android {
     }
 
     compileOptions {
+        // Coil's HTTP cache strategy uses java.time on Fire OS 6.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+    sourceSets.getByName("main").resources.directories.add(tvResources.get().asFile.path)
     sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 }
 
@@ -50,6 +76,7 @@ ksp {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -69,6 +96,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.coil.network.cache.control)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     ksp(libs.room.compiler)

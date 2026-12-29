@@ -14,4 +14,7 @@ data class LiveChannel(
     val streamType: String,
     val added: String?,
     val sortOrder: Int,
+    val popcornCategory: String? = null,
+    val popcornLanguage: String? = null,
+    val sectionHeader: Boolean = false,
 )

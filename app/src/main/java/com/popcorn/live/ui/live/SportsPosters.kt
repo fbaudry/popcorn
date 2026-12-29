@@ -3,7 +3,7 @@ package com.popcorn.live.ui.live
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,10 +41,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.sports.SportsPhase
 import com.popcorn.live.sports.SportsPoster
+import com.popcorn.live.ui.theme.FocusSurface
 import com.popcorn.live.ui.theme.LiveRed
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.SurfaceHigh
@@ -80,28 +81,18 @@ internal fun SportsPosters(
             }
         }
     }
-    val firstPlayableId = posters.firstOrNull { it.channel != null }?.event?.id
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Sport à la une", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
         LazyRow(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().focusRequester(focusRequester).focusGroup(),
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(posters, key = { it.event.id }) { poster ->
-                val focusModifier = if (poster.event.id == firstPlayableId) {
-                    Modifier.focusRequester(focusRequester)
-                } else {
-                    Modifier
-                }
                 SportsPosterCard(
                     poster,
                     { channel -> onChannelSelected(poster.event.id, channel) },
-                    if (poster.event.id == restorePosterId) {
-                        focusModifier.focusRequester(restoreRequester)
-                    } else {
-                        focusModifier
-                    },
+                    if (poster.event.id == restorePosterId) Modifier.focusRequester(restoreRequester) else Modifier,
                 )
             }
         }
@@ -128,7 +119,7 @@ private fun SportsPosterCard(
             .height(156.dp)
             .clip(shape)
             .background(SurfaceHigh)
-            .border(2.dp, if (focused) Color(0xFFD7C7FF) else Color.Transparent, shape)
+            .border(3.dp, if (focused) FocusSurface else Color.Transparent, shape)
             .onFocusChanged { focused = it.hasFocus }
             .clickable(
                 interactionSource = interactionSource,
@@ -138,8 +129,7 @@ private fun SportsPosterCard(
                 role = Role.Button,
             ) {
                 channel?.let(onChannelSelected)
-            }
-            .focusable(enabled = channel != null, interactionSource = interactionSource),
+            },
     ) {
         val artwork = poster.event.imageUrl
         if (artwork != null) {

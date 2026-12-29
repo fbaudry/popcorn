@@ -1,5 +1,6 @@
 package com.popcorn.live.cache
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.popcorn.live.catalog.CatalogMetadata
@@ -26,6 +27,16 @@ data class LiveChannelEntity(
     val added: String?,
     val sortOrder: Int,
     val lastUpdatedAtMillis: Long,
+    val popcornCategory: String? = null,
+    val popcornLanguage: String? = null,
+    @ColumnInfo(defaultValue = "0") val sectionHeader: Boolean = false,
+)
+
+data class LiveClassification(
+    val streamId: Int,
+    val popcornCategory: String?,
+    val popcornLanguage: String?,
+    val sectionHeader: Boolean,
 )
 
 @Entity(tableName = "catalog_metadata")
@@ -33,6 +44,7 @@ data class CatalogMetadataEntity(
     @PrimaryKey val id: String = CATALOG_METADATA_ID,
     val lastSuccessfulRefreshAt: Long?,
     val lastRefreshError: String?,
+    @ColumnInfo(defaultValue = "0") val classificationVersion: Int = 0,
 )
 
 fun LiveCategory.toEntity(lastUpdatedAtMillis: Long) = LiveCategoryEntity(
@@ -51,6 +63,9 @@ fun LiveChannel.toEntity(lastUpdatedAtMillis: Long) = LiveChannelEntity(
     added = added,
     sortOrder = sortOrder,
     lastUpdatedAtMillis = lastUpdatedAtMillis,
+    popcornCategory = popcornCategory,
+    popcornLanguage = popcornLanguage,
+    sectionHeader = sectionHeader,
 )
 
 fun LiveCategoryEntity.toDomain() = LiveCategory(
@@ -67,6 +82,9 @@ fun LiveChannelEntity.toDomain() = LiveChannel(
     streamType = streamType,
     added = added,
     sortOrder = sortOrder,
+    popcornCategory = popcornCategory,
+    popcornLanguage = popcornLanguage,
+    sectionHeader = sectionHeader,
 )
 
 fun CatalogMetadataEntity.toDomain() = CatalogMetadata(

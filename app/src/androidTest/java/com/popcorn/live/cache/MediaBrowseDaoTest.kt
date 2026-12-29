@@ -1,10 +1,12 @@
 package com.popcorn.live.cache
 
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.MovieScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -15,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,9 +29,43 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class MediaBrowseDaoTest {
     @Test
+    fun incompatibleMovieIndexRetriesAfterAnInterruptedBatchWithoutRewritingTheGuide() = runBlocking {
+        withDatabase { db ->
+            val store = RoomMediaCatalogStore(db)
+            val movies = (1..300).map { id -> item(id, if (id == 300) "La traversée" else "Film $id") }
+            store.replaceCatalog(MediaKind.Movies, emptyList(), movies, 120L)
+            val dao = db.mediaCatalogDao()
+            val old = dao.currentMetadata("movies")!!.copy(movieIndexFormat = MOVIE_INDEX_FORMAT + 1)
+            dao.upsertMetadata(old)
+            val sql = db.openHelper.writableDatabase
+            sql.execSQL("UPDATE movie_index SET normalizedTitle = 'obsolete' WHERE id = 300")
+            sql.execSQL(
+                """CREATE TRIGGER stop_batch BEFORE INSERT ON movie_index WHEN NEW.id = 257
+                    BEGIN SELECT RAISE(ABORT, 'interrupted'); END""",
+            )
+            sql.execSQL(
+                """CREATE TRIGGER keep_guide BEFORE DELETE ON programme_titles
+                    BEGIN SELECT RAISE(ABORT, 'unexpected guide rebuild'); END""",
+            )
+
+            assertTrue(runCatching { store.prepareMovies() }.exceptionOrNull() is SQLiteException)
+            assertEquals(old, dao.currentMetadata("movies"))
+            assertFalse(store.revisions.first().ready)
+            assertEquals("La traversée", store.items(MediaKind.Movies).first().last().name)
+            sql.execSQL("DROP TRIGGER stop_batch")
+            store.prepareMovies()
+            val restored = old.copy(revision = 2L, movieIndexFormat = MOVIE_INDEX_FORMAT)
+            assertEquals(restored, dao.currentMetadata("movies"))
+            val page = store.open(MovieScope(2, query = "traversee")).page(null, 0)
+            assertEquals(listOf(300), page?.items?.map { it.id })
+            assertEquals(300, store.open(MovieScope(2)).total)
+        }
+    }
+
+    @Test
     fun readsAllTitleBatchesWithoutHydratingArtworkOrPlotsAndBoundsOldRows() = runBlocking {
         withDatabase { db ->
-            val store = RoomMediaCatalogStore(db.mediaCatalogDao(), db.mediaBrowseDao())
+            val store = RoomMediaCatalogStore(db)
             val movieFirst = item(42, "Aventure à Paris", sortOrder = -1).copy(
                 plot = "Synopsis normal à conserver.",
                 genre = "Aventure",
@@ -87,7 +124,7 @@ class MediaBrowseDaoTest {
     @Test
     fun preservesSqliteOrderingAndOnlyEmitsForAReplacementOfItsKind() = runBlocking {
         withDatabase { db ->
-            val store = RoomMediaCatalogStore(db.mediaCatalogDao(), db.mediaBrowseDao())
+            val store = RoomMediaCatalogStore(db)
             val movies = listOf(
                 item(5, "école", sortOrder = 0),
                 item(4, "alpha", sortOrder = 0),
@@ -117,7 +154,7 @@ class MediaBrowseDaoTest {
     @Test
     fun anUpdateCannotMixTitlePagesFromDifferentCatalogs() = runBlocking {
         withDatabase { db ->
-            val store = RoomMediaCatalogStore(db.mediaCatalogDao(), db.mediaBrowseDao())
+            val store = RoomMediaCatalogStore(db)
             val original = (1..640).map { id -> item(id, "Ancien film $id") }
             val replacement = original.map { it.copy(name = "Nouveau film ${it.id}") }
             store.replaceCatalog(MediaKind.Movies, emptyList(), original, refreshedAtMillis = 10L)

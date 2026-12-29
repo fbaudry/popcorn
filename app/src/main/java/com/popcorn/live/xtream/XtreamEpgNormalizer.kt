@@ -35,6 +35,7 @@ object XtreamEpgNormalizer {
             description = text(dto.description).takeIf(String::isNotBlank),
             startAtMillis = start,
             endAtMillis = end,
+            backdropUrl = XtreamNormalizer.imageUrl(dto.backdropPath),
         )
     }.distinctBy { it.startAtMillis to it.endAtMillis }
         .sortedWith(compareBy<LiveProgramme> { it.startAtMillis }.thenBy { it.endAtMillis })

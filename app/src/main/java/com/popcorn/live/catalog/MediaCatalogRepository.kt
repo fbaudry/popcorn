@@ -24,8 +24,12 @@ interface MediaCatalogStore {
     fun items(kind: MediaKind): Flow<List<MediaItem>>
     fun metadata(kind: MediaKind): Flow<CatalogMetadata>
 
+    suspend fun hasItems(kind: MediaKind): Boolean = items(kind).first().isNotEmpty()
+
     suspend fun cachedMoviePreview(limit: Int): List<MediaItem> =
         items(MediaKind.Movies).first().take(limit)
+
+    suspend fun cachedSeriesPreview(limit: Int): List<MediaItem> = emptyList()
 
     suspend fun item(kind: MediaKind, id: Int): MediaItem? =
         items(kind).first().firstOrNull { it.id == id }
@@ -33,6 +37,11 @@ interface MediaCatalogStore {
     suspend fun scanTitles(kind: MediaKind, consume: (MediaItem) -> Unit) {
         items(kind).first().forEach(consume)
     }
+
+    suspend fun prepareProgrammeTitles(kind: MediaKind) = Unit
+
+    // Null denotes an unprepared index. An empty result is a definitive miss.
+    suspend fun programmeCandidates(kind: MediaKind, title: String): List<MediaItem>? = null
 
     suspend fun replaceCatalog(
         kind: MediaKind,
@@ -49,6 +58,8 @@ class MediaCatalogRepository(
     private val store: MediaCatalogStore,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
+    internal val moviePages = store as? MoviePages
+    private val writeErrors = MediaKind.entries.associateWith { MutableStateFlow<String?>(null) }
     private val refreshMutexes = MediaKind.entries.associateWith { Mutex() }
     private val completedRefreshes = MediaKind.entries.associateWith { MutableStateFlow(0) }
 
@@ -76,7 +87,10 @@ class MediaCatalogRepository(
         }
     }
 
-    fun metadata(kind: MediaKind): Flow<CatalogMetadata> = store.metadata(kind)
+    fun metadata(kind: MediaKind): Flow<CatalogMetadata> =
+        combine(store.metadata(kind), writeErrors.getValue(kind)) { metadata, error ->
+            if (error == null) metadata else metadata.copy(lastRefreshError = error)
+        }
 
     suspend fun item(kind: MediaKind, id: Int): MediaItem? = store.item(kind, id)
 
@@ -97,8 +111,8 @@ class MediaCatalogRepository(
         val matcher = ProgrammeMediaMatcher(title)
         if (!matcher.hasTitle) return@mapLatest null
         try {
-            store.scanTitles(MediaKind.Movies, matcher::consider)
-            if (matcher.match == null) store.scanTitles(MediaKind.Series, matcher::consider)
+            matcher.search(store, MediaKind.Movies)
+            if (matcher.match == null) matcher.search(store, MediaKind.Series)
             matcher.match?.let { candidate ->
                 store.item(candidate.kind, candidate.id)?.takeIf(matcher::matches)
             }
@@ -109,8 +123,24 @@ class MediaCatalogRepository(
         }
     }
 
-    suspend fun cachedMoviePreview(limit: Int): List<MediaItem> = try {
-        store.cachedMoviePreview(limit)
+    internal suspend fun hasCatalog(kind: MediaKind): Boolean =
+        metadata(kind).first().lastSuccessfulRefreshAt != null &&
+            (store.hasItems(kind) || store.categories(kind).first().isEmpty())
+
+    internal suspend fun prepareSearch() {
+        for (kind in MediaKind.entries) {
+            refreshMutexes.getValue(kind).withLock {
+                if (kind == MediaKind.Movies) moviePages?.prepareMovies()
+                store.prepareProgrammeTitles(kind)
+            }
+        }
+    }
+
+    internal suspend fun cachedPreview(kind: MediaKind, limit: Int): List<MediaItem> = try {
+        when (kind) {
+            MediaKind.Movies -> store.cachedMoviePreview(limit)
+            MediaKind.Series -> store.cachedSeriesPreview(limit)
+        }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
@@ -125,18 +155,33 @@ class MediaCatalogRepository(
     }
 
     suspend fun refresh(kind: MediaKind, force: Boolean = true): RefreshResult = refreshMutexes.getValue(kind).withLock {
-        if (!force) {
-            val metadata = metadata(kind).first()
-            val now = clock()
-            val recentRefresh = when (kind) {
-                MediaKind.Movies -> metadata.lastSuccessfulRefreshAt?.takeIf {
-                    now - it in 0L..MOVIE_CATALOG_MAX_AGE_MILLIS
-                }
-                MediaKind.Series -> recentCatalogRefresh(metadata, now, SERIES_CATALOG_MAX_AGE_MILLIS)
+        val writeError = writeErrors.getValue(kind)
+        if (kind == MediaKind.Movies && moviePages != null) {
+            try {
+                moviePages.prepareMovies()
+                writeError.value = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A migrated cache is still readable with the original title reader.
+                writeError.value = "Préparation du catalogue indisponible"
             }
-            if (recentRefresh != null) return@withLock RefreshResult.Success(recentRefresh)
         }
         val result = try {
+            if (!force) {
+                val metadata = metadata(kind).first()
+                val now = clock()
+                val recentRefresh = when (kind) {
+                    MediaKind.Movies -> metadata.lastSuccessfulRefreshAt?.takeIf {
+                        metadata.lastRefreshError == null && now - it in 0L..MOVIE_CATALOG_MAX_AGE_MILLIS
+                    }
+                    MediaKind.Series -> recentCatalogRefresh(metadata, now, SERIES_CATALOG_MAX_AGE_MILLIS)
+                }
+                // Older versions could timestamp a list with categories but no titles as fresh.
+                if (recentRefresh != null && (store.hasItems(kind) || store.categories(kind).first().isEmpty())) {
+                    return@withLock RefreshResult.Success(recentRefresh)
+                }
+            }
             val categories = when (kind) {
                 MediaKind.Movies -> XtreamNormalizer.mediaCategories(api.vodCategories(), kind)
                 MediaKind.Series -> XtreamNormalizer.mediaCategories(api.seriesCategories(), kind)
@@ -145,6 +190,7 @@ class MediaCatalogRepository(
                 MediaKind.Movies -> XtreamNormalizer.movies(api.vodStreams())
                 MediaKind.Series -> XtreamNormalizer.series(api.series())
             }
+            check(items.isNotEmpty() || categories.isEmpty()) { "Catalogue reçu sans titres" }
             val refreshedAtMillis = clock()
 
             store.replaceCatalog(
@@ -154,6 +200,7 @@ class MediaCatalogRepository(
                 refreshedAtMillis = refreshedAtMillis,
             )
 
+            writeError.value = null
             RefreshResult.Success(refreshedAtMillis)
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -162,7 +209,14 @@ class MediaCatalogRepository(
                 ?.takeIf(String::isNotBlank)
                 ?: "Xtream media refresh failed"
 
-            store.recordRefreshError(kind, message)
+            try {
+                store.recordRefreshError(kind, message)
+                writeError.value = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                writeError.value = message
+            }
             RefreshResult.Failure(message)
         }
         completedRefreshes.getValue(kind).update { it + 1 }

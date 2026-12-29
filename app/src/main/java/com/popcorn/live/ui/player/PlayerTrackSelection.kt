@@ -2,31 +2,43 @@ package com.popcorn.live.ui.player
 
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -36,9 +48,8 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import com.popcorn.live.ui.components.TvActionButton
-import com.popcorn.live.ui.theme.Accent
-import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.components.ChannelLogo
+import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import java.util.Locale
@@ -122,7 +133,7 @@ internal fun playerTrackLabel(format: Format, type: Int, number: Int): String {
     }
     val label = format.label?.trim()?.takeIf(String::isNotBlank)
     val names = listOfNotNull(language, label?.takeUnless { language != null && it.equals(language, true) })
-    val name = names.joinToString(" · ").ifBlank { "Piste $number" }
+    val name = names.joinToString(" · ").ifBlank { "Piste $number · Langue non précisée" }
     val detail = buildList {
         if (type == C.TRACK_TYPE_AUDIO) {
             when (format.channelCount) {
@@ -147,65 +158,53 @@ internal fun PlayerTrackSelectionPanel(
     state: PlayerTrackSelectionState,
     onTrackSelected: (PlayerTrackOption) -> Unit,
     onSubtitlesDisabled: () -> Unit,
-    onBack: () -> Unit,
+    speedPlayer: Player? = null,
 ) {
-    val backFocus = remember { FocusRequester() }
-    val audioState = rememberLazyListState(initialFirstVisibleItemIndex = state.audio.indexOfFirst { it.selected }.coerceAtLeast(0))
-    val subtitleState = rememberLazyListState(initialFirstVisibleItemIndex =
-        if (state.subtitlesDisabled) 0 else state.subtitles.indexOfFirst { it.selected }.coerceAtLeast(0) + 1)
+    val initialFocus = remember { FocusRequester() }
+    val audio = state.audio.firstOrNull { it.selected } ?: state.audio.firstOrNull()
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        backFocus.requestFocus()
+        initialFocus.requestFocus()
     }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        modifier = Modifier.fillMaxSize()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .background(Obsidian.copy(alpha = 0.97f)).padding(30.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            TvActionButton("‹  Retour au lecteur", onBack, Modifier.focusRequester(backFocus))
-            Text("Audio et sous-titres", color = TextPrimary, style = MaterialTheme.typography.headlineLarge)
-        }
-        Text("Les options disponibles dépendent du programme en cours.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.weight(1f)) {
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Text("AUDIO", color = Accent, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(12.dp))
-                if (state.audio.isEmpty()) {
-                    Text("Aucune piste audio proposée.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
-                } else LazyColumn(
-                    state = audioState,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp),
-                ) {
-                    items(state.audio, key = PlayerTrackOption::key) { option ->
-                        TrackSelectionButton(option, onTrackSelected)
-                    }
+    Column(Modifier.playerPanel(left = true)) {
+        Column(Modifier.fillMaxWidth(.69f).verticalScroll(rememberScrollState())) {
+            TrackHeading("AUDIO")
+            if (state.audio.isEmpty()) {
+                Text("Aucune piste audio proposée.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
+            }
+            state.audio.forEach { option ->
+                key(option.key) {
+                    TrackRow(
+                        option.label, option.selected,
+                        if (option == audio) Modifier.focusRequester(initialFocus) else Modifier,
+                    ) { onTrackSelected(option) }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Text("SOUS-TITRES", color = Accent, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(12.dp))
-                LazyColumn(
-                    state = subtitleState,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp),
-                ) {
-                    item(key = "disabled") {
-                        TvActionButton(
-                            if (state.subtitlesDisabled) "✓  Désactivés" else "Désactivés",
-                            onSubtitlesDisabled,
-                            selected = state.subtitlesDisabled,
-                            modifier = Modifier.fillMaxWidth(),
-                            description = "Désactiver les sous-titres${if (state.subtitlesDisabled) ", sélectionné" else ""}",
-                        )
-                    }
-                    items(state.subtitles, key = PlayerTrackOption::key) { option ->
-                        TrackSelectionButton(option, onTrackSelected)
-                    }
-                    if (state.subtitles.isEmpty()) item {
-                        Text("Aucun sous-titre proposé.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
+            TrackHeading("SOUS-TITRES")
+            TrackRow(
+                "Désactivés", state.subtitlesDisabled,
+                if (audio == null && state.subtitlesDisabled) Modifier.focusRequester(initialFocus) else Modifier,
+                onClick = onSubtitlesDisabled,
+            )
+            state.subtitles.forEach { option ->
+                key(option.key) {
+                    TrackRow(
+                        option.label, option.selected,
+                        if (audio == null && option.selected) Modifier.focusRequester(initialFocus) else Modifier,
+                    ) { onTrackSelected(option) }
+                }
+            }
+            if (state.subtitles.isEmpty()) {
+                Text("Aucun sous-titre proposé.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
+            }
+            if (speedPlayer != null && speedPlayer.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+                var speed by remember(speedPlayer) { mutableFloatStateOf(speedPlayer.playbackParameters.speed) }
+                TrackHeading("VITESSE")
+                for (rate in listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f)) {
+                    val label = if (rate == 1f) "Normale" else rate.toString().replace('.', ',') + " ×"
+                    TrackRow(label, rate == speed) {
+                        speedPlayer.setPlaybackSpeed(rate)
+                        speed = rate
                     }
                 }
             }
@@ -214,14 +213,48 @@ internal fun PlayerTrackSelectionPanel(
 }
 
 @Composable
-private fun TrackSelectionButton(option: PlayerTrackOption, onSelected: (PlayerTrackOption) -> Unit) {
-    TvActionButton(
-        label = if (option.selected) "✓  ${option.label}" else option.label,
-        onClick = { onSelected(option) },
-        selected = option.selected,
-        modifier = Modifier.fillMaxWidth(),
-        description = option.label + if (option.selected) ", sélectionné" else "",
+internal fun TrackHeading(title: String) {
+    Text(
+        title, Modifier.padding(start = 16.dp, top = 26.dp, bottom = 9.dp),
+        color = TextSecondary, style = MaterialTheme.typography.titleMedium,
     )
+}
+
+@Composable
+internal fun TrackRow(
+    label: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    channel: LiveZapChannel? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val color = if (focused) CinemaFocus else TextPrimary
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 50.dp).onFocusChanged { focused = it.isFocused }
+            .semantics { selected = checked }
+            .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Spacer(Modifier.size(4.dp, 26.dp).background(if (focused) CinemaFocus else Color.Transparent, CircleShape))
+        if (channel != null) {
+            ChannelLogo(channel.title, channel.logoUrl, modifier = Modifier.size(39.dp), contentPadding = 3.dp)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                label, color = color, style = MaterialTheme.typography.headlineSmall,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            channel?.programme?.let {
+                Text(it, color = TextSecondary, style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Icon(Icons.Rounded.Check, null, Modifier.size(22.dp), tint = if (checked) CinemaFocus else Color.Transparent)
+    }
 }
 
 private val languageAliases = mapOf(

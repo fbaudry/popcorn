@@ -6,10 +6,16 @@ import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.CatalogMenuItem
+import com.popcorn.live.ui.navigation.CatalogMenuItemType
+
+internal val livePrimaryFilters = listOf(
+    CatalogMenuItem(CatalogMenuIds.ALL, "Toutes les chaînes", CatalogMenuItemType.All),
+    CatalogMenuItem(CatalogMenuIds.FAVORITES, "Favoris", CatalogMenuItemType.Favorites),
+)
 
 data class LiveUiState(
     val categories: List<LiveCategory> = emptyList(),
-    val menuItems: List<CatalogMenuItem> = emptyList(),
+    val menuItems: List<CatalogMenuItem> = livePrimaryFilters,
     val visibleChannels: List<LiveChannel> = emptyList(),
     val variantsByChannelId: Map<Int, List<LiveChannelVariant>> = emptyMap(),
     val favoriteChannelIds: Set<Int> = emptySet(),
@@ -23,7 +29,15 @@ data class LiveUiState(
     val metadata: CatalogMetadata = CatalogMetadata(),
     val isRefreshing: Boolean = false,
     val blockingError: String? = null,
+    val allChannels: List<LiveChannel> = emptyList(),
+    val sourcesByStreamId: Map<Int, List<LiveChannelVariant>> = emptyMap(),
 ) {
+    // Favorites saved before grouping may refer to a different quality of the same station.
+    internal fun favoriteSourceId(streamId: Int): Int? {
+        if (streamId in favoriteChannelIds) return streamId
+        return sourcesByStreamId[streamId]?.firstOrNull { it.channel.streamId in favoriteChannelIds }?.channel?.streamId
+    }
+
     val isInitialCatalogLoading: Boolean
         get() = categories.isEmpty() &&
             visibleChannels.isEmpty() &&
@@ -31,9 +45,9 @@ data class LiveUiState(
             blockingError == null
 
     internal val firstPlayableChannelId: Int?
-        get() = visibleChannels.firstOrNull { channel ->
-            // Some bouquets send section labels as stream entries.
-            val name = channel.name.trim()
-            !(name.startsWith("▬▬") && name.endsWith("▬▬"))
-        }?.streamId
+        get() = visibleChannels.firstOrNull { !it.isSectionLabel }?.streamId
 }
+
+// Some bouquets send section labels as stream entries.
+internal val LiveChannel.isSectionLabel: Boolean
+    get() = sectionHeader || name.trim().let { it.startsWith("▬▬") && it.endsWith("▬▬") }

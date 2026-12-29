@@ -3,11 +3,9 @@ package com.popcorn.live.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -53,12 +51,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,16 +67,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.popcorn.live.R
+import com.popcorn.live.ui.live.programmeClockLabel
+import com.popcorn.live.ui.live.rememberProgrammeClock
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuItem
 import com.popcorn.live.ui.navigation.CatalogMenuItemType
 import com.popcorn.live.ui.navigation.CatalogMenuLabel
+import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.navigation.SectionSelector
 import com.popcorn.live.ui.navigation.catalogCategoryEmoji
 import com.popcorn.live.ui.navigation.catalogMenuLabel
 import com.popcorn.live.ui.profile.LocalCatalogProfile
-import com.popcorn.live.ui.profile.profileAvatar
-import com.popcorn.live.ui.profile.profileLabel
+import com.popcorn.live.ui.profile.ProfileInitial
 import com.popcorn.live.ui.theme.FocusSurface
 import com.popcorn.live.ui.theme.OutlineGhost
 import com.popcorn.live.ui.theme.SurfaceHighest
@@ -88,73 +90,84 @@ import java.util.Locale
 
 private val CollapsedSidebarWidth = 46.dp
 private val ExpandedSidebarWidth = 206.dp
+internal val CatalogTopBarHeight = 52.dp
 
 @Composable
 fun CatalogTopBar(
     selectedSection: AppSection,
     onSectionSelected: (AppSection) -> Unit,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    selectedSectionFocus: FocusRequester? = null,
+    downFocus: FocusRequester? = null,
+    brandModifier: Modifier = Modifier,
 ) {
+    val page = LocalCatalogPage.current
     val profile = LocalCatalogProfile.current
     val search = LocalCatalogSearch.current
+    val home = selectedSection == AppSection.Home
+    val toolSurface = if (home) {
+        Modifier.background(Color.Black.copy(alpha = .5f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = .22f), CircleShape)
+    } else Modifier
     Row(
-        modifier = Modifier.fillMaxWidth().height(52.dp),
+        modifier = modifier.fillMaxWidth().height(CatalogTopBarHeight).then(page.controls).focusProperties {
+            if (downFocus != null) down = downFocus
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PopcornBrand(Modifier.weight(1f).height(44.dp))
-        SectionSelector(selectedSection, onSectionSelected)
+        PopcornBrand(Modifier.weight(1f).height(44.dp).then(brandModifier))
+        SectionSelector(selectedSection, onSectionSelected, selectedSectionFocus = selectedSectionFocus)
         Row(
             Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(if (home) 7.dp else 4.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text(
+                programmeClockLabel(rememberProgrammeClock()),
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 8.dp),
+            )
             if (search != null) {
-                LaunchedEffect(search.restoreFocus) {
-                    if (search.restoreFocus) {
-                        search.focus.requestFocus()
-                        search.onFocusRestored()
-                    }
+                if (page.active && search.restoreFocus) LaunchedEffect(search.focus) {
+                    search.focus.requestFocus()
+                    search.onFocusRestored()
                 }
                 CatalogIconButton(
                     icon = Icons.Rounded.Search,
                     description = "Rechercher",
                     onClick = search.open,
-                    modifier = Modifier.focusRequester(search.focus),
+                    modifier = if (page.active) toolSurface.focusRequester(search.focus) else toolSurface,
                 )
             }
-            CatalogIconButton(Icons.Rounded.Settings, "Paramètres", onOpenSettings)
+            CatalogIconButton(Icons.Rounded.Settings, "Paramètres", onOpenSettings, modifier = toolSurface)
             if (profile != null) {
                 val viewer = profile.profile
+                val profileFocus = if (page.active) Modifier.focusRequester(profile.focus) else Modifier
                 if (viewer == null) {
                     TvActionButton(
                         label = "Profils",
                         onClick = profile.open,
-                        modifier = Modifier.focusRequester(profile.focus),
+                        modifier = profileFocus,
                         textStyle = MaterialTheme.typography.labelLarge,
                     )
                 } else {
                     var focused by remember { mutableStateOf(false) }
-                    val shape = RoundedCornerShape(8.dp)
-                    val label = profileLabel(viewer)
-                    Row(
-                        modifier = Modifier
-                            .focusRequester(profile.focus)
-                            .onFocusChanged { focused = it.hasFocus }
-                            .heightIn(min = 40.dp)
-                            .background(if (focused) SurfaceHighest else Color.Transparent, shape)
-                            .border(1.5.dp, if (focused) FocusSurface else OutlineGhost, shape)
-                            .clickable(role = Role.Button, onClickLabel = "Changer de profil", onClick = profile.open)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Image(
-                            painterResource(profileAvatar(viewer)),
-                            contentDescription = null,
-                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(4.dp)),
-                        )
-                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    ProfileInitial(
+                        letter = viewer.name.first(),
+                        theme = viewer.theme,
+                        modifier = profileFocus
+                            .onFocusChanged { focused = it.isFocused }
+                            .semantics { contentDescription = viewer.name }
+                            .size(43.dp)
+                            .border(if (focused) 2.5.dp else 1.dp, if (focused) FocusSurface else TextSecondary.copy(alpha = .48f), CircleShape)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.profile_switch_title), onClick = profile.open)
+                            .padding(if (focused) 4.dp else 1.dp)
+                            .clip(CircleShape),
+                    )
                 }
             }
         }
@@ -327,7 +340,6 @@ private fun CatalogSidebarItem(
             }, shape)
             .border(1.5.dp, if (focused) FocusSurface else Color.Transparent, shape)
             .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onClick)
-            .focusable(interactionSource = interactionSource)
             .semantics {
                 this.selected = selected
                 if (!showLabel) contentDescription = label.scopeTitle
@@ -463,13 +475,12 @@ internal fun CatalogIconButton(
         modifier = modifier
             .size(40.dp)
             .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = { if (!isLoading) onClick() })
-            .focusable(interactionSource = interactionSource)
             .semantics { contentDescription = description }
             .padding(3.dp)
             .background(if (focused) SurfaceHighest else Color.Transparent, CircleShape)
-            .border(1.5.dp, if (focused) FocusSurface else Color.Transparent, CircleShape),
+            .border(2.5.dp, if (focused) FocusSurface else Color.Transparent, CircleShape),
     ) {
         if (isLoading) CircularProgressIndicator(color = contentColor, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-        else Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
+        else Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(23.dp))
     }
 }

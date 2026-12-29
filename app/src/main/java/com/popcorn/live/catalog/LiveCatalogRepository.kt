@@ -4,6 +4,8 @@ import com.popcorn.live.xtream.XtreamApi
 import com.popcorn.live.xtream.XtreamNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +25,9 @@ interface LiveCatalogStore {
     val channels: Flow<List<LiveChannel>>
     val metadata: Flow<CatalogMetadata>
 
+    suspend fun hasChannels(): Boolean = channels.first().isNotEmpty()
+    suspend fun prepareClassification() = Unit
+
     suspend fun replaceCatalog(
         categories: List<LiveCategory>,
         channels: List<LiveChannel>,
@@ -41,29 +46,40 @@ class LiveCatalogRepository(
 
     val categories: Flow<List<LiveCategory>> = store.categories
     val channels: Flow<List<LiveChannel>> = store.channels
-    val metadata: Flow<CatalogMetadata> = store.metadata
+    private val writeError = MutableStateFlow<String?>(null)
+    val metadata: Flow<CatalogMetadata> = combine(store.metadata, writeError) { metadata, error ->
+        if (error == null) metadata else metadata.copy(lastRefreshError = error)
+    }
+
+    internal suspend fun hasCatalog(): Boolean =
+        metadata.first().lastSuccessfulRefreshAt != null &&
+            (store.hasChannels() || categories.first().isEmpty())
 
     suspend fun refresh(force: Boolean = true): RefreshResult = refreshMutex.withLock {
-        if (!force) {
-            recentCatalogRefresh(metadata.first(), clock(), LIVE_CATALOG_MAX_AGE_MILLIS)?.let {
-                return@withLock RefreshResult.Success(it)
-            }
-        }
         try {
+            if (!force) {
+                store.prepareClassification()
+                recentCatalogRefresh(metadata.first(), clock(), LIVE_CATALOG_MAX_AGE_MILLIS)?.let {
+                    return@withLock RefreshResult.Success(it)
+                }
+            }
             val liveCategories = api.liveCategories()
             val categories = XtreamNormalizer.categories(liveCategories)
+            val streams = api.liveStreams()
             val channels = XtreamNormalizer.channels(
-                input = api.liveStreams(),
+                input = streams,
                 categories = liveCategories,
             )
+            check(channels.isNotEmpty() || categories.isEmpty()) { "Catalogue reçu sans chaînes" }
             val refreshedAtMillis = clock()
 
             store.replaceCatalog(
                 categories = categories,
-                channels = channels,
+                channels = LiveChannelClassifier.classify(categories, channels, streams),
                 refreshedAtMillis = refreshedAtMillis,
             )
 
+            writeError.value = null
             RefreshResult.Success(refreshedAtMillis)
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -72,7 +88,15 @@ class LiveCatalogRepository(
                 ?.takeIf(String::isNotBlank)
                 ?: "Xtream refresh failed"
 
-            store.recordRefreshError(message)
+            try {
+                store.recordRefreshError(message)
+                writeError.value = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A full disk can also prevent updating the error column.
+                writeError.value = message
+            }
             RefreshResult.Failure(message)
         }
     }

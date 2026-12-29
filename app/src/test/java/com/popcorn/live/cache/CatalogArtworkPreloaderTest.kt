@@ -1,12 +1,16 @@
 package com.popcorn.live.cache
 
-import coil.ImageLoader
-import coil.annotation.ExperimentalCoilApi
-import coil.decode.DataSource
-import coil.disk.DiskCache
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.ImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.decode.DataSource
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.imageDecoderEnabled
+import coil3.network.cachecontrol.CacheControlCacheStrategy
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -41,24 +45,27 @@ class CatalogArtworkPreloaderTest {
         val png = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
         )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            val now = System.currentTimeMillis()
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .sentRequestAtMillis(now)
+                .receivedResponseAtMillis(now)
+                .header("Cache-Control", "public, max-age=3600")
+                .body(png.toResponseBody("image/png".toMediaType()))
+                .build()
+        }.build()
         val loader = ImageLoader.Builder(context)
             .diskCache(cache)
-            .okHttpClient(
-                OkHttpClient.Builder().addInterceptor { chain ->
-                    requests.incrementAndGet()
-                    val now = System.currentTimeMillis()
-                    Response.Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(200)
-                        .message("OK")
-                        .sentRequestAtMillis(now)
-                        .receivedResponseAtMillis(now)
-                        .header("Cache-Control", "public, max-age=3600")
-                        .body(png.toResponseBody("image/png".toMediaType()))
-                        .build()
-                }.build(),
-            )
+            // Use the Fire OS 6 bitmap decoder instead of Robolectric's ImageDecoder shadow.
+            .imageDecoderEnabled(false)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { client }, cacheStrategy = { CacheControlCacheStrategy() }))
+            }
             .build()
         try {
             val url = "http://cdn.example.com/poster.png"

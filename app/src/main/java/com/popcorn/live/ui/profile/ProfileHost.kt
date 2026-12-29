@@ -1,6 +1,11 @@
 package com.popcorn.live.ui.profile
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -12,32 +17,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.popcorn.live.cache.LegacyClaimResult
-import com.popcorn.live.config.ProfilePreferences
 import com.popcorn.live.di.XtreamServices
 import com.popcorn.live.ui.components.TvActionButton
 import com.popcorn.live.ui.navigation.CatalogSessionViewModel
 import com.popcorn.live.ui.navigation.CatalogViewModels
-import com.popcorn.live.user.LibraryOwner
-import com.popcorn.live.user.ProfileId
+import com.popcorn.live.ui.theme.PopcornMotion
+import com.popcorn.live.user.AccountProfiles
+import com.popcorn.live.user.ViewerProfile
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 internal data class CatalogProfileAction(
-    val profile: ProfileId?,
+    val profile: ViewerProfile?,
     val focus: FocusRequester,
     val open: () -> Unit,
 )
@@ -47,27 +51,24 @@ internal val LocalCatalogProfile = staticCompositionLocalOf<CatalogProfileAction
 @Composable
 internal fun ProfileHost(
     services: XtreamServices,
-    preferences: ProfilePreferences,
     session: CatalogSessionViewModel,
+    settingsOpen: Boolean,
     content: @Composable (CatalogViewModels, Boolean) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val catalog by session.catalog.collectAsStateWithLifecycle()
-    var pendingLegacy by remember { mutableStateOf<Boolean?>(null) }
     var lookupFailed by remember { mutableStateOf(false) }
     var lookupAttempt by remember { mutableStateOf(0) }
-    var selected by rememberSaveable { mutableStateOf(preferences.lastProfile(services.accountKey)) }
-    var legacyDeferred by rememberSaveable { mutableStateOf(false) }
+    var account by remember(services) { mutableStateOf<AccountProfiles?>(null) }
+    var credits by remember { mutableStateOf<ViewerProfile?>(null) }
+    var switchingProfile by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
-    var assigning by remember { mutableStateOf(false) }
-    var assignmentError by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(services, lookupAttempt) {
         lookupFailed = false
         try {
-            pendingLegacy = services.hasPendingLegacy()
+            account = services.loadProfiles()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -75,83 +76,33 @@ internal fun ProfileHost(
         }
     }
 
-    val owner = when (pendingLegacy) {
-        true -> LibraryOwner.Legacy.takeIf { legacyDeferred }
-        false -> selected?.let { LibraryOwner.Named(it) }
-        null -> null
-    }
+    val profiles = account
+    val owner = profiles?.owner
     LaunchedEffect(services, owner) {
         session.activate(services, owner)
     }
-    LaunchedEffect(drawerOpen, catalog) {
-        if (!drawerOpen && restoreFocus && catalog?.services === services && catalog?.owner == owner) {
+    LaunchedEffect(drawerOpen, credits, catalog) {
+        if (!drawerOpen && credits == null && restoreFocus && catalog?.services === services && catalog?.owner == owner) {
             withFrameNanos { }
             focus.requestFocus()
             restoreFocus = false
         }
     }
 
-    fun select(profile: ProfileId) {
-        preferences.saveLastProfile(services.accountKey, profile)
-        selected = profile
+    fun select(next: AccountProfiles) {
+        val current = checkNotNull(profiles)
+        services.profilePreferences.save(services.accountKey, next)
+        restoreFocus = drawerOpen && !settingsOpen && next.owner == current.owner
+        // The opening credits introduce a new viewer only, never a switch or a rename.
+        credits = next.selected?.takeIf { viewer -> current.profiles.none { it.id == viewer.id } }
+        switchingProfile = drawerOpen && credits == null && current.owner != next.owner
+        account = next
         drawerOpen = false
     }
-    val dismiss: () -> Unit = {
-        if (!assigning) {
-            if (drawerOpen) {
-                restoreFocus = true
-                drawerOpen = false
-            }
-            legacyDeferred = true
-        }
-    }
-    fun assignLegacy(profile: ProfileId?, claim: suspend () -> LegacyClaimResult) {
-        if (assigning) return
-        assigning = true
-        assignmentError = null
-        scope.launch {
-            try {
-                session.activate(services, null)
-                when (claim()) {
-                    LegacyClaimResult.Claimed, LegacyClaimResult.NoPendingHistory -> {
-                        if (profile == null) drawerOpen = false else select(profile)
-                        pendingLegacy = false
-                    }
-                    LegacyClaimResult.TargetNotEmpty -> {
-                        assignmentError = if (profile == null) {
-                            "Un profil contient déjà une bibliothèque. L’historique reste disponible."
-                        } else {
-                            "Ce profil contient déjà une bibliothèque. Choisis l’autre profil ou annule."
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: LegacySplitPreviewChanged) {
-                assignmentError = "L’historique a changé. Vérifie la répartition à nouveau."
-            } catch (_: Exception) {
-                assignmentError = "Impossible d’attribuer l’historique. Réessaie."
-            } finally {
-                assigning = false
-            }
-            if (assignmentError != null && legacyDeferred) session.activate(services, LibraryOwner.Legacy)
-        }
-    }
 
-    val legacySelector: @Composable () -> Unit = {
-        LegacyProfileSelector(
-            onAssign = { profile -> assignLegacy(profile) { services.claimLegacy(profile) } },
-            onPreviewSplit = services::previewLegacySplit,
-            onSplit = { preview ->
-                assignLegacy(profile = null) {
-                    if (services.previewLegacySplit() != preview) throw LegacySplitPreviewChanged()
-                    services.splitLegacy(preview)
-                }
-            },
-            onDismiss = dismiss,
-            isAssigning = assigning,
-            errorMessage = assignmentError,
-        )
+    val dismiss: () -> Unit = {
+        restoreFocus = !settingsOpen
+        drawerOpen = false
     }
 
     val activeCatalog = catalog?.takeIf { it.services === services && it.owner == owner }
@@ -166,23 +117,40 @@ internal fun ProfileHost(
             Text("Impossible d’ouvrir la bibliothèque.")
             TvActionButton("Réessayer", { lookupAttempt++ }, modifier = Modifier.focusRequester(retryFocus))
         }
-        pendingLegacy == true && !legacyDeferred -> legacySelector()
-        pendingLegacy == false && selected == null -> ProfileSelector(onSelect = ::select)
-        activeCatalog != null -> {
-            val currentProfile = (owner as? LibraryOwner.Named)?.profileId
-            val profileAction = CatalogProfileAction(currentProfile, focus) {
-                assignmentError = null
-                drawerOpen = true
-            }
+        profiles != null && owner == null -> ProfileSelector(profiles, onSelect = ::select)
+        profiles != null && activeCatalog != null -> {
+            val profileAction = CatalogProfileAction(profiles.selected, focus) { drawerOpen = true }
             key(activeCatalog) {
-                CompositionLocalProvider(LocalCatalogProfile provides profileAction) { content(activeCatalog, drawerOpen) }
+                CompositionLocalProvider(LocalCatalogProfile provides profileAction) {
+                    content(activeCatalog, drawerOpen || credits != null)
+                    if (switchingProfile) {
+                        val light = remember { Animatable(0f) }
+                        LaunchedEffect(Unit) {
+                            light.animateTo(0f, keyframes {
+                                durationMillis = PopcornMotion.PROFILE_MILLIS
+                                .65f at 150
+                            })
+                            switchingProfile = false
+                        }
+                        Canvas(Modifier.fillMaxSize()) {
+                            drawRect(
+                                Brush.radialGradient(
+                                    listOf(Color(0xFFFFDE9F), Color.Transparent),
+                                    center = Offset(size.width / 2f, 0f), radius = size.height * .85f,
+                                ),
+                                alpha = light.value,
+                            )
+                        }
+                    }
+                }
             }
-            if (drawerOpen && currentProfile != null) {
-                ProfileDrawer(
-                    activeProfile = currentProfile,
-                    onSelect = { profile -> if (profile == currentProfile) dismiss() else select(profile) },
-                    onDismiss = dismiss,
-                )
+            if (drawerOpen) {
+                Dialog(
+                    onDismissRequest = dismiss,
+                    properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+                ) {
+                    ProfileSelector(profiles, onSelect = ::select, onDismiss = dismiss)
+                }
             }
         }
         else -> Column(
@@ -191,13 +159,20 @@ internal fun ProfileHost(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) { CircularProgressIndicator() }
     }
-    if (pendingLegacy == true && legacyDeferred && drawerOpen) {
+    credits?.let { profile ->
+        val finish = { credits = null }
         Dialog(
-            onDismissRequest = dismiss,
+            onDismissRequest = finish,
             properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
-            content = legacySelector,
-        )
+        ) {
+            val skipFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { skipFocus.requestFocus() }
+            Box(
+                Modifier.fillMaxSize().focusRequester(skipFocus)
+                    .clickable(interactionSource = null, indication = null, onClickLabel = "Passer le générique", onClick = finish),
+            ) {
+                ProfileCredits(profile, onFinished = finish)
+            }
+        }
     }
 }
-
-private class LegacySplitPreviewChanged : IllegalStateException()

@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.player
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.popcorn.live.catalog.CatalogMetadata
@@ -10,7 +11,14 @@ import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.SeriesEpisode
 import com.popcorn.live.ui.media.episodeDisplayTitle
 import com.popcorn.live.ui.media.episodeLabel
+import com.popcorn.live.ui.media.mediaTitlePresentation
+import com.popcorn.live.ui.media.movieDeclaration
+import com.popcorn.live.ui.media.movieResume
+import com.popcorn.live.ui.media.movieTitleWithoutYear
+import com.popcorn.live.ui.media.movieYear
+import com.popcorn.live.ui.media.seasonLabel
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
+import com.popcorn.live.ui.navigation.catalogReleaseYear
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.PlaybackProgress
 import com.popcorn.live.user.UserLibraryRepository
@@ -21,6 +29,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,10 +37,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class PlaybackViewModel(
     xtreamUrlFactory: XtreamUrlFactory,
@@ -44,9 +55,15 @@ class PlaybackViewModel(
 
     private var sessionId = 0L
     private val progressWrites = Mutex()
-    private val progressSessions = mutableMapOf<Pair<LibraryItemKind, String>, String>()
+    private class ProgressSession(val key: String) {
+        var saved: Pair<Long, Long>? = null
+    }
+
+    private val progressSessions = mutableMapOf<Pair<LibraryItemKind, String>, ProgressSession>()
+    private val saveFailures = Channel<Unit>(Channel.CONFLATED)
+    internal val resumeSaveFailures = saveFailures.receiveAsFlow()
     private var retired = false
-    private var confirmedLiveKey: String? = null
+    private var confirmedPlaybackKey: String? = null
     private var parkedLivePlayback: SelectedPlayback? = null
     private var resumeQueueJob: Job? = null
 
@@ -117,30 +134,31 @@ class PlaybackViewModel(
     }
 
     fun onFirstFrameRendered(playbackKey: String) {
-        if (retired || confirmedLiveKey == playbackKey) return
+        if (retired || confirmedPlaybackKey == playbackKey) return
         val playback = _selectedPlayback.value?.takeIf { it.content.key == playbackKey } ?: return
+        confirmedPlaybackKey = playbackKey
+        playback.progressTarget?.let { target ->
+            // Media3 exposes the requested position and sometimes duration before playback starts.
+            progressSessions[target.kind to target.itemId] = ProgressSession(playbackKey)
+            return
+        }
         val streamId = playback.liveChannelId ?: return
-        confirmedLiveKey = playbackKey
         writeProgress { userLibraryRepository.recordLastLiveChannel(streamId) }
     }
 
     fun selectMovie(
         movie: MediaItem,
         progress: PlaybackProgress? = null,
+        backdropUrl: String? = null,
     ) {
         val title = catalogDisplayTitle(movie.name)
         startPlayback(SelectedPlayback(
-            content = PlayerContent(
-                key = "movie-${movie.id}",
-                title = title,
-                imageUrl = movie.posterUrl,
-                label = "FILM",
-            ),
+            content = moviePlayerContent("movie-${movie.id}", movie.name, movie.posterUrl, movie.releaseDate, backdropUrl),
             urls = playbackUrlFactory.movieUrlsFor(
                 streamId = movie.id,
                 extension = movie.containerExtension,
             ),
-            startPositionMillis = progress?.positionMillis ?: 0L,
+            startPositionMillis = movie.movieResume(progress)?.positionMillis ?: 0L,
             progressTarget = PlaybackProgressTarget(
                 kind = movie.kind.toLibraryItemKind(),
                 itemId = movie.id.toString(),
@@ -157,20 +175,17 @@ class PlaybackViewModel(
         episode: SeriesEpisode,
         progress: PlaybackProgress? = null,
         episodes: List<SeriesEpisode> = listOf(episode),
+        backdropUrl: String? = null,
     ) {
-        val seriesTitle = catalogDisplayTitle(series.name)
-        val title = "$seriesTitle · ${episodeLabel(episode)} · ${episodeDisplayTitle(seriesTitle, episode)}"
+        val content = episodePlayerContent("series-${episode.id}", series, episode, backdropUrl)
         startPlayback(
             SelectedPlayback(
-                content = PlayerContent(
-                    key = "series-${episode.id}", title = seriesTitle, imageUrl = series.posterUrl,
-                    label = "${episodeLabel(episode)} · ${episodeDisplayTitle(seriesTitle, episode)}",
-                ),
+                content = content,
                 urls = playbackUrlFactory.seriesUrlsFor(episode.id, episode.containerExtension),
                 startPositionMillis = progress?.positionMillis ?: 0L,
                 progressTarget = PlaybackProgressTarget(
                     kind = LibraryItemKind.Series, itemId = episode.id, parentId = series.id.toString(),
-                    title = title, imageUrl = series.posterUrl, containerExtension = episode.containerExtension,
+                    title = "${content.label} · ${content.title}", imageUrl = series.posterUrl, containerExtension = episode.containerExtension,
                 ),
                 seriesQueue = SeriesPlaybackQueue(
                     series = series,
@@ -186,27 +201,31 @@ class PlaybackViewModel(
         val current = _selectedPlayback.value?.takeIf { it.content.key == playbackKey } ?: return
         val queue = current.seriesQueue ?: return
         val next = queue.nextEpisode ?: return
-        selectEpisode(queue.series, next, episodes = queue.episodes)
+        selectEpisode(queue.series, next, episodes = queue.episodes, backdropUrl = current.content.backdropUrl)
     }
 
-    fun onPlaybackEnded(playback: SelectedPlayback) {
-        val target = playback.progressTarget ?: return
-        if (retired || _selectedPlayback.value?.content?.key != playback.content.key) return
-        progressSessions.remove(target.kind to target.itemId)
-        if (target.kind != LibraryItemKind.Series || target.parentId == null) return
-        writeProgress { userLibraryRepository.setEpisodeWatched(target.parentId, target.itemId, true) }
+    fun onPlaybackEnded(playback: SelectedPlayback, positionMillis: Long? = null, durationMillis: Long = 0L): Boolean {
+        val target = playback.progressTarget ?: return false
+        if (retired || _selectedPlayback.value?.content?.key != playback.content.key) return false
+        val id = target.kind to target.itemId
+        if (progressSessions[id]?.key != playback.content.key) return false
+        // Media3 can replay a film or an episode without a queue on the same player.
+        confirmedPlaybackKey = null
+        if (target.kind == LibraryItemKind.Series && target.parentId != null) {
+            // Marking an episode watched also removes its resume in the same transaction.
+            writeProgress(terminal = true) { userLibraryRepository.setEpisodeWatched(target.parentId, target.itemId, true) }
+        } else if (positionMillis != null) {
+            recordPlaybackProgress(playback, positionMillis, durationMillis, terminal = true)
+        }
+        progressSessions.remove(id)
+        return true
     }
 
     fun selectResume(progress: PlaybackProgress) {
         startPlayback(when (progress.kind) {
             LibraryItemKind.Movies -> progress.itemId.toIntOrNull()?.let { streamId ->
                 SelectedPlayback(
-                    content = PlayerContent(
-                        key = "resume-movie-${progress.itemId}",
-                        title = progress.title,
-                        imageUrl = progress.imageUrl,
-                        label = "FILM",
-                    ),
+                    content = moviePlayerContent("resume-movie-${progress.itemId}", progress.title, progress.imageUrl),
                     urls = playbackUrlFactory.movieUrlsFor(
                         streamId = streamId,
                         extension = progress.containerExtension,
@@ -236,16 +255,17 @@ class PlaybackViewModel(
         val seriesId = progress.parentId?.toIntOrNull() ?: return
         val playbackKey = _selectedPlayback.value?.content?.key ?: return
         resumeQueueJob = viewModelScope.launch {
-            val queue = try {
+            val (queue, backdropUrl) = try {
                 withContext(dispatcher) {
                     val series = repository.item(MediaKind.Series, seriesId) ?: return@withContext null
-                    val episodes = repository.seriesDetails(series).episodes
+                    val details = repository.seriesDetails(series)
+                    val episodes = details.episodes
                     if (episodes.none { it.id == progress.itemId }) return@withContext null
                     SeriesPlaybackQueue(
                         series,
                         episodes.sortedWith(compareBy(SeriesEpisode::season, SeriesEpisode::episodeNumber)).distinctBy { it.id },
                         progress.itemId,
-                    )
+                    ) to details.backdropUrl
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -253,7 +273,11 @@ class PlaybackViewModel(
                 return@launch
             } ?: return@launch
             val current = _selectedPlayback.value?.takeIf { it.content.key == playbackKey } ?: return@launch
-            _selectedPlayback.value = current.copy(seriesQueue = queue)
+            val episode = queue.episodes.first { it.id == queue.currentEpisodeId }
+            _selectedPlayback.value = current.copy(
+                seriesQueue = queue,
+                content = episodePlayerContent(playbackKey, queue.series, episode, backdropUrl),
+            )
         }
     }
 
@@ -288,10 +312,13 @@ class PlaybackViewModel(
     ) {
         val target = playback.progressTarget ?: return
         val targetId = target.kind to target.itemId
-        if (retired || progressSessions[targetId] != playback.content.key) return
+        val session = progressSessions[targetId] ?: return
+        if (retired || session.key != playback.content.key) return
         if (!terminal && _selectedPlayback.value?.content?.key != playback.content.key) return
         if (terminal) progressSessions.remove(targetId)
-        writeProgress {
+        writeProgress(terminal) {
+            val point = positionMillis to durationMillis
+            if (session.saved == point) return@writeProgress
             userLibraryRepository.recordProgress(
                 kind = target.kind,
                 itemId = target.itemId,
@@ -302,12 +329,20 @@ class PlaybackViewModel(
                 positionMillis = positionMillis,
                 durationMillis = durationMillis,
             )
+            session.saved = point
         }
     }
 
-    private fun writeProgress(write: suspend () -> Unit) {
+    private fun writeProgress(terminal: Boolean = false, write: suspend () -> Unit) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            progressWrites.withLock { withContext(dispatcher) { write() } }
+            progressWrites.withLock {
+                try {
+                    withContext(dispatcher) { write() }
+                } catch (failure: Exception) {
+                    if (failure !is SQLiteException && failure !is IOException) throw failure
+                    if (terminal && !retired) saveFailures.trySend(Unit)
+                }
+            }
         }
     }
 
@@ -327,7 +362,8 @@ class PlaybackViewModel(
             content = playback.content.copy(key = "${playback.content.key}-${++sessionId}"),
         )
         selected?.progressTarget?.let { target ->
-            progressSessions[target.kind to target.itemId] = selected.content.key
+            // A late disposal from an older player must not overwrite the new selection.
+            progressSessions.remove(target.kind to target.itemId)
         }
         _selectedPlayback.value = selected
     }
@@ -348,6 +384,44 @@ class PlaybackViewModel(
     private companion object {
         const val HOME_RESUME_COUNT = 2
     }
+}
+
+private fun episodePlayerContent(
+    key: String,
+    series: MediaItem,
+    episode: SeriesEpisode,
+    backdropUrl: String?,
+): PlayerContent {
+    val seriesTitle = catalogDisplayTitle(series.name)
+    return PlayerContent(
+        key = key,
+        title = episodeDisplayTitle(seriesTitle, episode),
+        imageUrl = series.posterUrl,
+        label = "$seriesTitle · ${episodeLabel(episode)}",
+        backdropUrl = backdropUrl,
+        loadingTitle = seriesTitle,
+        loadingLabel = "${seasonLabel(episode.season)}  /  Épisode ${episode.episodeNumber}",
+    )
+}
+
+private fun moviePlayerContent(
+    key: String,
+    name: String,
+    imageUrl: String?,
+    date: String? = null,
+    backdropUrl: String? = null,
+): PlayerContent {
+    val presentation = mediaTitlePresentation(name, date)
+    val year = catalogReleaseYear(date) ?: presentation.movieYear()
+    val label = listOfNotNull(year, movieDeclaration(presentation.versionLabels)).joinToString("  ·  ")
+    return PlayerContent(
+        key = key,
+        title = if (date == null) presentation.movieTitleWithoutYear() else presentation.title,
+        imageUrl = imageUrl,
+        label = label.ifEmpty { "Film" },
+        backdropUrl = backdropUrl,
+        loadingLabel = if (year == null) "Film" else "Film  /  $year",
+    )
 }
 
 data class SelectedPlayback(

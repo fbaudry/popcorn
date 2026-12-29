@@ -1,123 +1,93 @@
 package com.popcorn.live.ui.media
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.popcorn.live.catalog.MediaItem
-import com.popcorn.live.ui.components.MediaMetadataLine
-import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.theme.PopcornMotion
-import com.popcorn.live.ui.theme.SurfaceLow
+import com.popcorn.live.catalog.SeriesEpisode
+import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
-import kotlinx.coroutines.delay
+import com.popcorn.live.user.PlaybackProgress
 
-internal data class MediaFocusDetails(val synopsis: String?, val releaseDate: String?)
+internal data class MediaFocusDetails(
+    val synopsis: String?,
+    val releaseDate: String?,
+    val genre: String?,
+    val backdropUrl: String?,
+    val duration: String? = null,
+    val resumeEpisode: SeriesEpisode? = null,
+)
 
 @Composable
 internal fun MediaFocusPanel(
     item: MediaItem?,
-    catalogRevision: Long?,
-    loadFocusDetails: suspend (MediaItem) -> MediaFocusDetails?,
+    details: MediaFocusDetails?,
+    progress: PlaybackProgress?,
+    versions: Boolean,
+    compact: Boolean,
+    showAction: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(SurfaceLow),
+    val episode = remember(progress) { progress?.episodeResumeLabel() }
+    val name = item?.name ?: episode?.series ?: progress?.title ?: return
+    val title = remember(name, item?.releaseDate) {
+        mediaTitlePresentation(name, item?.releaseDate).movieTitleWithoutYear()
+    }
+    val description = episode?.description ?: details?.synopsis?.takeIf { it.isNotBlank() } ?: item?.plot
+    val action = when {
+        progress != null -> "Reprendre"
+        versions -> "Voir les versions"
+        else -> "Ouvrir la fiche"
+    }
+    // Keep the grid still as the synopsis arrives. Leave room for both rows when resuming.
+    Column(
+        modifier.fillMaxWidth(.6f).height(if (compact) 66.dp else 128.dp).padding(start = 5.dp, bottom = 10.dp),
     ) {
-        val seed = item ?: return@Box
-        key(seed.kind, seed.id) {
-            val card = rememberLoadedMediaCard(seed.kind, seed.id, catalogRevision)
-            val selected = card.item ?: seed
-            val fade = remember { Animatable(.75f) }
-            LaunchedEffect(fade) {
-                fade.animateTo(1f, tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing))
-            }
-            val catalogSynopsis = selected.plot?.takeIf(String::isNotBlank)
-            val catalogReleaseDate = selected.releaseDate?.takeIf(String::isNotBlank)
-            val details by produceState<MediaFocusDetails?>(null, selected, card.isLoading) {
-                value = null
-                if (!card.isLoading && (catalogSynopsis == null || catalogReleaseDate == null)) {
-                    delay(280)
-                    value = loadFocusDetails(selected)
-                }
-            }
-            val synopsis = catalogSynopsis ?: details?.synopsis?.takeIf(String::isNotBlank)
-            val releaseDate = catalogReleaseDate ?: details?.releaseDate?.takeIf(String::isNotBlank)
-            val presentation = mediaTitlePresentation(selected.name, releaseDate)
-            val metadata = catalogMetadataLabel(releaseDate, selected.rating)
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(0.65f)) {
-                    AsyncImage(
-                        model = selected.posterUrl ?: seed.posterUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        Modifier.matchParentSize().background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.38f to Color.Transparent,
-                                0.78f to SurfaceLow.copy(alpha = 0.86f),
-                                1f to SurfaceLow,
-                            ),
-                        ),
-                    )
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().graphicsLayer { alpha = fade.value }
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                ) {
-                    Text(
-                        presentation.title,
-                        color = TextPrimary,
-                        style = MaterialTheme.typography.headlineMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (metadata.isNotBlank() || presentation.versionLabels.isNotEmpty()) {
-                        MediaMetadataLine(metadata, presentation.versionLabels)
-                    }
-                    val description = synopsis ?: selected.genre?.takeIf(String::isNotBlank)
-                    if (description != null) {
-                        Text(
-                            description,
-                            color = TextSecondary,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 5,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                title, Modifier.weight(1f, fill = false), color = TextPrimary,
+                style = if (compact) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium,
+                maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (compact && showAction) MovieOpenHint(action)
         }
+        Text(
+            description.orEmpty(), Modifier.weight(1f).padding(top = 4.dp),
+            style = MaterialTheme.typography.bodyLarge, color = TextSecondary,
+            maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+        )
+        if (!compact && showAction) MovieOpenHint(action)
     }
 }
+
+@Composable
+internal fun MovieOpenHint(label: String, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "OK", Modifier.border(1.dp, CinemaFocus, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+            color = CinemaFocus, style = MaterialTheme.typography.titleSmall,
+        )
+        Text(label, color = CinemaFocus, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    }
+}
+
+internal fun progressText(item: PlaybackProgress): String =
+    if (item.durationMillis > item.positionMillis) {
+        "Il reste ${playbackTimeLabel(item.durationMillis - item.positionMillis)}"
+    } else {
+        "Reprendre à ${playbackTimeLabel(item.positionMillis)}"
+    }

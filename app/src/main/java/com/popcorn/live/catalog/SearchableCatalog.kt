@@ -3,6 +3,8 @@ package com.popcorn.live.catalog
 data class SearchCatalogResult<T>(
     val items: List<T>,
     val isApproximate: Boolean = false,
+    val navigation: PageNavigation? = null,
+    val readFailed: Boolean = false,
 )
 
 class SearchableCatalog<T>(items: List<T>, titleOf: (T) -> String) {
@@ -55,7 +57,7 @@ class SearchableCatalog<T>(items: List<T>, titleOf: (T) -> String) {
         val words = mutableMapOf<String, PostingBuilder>()
         normalizedTitles.forEachIndexed { index, title ->
             title.split(' ').distinct().forEach { word ->
-                if (word.length in MIN_INDEXED_LENGTH..CatalogSearchQuery.MAX_APPROXIMATE_LENGTH && word.all(Char::isLetter)) {
+                if (isIndexedWord(word)) {
                     words.getOrPut(word, ::PostingBuilder).add(index)
                 }
             }
@@ -66,13 +68,6 @@ class SearchableCatalog<T>(items: List<T>, titleOf: (T) -> String) {
             for (key in prefixKeys(word, word.length)) buckets.getOrPut(key, ::mutableListOf).add(indexed)
         }
         return buckets
-    }
-
-    private fun prefixKeys(word: String, length: Int): List<Long> {
-        // Two letters survive in the first three after any one edit, including transposition.
-        fun key(first: Char, second: Char): Long =
-            (length.toLong() shl 32) or (first.code.toLong() shl 16) or second.code.toLong()
-        return listOf(key(word[0], word[1]), key(word[0], word[2]), key(word[1], word[2])).distinct()
     }
 
     private class IndexedWord(val word: String, val itemIndices: IntArray)
@@ -88,9 +83,17 @@ class SearchableCatalog<T>(items: List<T>, titleOf: (T) -> String) {
 
         fun toArray(): IntArray = indices.copyOf(size)
     }
+}
 
-    private companion object {
-        const val MIN_INDEXED_LENGTH = CatalogSearchQuery.MIN_APPROXIMATE_LENGTH - 1
-        const val MAX_APPROXIMATE_CANDIDATES = 2_048
-    }
+internal const val MAX_APPROXIMATE_CANDIDATES = 2_048
+
+internal fun isIndexedWord(word: String): Boolean =
+    word.length in (CatalogSearchQuery.MIN_APPROXIMATE_LENGTH - 1)..CatalogSearchQuery.MAX_APPROXIMATE_LENGTH &&
+        word.all(Char::isLetter)
+
+internal fun prefixKeys(word: String, length: Int): List<Long> {
+    // Two letters survive in the first three after any one edit, including transposition.
+    fun key(first: Char, second: Char): Long =
+        (length.toLong() shl 32) or (first.code.toLong() shl 16) or second.code.toLong()
+    return listOf(key(word[0], word[1]), key(word[0], word[2]), key(word[1], word[2])).distinct()
 }

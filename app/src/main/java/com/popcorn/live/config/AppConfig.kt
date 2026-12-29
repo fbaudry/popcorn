@@ -69,6 +69,18 @@ class SharedPreferencesXtreamConnectionConfigRepository(
         _config.value = normalizedConfig
     }
 
+    internal fun clearConnection() {
+        // Older installations may still identify the original Room files only by the current login.
+        val saved = preferences.edit()
+            .putString(KEY_LEGACY_ACCOUNT, legacyAccountKey)
+            .remove(KEY_BASE_URL)
+            .remove(KEY_USERNAME)
+            .remove(KEY_PASSWORD)
+            .commit()
+        check(saved)
+        _config.value = null
+    }
+
     private fun readConfig(): XtreamConnectionConfig? {
         val config = XtreamConnectionConfig(
             baseUrl = preferences.getString(KEY_BASE_URL, null).orEmpty(),

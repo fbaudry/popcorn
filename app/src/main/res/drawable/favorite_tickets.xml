@@ -1,0 +1,50 @@
+<!-- Gradle generates density-specific PNGs for API 23 and packages this vector in anydpi-v24. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    xmlns:tools="http://schemas.android.com/tools" tools:targetApi="24"
+    android:width="107dp" android:height="80dp"
+    android:viewportWidth="174" android:viewportHeight="130">
+    <group android:pivotX="70" android:pivotY="44" android:rotation="9"
+        android:translateX="27" android:translateY="12">
+        <path android:strokeColor="#FF8067" android:strokeWidth="1.2"
+            android:pathData="M7 0H98a6.5 6.5 0 0 0 13 0H133Q140 0 140 7V35a9 9 0 0 0 0 18V81Q140 88 133 88H111a6.5 6.5 0 0 0 -13 0H7Q0 88 0 81V53a9 9 0 0 0 0 -18V7Q0 0 7 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="14" android:startY="0" android:endX="123" android:endY="88">
+                    <item android:offset="0" android:color="#F57C4D" />
+                    <item android:offset="0.18" android:color="#D83722" />
+                    <item android:offset="0.7" android:color="#9D1520" />
+                    <item android:offset="1" android:color="#5C0D16" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:strokeColor="#CCFFB169" android:strokeWidth="1.7"
+            android:pathData="M9 29V9H92V79H9V59M117 9H131V29M131 59V79H117" />
+    </group>
+    <group android:pivotX="70" android:pivotY="44" android:rotation="-9"
+        android:translateX="6" android:translateY="30">
+        <path android:strokeColor="#FFF0CF" android:strokeWidth="1.5"
+            android:pathData="M7 0H98a6.5 6.5 0 0 0 13 0H133Q140 0 140 7V35a9 9 0 0 0 0 18V81Q140 88 133 88H111a6.5 6.5 0 0 0 -13 0H7Q0 88 0 81V53a9 9 0 0 0 0 -18V7Q0 0 7 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="11" android:startY="0" android:endX="133" android:endY="88">
+                    <item android:offset="0" android:color="#FFF8E3" />
+                    <item android:offset="0.4" android:color="#FFE5B4" />
+                    <item android:offset="0.7" android:color="#FDD395" />
+                    <item android:offset="1" android:color="#E7A956" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:strokeColor="#C2A95823" android:strokeWidth="1.7"
+            android:pathData="M9 29V9H92V79H9V59M117 9H131V29M131 59V79H117M104.5 11v4.3m0 4.3v4.3m0 4.3v4.3m0 4.3v4.3m0 4.3v4.3m0 4.3v4.3m0 4.3v4.3m0 4.3v4.3M115 35h11M115 41h11M115 47h11M115 53h11" />
+        <path android:strokeColor="#BC6F34" android:strokeWidth="2.5"
+            android:pathData="M9 27v-18H29M73 9H92V28M9 61V79H29M73 79H92V60" />
+        <path android:pathData="M50.5 63C42 56 28 45 28 36C28 25 41 20 50.5 30C60 20 73 25 73 36C73 45 59 56 50.5 63Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="50" android:startY="24" android:endX="50" android:endY="63">
+                    <item android:offset="0" android:color="#FF635A" />
+                    <item android:offset="0.6" android:color="#DD212D" />
+                    <item android:offset="1" android:color="#AB0D1D" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

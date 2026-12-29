@@ -23,4 +23,9 @@ object CatalogMenuIds {
 
     fun categoryId(menuItemId: String): String? =
         menuItemId.removePrefix("category:").takeIf { id -> id != menuItemId }
+
+    fun theme(name: String): String = "theme:$name"
+
+    fun themeName(menuItemId: String): String? =
+        menuItemId.removePrefix("theme:").takeIf { it != menuItemId }
 }

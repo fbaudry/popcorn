@@ -11,6 +11,9 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_categories WHERE kind = :kind ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
     fun observeCategories(kind: String): Flow<List<MediaCategoryEntity>>
 
+    @Query("SELECT * FROM media_categories WHERE kind = 'movies' ORDER BY sortOrder, name COLLATE NOCASE")
+    suspend fun movieCategories(): List<MediaCategoryEntity>
+
     @Query("SELECT * FROM media_items WHERE kind = :kind ORDER BY sortOrder ASC, name COLLATE NOCASE ASC")
     fun observeItems(kind: String): Flow<List<MediaItemEntity>>
 

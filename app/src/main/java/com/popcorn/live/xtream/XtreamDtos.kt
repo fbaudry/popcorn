@@ -2,7 +2,11 @@ package com.popcorn.live.xtream
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.serializer
 
 @Serializable
 data class XtreamAccountResponseDto(
@@ -120,10 +124,22 @@ data class XtreamSeriesDto(
 
 @Serializable
 data class XtreamSeriesInfoResponseDto(
+    @Serializable(with = EpisodeGroupsSerializer::class)
     val episodes: Map<String, List<XtreamSeriesEpisodeDto>> = emptyMap(),
     val info: XtreamSeriesInfoDto? = null,
     val seasons: List<XtreamSeriesSeasonDto> = emptyList(),
 )
+
+private object EpisodeGroupsSerializer :
+    JsonTransformingSerializer<Map<String, List<XtreamSeriesEpisodeDto>>>(serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        // Contiguous season keys starting at zero can be encoded as array indices.
+        if (element !is JsonArray) return element
+        return buildJsonObject {
+            element.forEachIndexed { season, episodes -> put(season.toString(), episodes) }
+        }
+    }
+}
 
 @Serializable
 data class XtreamSeriesInfoDto(
@@ -135,6 +151,7 @@ data class XtreamSeriesInfoDto(
     @SerialName("releaseDate") val releaseDate: String? = null,
     @SerialName("release_date") val releaseDateAlt: String? = null,
     @SerialName("episode_run_time") val episodeRunTime: JsonElement? = null,
+    @SerialName("backdrop_path") val backdropPath: JsonElement? = null,
 )
 
 @Serializable

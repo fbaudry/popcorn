@@ -37,7 +37,7 @@ class LiveCatalogRepositoryTest {
         assertEquals(RefreshResult.Success(refreshedAtMillis = 1234L), result)
         assertEquals(listOf(LiveCategory("10", "News", 0)), store.categories.value)
         assertEquals(
-            listOf(LiveChannel(36475, "France 24", "10", null, "live", null, 0)),
+            listOf(LiveChannel(36475, "France 24", "10", null, "live", null, 0, popcornCategory = "Information")),
             store.channels.value,
         )
         assertEquals(CatalogMetadata(lastSuccessfulRefreshAt = 1234L), store.metadata.value)

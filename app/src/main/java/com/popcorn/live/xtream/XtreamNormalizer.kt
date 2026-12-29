@@ -8,12 +8,21 @@ import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.SeriesDetails
 import com.popcorn.live.catalog.SeriesEpisode
 import java.util.Locale
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 object XtreamNormalizer {
+    internal fun imageUrl(value: JsonElement?): String? = when (value) {
+        is JsonArray -> value.firstNotNullOfOrNull(::imageUrl)
+        is JsonPrimitive -> value.contentOrNull?.trim()?.replace("&amp;", "&")
+            ?.takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
+        else -> null
+    }
+
     fun categories(input: List<XtreamLiveCategoryDto>): List<LiveCategory> =
         input.mapIndexed { index, dto ->
             LiveCategory(
@@ -28,7 +37,10 @@ object XtreamNormalizer {
         categories: List<XtreamLiveCategoryDto> = emptyList(),
     ): List<LiveChannel> {
         val categoryIdsWithQuality = categories
-            .filter { category -> containsVideoQuality(category.categoryName) }
+            .filter { category ->
+                // A mixed bouquet cannot tell us which of its qualities a specific stream offers.
+                videoQualityToken.findAll(category.categoryName).take(2).count() == 1
+            }
             .map { category -> category.categoryId.orEmpty() }
             .toSet()
 
@@ -112,6 +124,7 @@ object XtreamNormalizer {
                         ?: seasonKey.toIntOrNull()
                         ?: 0
                     val episodeNumber = dto.episodeNumber.asInt() ?: index + 1
+                    val episodeInfo = dto.info as? JsonObject
                     SeriesEpisode(
                         id = id,
                         title = dto.title
@@ -121,6 +134,8 @@ object XtreamNormalizer {
                         season = season,
                         episodeNumber = episodeNumber,
                         containerExtension = dto.containerExtension.cleanMediaExtension(),
+                        imageUrl = imageUrl(episodeInfo?.get("movie_image")),
+                        durationSeconds = episodeInfo?.get("duration_secs").asInt()?.takeIf { it > 0 }?.toLong(),
                     )
                 }
             }
@@ -139,6 +154,7 @@ object XtreamNormalizer {
                 ?: info?.releaseDateAlt?.takeIf { it.isNotBlank() }
                 ?: fallback?.releaseDate,
             episodes = episodes,
+            backdropUrl = imageUrl(info?.backdropPath),
         )
     }
 
@@ -179,11 +195,8 @@ object XtreamNormalizer {
         return "|$code| $cleaned"
     }
 
-    private fun containsVideoQuality(value: String): Boolean =
-        videoQualityToken.containsMatchIn(value)
-
     private val videoQualityToken = Regex(
-        pattern = """(?:^|[^A-Z0-9])(?:SD|HD|FHD|FULL\s*HD|UHD|4K|HDR|HEVC|H\.?265|H\.?264|2160P|1080P|720P|50FPS|60FPS)(?:$|[^A-Z0-9])""",
+        pattern = """(?:^|[^A-Z0-9])(?:SD|HD|FHD|FULL\s*HD|UHD|4K|HDR|HEVC|H\.?265|H\.?264|2160P|1080P|720P|50FPS|60FPS)(?=$|[^A-Z0-9])""",
         option = RegexOption.IGNORE_CASE,
     )
 

@@ -6,18 +6,13 @@ import com.popcorn.live.ui.navigation.catalogDisplayTitle
 
 private val parenthesizedYear = Regex("\\s+\\(((?:19|20)\\d{2})\\)$")
 
-internal fun catalogTitleAndYear(name: String, releaseDate: String?): Pair<String, String?> {
-    val year = catalogReleaseYear(releaseDate)
-    val title = mediaTitlePresentation(name, releaseDate).title
-    val yearSuffix = parenthesizedYear.find(title)
-    return title.removeSuffix(yearSuffix?.value.orEmpty()).trim() to (year ?: yearSuffix?.groupValues?.get(1))
-}
+internal fun programmeTitleKey(displayTitle: String): String =
+    CatalogSearchQuery.normalize(displayTitle.replace(parenthesizedYear, ""))
 
 internal class ProgrammeMediaMatcher(programmeTitle: String) {
     private val displayTitle = catalogDisplayTitle(programmeTitle)
-    private val suffix = parenthesizedYear.find(displayTitle)
-    private val title = CatalogSearchQuery.normalize(displayTitle.removeSuffix(suffix?.value.orEmpty()))
-    private val year = suffix?.groupValues?.get(1)
+    private val title = programmeTitleKey(displayTitle)
+    private val year = parenthesizedYear.find(displayTitle)?.groupValues?.get(1)
     private var movie: MediaItem? = null
     private var series: MediaItem? = null
     private var ambiguousSeries = false
@@ -25,11 +20,18 @@ internal class ProgrammeMediaMatcher(programmeTitle: String) {
     val hasTitle: Boolean get() = title.isNotEmpty()
     val match: MediaItem? get() = movie ?: series.takeUnless { ambiguousSeries }
 
+    suspend fun search(store: MediaCatalogStore, kind: MediaKind) {
+        val candidates = store.programmeCandidates(kind, title)
+        if (candidates == null) store.scanTitles(kind, ::consider)
+        else candidates.forEach(::consider)
+    }
+
     fun matches(item: MediaItem): Boolean {
         if (!hasTitle) return false
-        val (itemTitle, itemYear) = catalogTitleAndYear(item.name, item.releaseDate)
+        val itemTitle = mediaTitlePresentation(item.name, item.releaseDate).title
+        val itemYear = catalogReleaseYear(item.releaseDate) ?: parenthesizedYear.find(itemTitle)?.groupValues?.get(1)
         return (year == null || itemYear == null || year == itemYear) &&
-            CatalogSearchQuery.normalize(itemTitle) == title
+            programmeTitleKey(itemTitle) == title
     }
 
     fun consider(item: MediaItem) {

@@ -121,6 +121,61 @@ class MediaCatalogRepositoryTest {
     }
 
     @Test
+    fun emptyTitlesWithCategoriesKeepThePreviousCatalogAndRetryOnReopen() = runTest {
+        for (kind in MediaKind.entries) {
+            val store = FakeMediaCatalogStore()
+            val category = MediaCategory("10", "Découverte", kind, 0)
+            val item = MediaItem(42, kind, "Le voyage", "10", null, null, null, null, null, null, 0)
+            store.replaceCatalog(kind, listOf(category), listOf(item), 1_000L)
+            val incoming = listOf(XtreamMediaCategoryDto(categoryId = "20", categoryName = "Nouveautés"))
+            val empty = FakeMediaXtreamApi(vodCategories = incoming, seriesCategories = incoming)
+            val failed = MediaCatalogRepository(empty, store) { 2_000L }.refresh(kind)
+
+            assertEquals(RefreshResult.Failure("Catalogue reçu sans titres"), failed)
+            assertEquals(listOf(category), store.categories(kind).first())
+            assertEquals(listOf(item), store.items(kind).first())
+            assertEquals(CatalogMetadata(1_000L, "Catalogue reçu sans titres"), store.metadata(kind).first())
+
+            val recovered = FakeMediaXtreamApi(
+                vodCategories = incoming,
+                seriesCategories = incoming,
+                vodStreams = listOf(XtreamVodStreamDto(streamId = 43, name = "Retour")),
+                series = listOf(XtreamSeriesDto(seriesId = 43, name = "Retour")),
+            )
+            val repository = MediaCatalogRepository(recovered, store) { 3_000L }
+            assertEquals(RefreshResult.Success(3_000L), repository.refresh(kind, force = false))
+            assertEquals(listOf(43), store.items(kind).first().map { it.id })
+            assertEquals(CatalogMetadata(lastSuccessfulRefreshAt = 3_000L), store.metadata(kind).first())
+        }
+    }
+
+    @Test
+    fun previouslyCachedCategoriesWithoutTitlesAreRetriedBeforeExpiry() = runTest {
+        val store = FakeMediaCatalogStore()
+        val category = MediaCategory("10", "Films", MediaKind.Movies, 0)
+        store.replaceCatalog(MediaKind.Movies, listOf(category), emptyList(), 1_000L)
+        val api = FakeMediaXtreamApi(vodStreams = listOf(XtreamVodStreamDto(streamId = 42, name = "Le voyage")))
+        val repository = MediaCatalogRepository(api, store) { 2_000L }
+
+        assertEquals(RefreshResult.Success(2_000L), repository.refresh(MediaKind.Movies, force = false))
+        assertEquals(listOf(42), store.movieItems.value.map { it.id })
+    }
+
+    @Test
+    fun firstEmptyAccountIsValidAndDoesNotTriggerRepeatedAutomaticRefreshes() = runTest {
+        for (kind in MediaKind.entries) {
+            val store = FakeMediaCatalogStore()
+            var now = 1_000L
+            val repository = MediaCatalogRepository(FakeMediaXtreamApi(), store) { now }
+            assertEquals(RefreshResult.Success(1_000L), repository.refresh(kind))
+            now += 1_000L
+            assertEquals(RefreshResult.Success(1_000L), repository.refresh(kind, force = false))
+            assertEquals(emptyList<MediaItem>(), store.items(kind).first())
+            assertEquals(CatalogMetadata(lastSuccessfulRefreshAt = 1_000L), store.metadata(kind).first())
+        }
+    }
+
+    @Test
     fun automaticRefreshUsesFreshnessForEachCatalogIndependently() = runTest {
         val store = FakeMediaCatalogStore()
         store.movieMetadata.value = CatalogMetadata(lastSuccessfulRefreshAt = 28_000_000L)
