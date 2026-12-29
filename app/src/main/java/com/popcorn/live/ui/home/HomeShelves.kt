@@ -171,6 +171,7 @@ internal fun HomeShelves(
     travel: HomeTravel,
     onBack: () -> Unit,
     onClick: (HomeShelf, HomeCard) -> Unit,
+    onCategories: (() -> Unit)? = null,
 ) {
     val row = places.row(shelves)
     val shelf = shelves[row]
@@ -197,7 +198,9 @@ internal fun HomeShelves(
             .then(travel.layer(HomeLayer.Rows)).clipToBounds()
             .onArrow { dx, dy ->
                 val from = places.row(shelves)
-                if (dy < 0 && from == 0) {
+                if (dx < 0 && onCategories != null && places.position(shelves[from]).column == 0) {
+                    onCategories()
+                } else if (dy < 0 && from == 0) {
                     onBack()
                 } else {
                     val destination = shelves[(from + dy).coerceIn(shelves.indices)]
@@ -250,6 +253,10 @@ private fun ShelfStrip(
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         shelf.cards.forEachIndexed { x, card ->
+            if (x !in (left - 1)..(left + SHELF_CAPACITY)) {
+                Box(Modifier.width(CardWidth).fillMaxHeight())
+                return@forEachIndexed
+            }
             // The position is sampled only on OK, including any interrupted translation.
             val door = if (card is HomeCard.More) remember { DoorCoordinates() } else null
             HomePoster(

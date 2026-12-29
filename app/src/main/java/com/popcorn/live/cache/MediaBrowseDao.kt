@@ -3,7 +3,9 @@ package com.popcorn.live.cache
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.programmeTitleKey
@@ -83,8 +85,33 @@ abstract class MediaBrowseDao {
     )
     abstract suspend fun firstCards(kind: String, limit: Int): List<MediaCardRow>
 
-    @Query("SELECT $CARD_COLUMNS, NULL AS plot FROM media_items WHERE kind = 'movies' AND id IN (:ids)")
-    abstract suspend fun movieCards(ids: List<Int>): List<MediaCardRow>
+    @Query("SELECT $CARD_COLUMNS, NULL AS plot FROM media_items WHERE kind = :kind AND id IN (:ids)")
+    abstract suspend fun cards(kind: String, ids: List<Int>): List<MediaCardRow>
+
+    @Query("SELECT $TITLE_COLUMNS, $GENRE_COLUMN FROM media_items WHERE kind = :kind AND id IN (:ids)")
+    abstract suspend fun titles(kind: String, ids: List<Int>): List<MediaTitleRow>
+
+    @Query(
+        """SELECT CASE WHEN :kind = 'movies' THEN EXISTS(SELECT 1 FROM movie_index)
+                       ELSE EXISTS(SELECT 1 FROM series_index) END
+                  OR NOT EXISTS(SELECT 1 FROM media_items WHERE kind = :kind)""",
+    )
+    internal abstract suspend fun hasBrowseIndex(kind: String): Boolean
+
+    @Query("SELECT position FROM series_index WHERE id = :id AND (:category IS NULL OR categoryId = :category)")
+    internal abstract suspend fun seriesPosition(id: Int, category: String?): Int?
+
+    @Query("SELECT id, position FROM series_index WHERE id IN (:ids)")
+    internal abstract suspend fun seriesKeys(ids: List<Int>): List<SeriesKey>
+
+    @RawQuery
+    internal abstract suspend fun seriesCount(query: SupportSQLiteQuery): Int
+
+    @RawQuery
+    internal abstract suspend fun seriesIds(query: SupportSQLiteQuery): List<Int>
+
+    @RawQuery
+    internal abstract suspend fun previewKeys(query: SupportSQLiteQuery): List<PreviewKey>
 
     @Query(
         """

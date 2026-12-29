@@ -13,6 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaItemEntity::class,
         MediaMetadataEntity::class,
         ProgrammeTitleEntity::class,
+        SeriesIndexEntity::class,
         MovieIndexEntity::class,
         MovieLanguageEntity::class,
         MovieWordKeyEntity::class,
@@ -27,8 +28,8 @@ abstract class PopcornMediaDatabase : RoomDatabase() {
     internal abstract fun movieIndexDao(): MovieIndexDao
 
     companion object {
-        internal const val VERSION = 5
-        internal val migrations get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        internal const val VERSION = 6
+        internal val migrations get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -94,6 +95,23 @@ abstract class PopcornMediaDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = Unit
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE series_index (
+                        position INTEGER NOT NULL PRIMARY KEY, categoryId TEXT NOT NULL, id INTEGER NOT NULL
+                    )""",
+                )
+                db.insertSeriesIndex()
+                db.execSQL("CREATE INDEX index_series_index_categoryId_position ON series_index(categoryId, position)")
+                db.execSQL("CREATE UNIQUE INDEX index_series_index_id ON series_index(id)")
+                db.execSQL(
+                    """UPDATE media_metadata SET revision = revision + 1
+                        WHERE kind = 'series' AND lastSuccessfulRefreshAt IS NOT NULL""",
+                )
+            }
+        }
+
         fun create(context: Context, suffix: String = ""): PopcornMediaDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -101,4 +119,14 @@ abstract class PopcornMediaDatabase : RoomDatabase() {
                 "popcorn-media$suffix.db",
             ).addMigrations(*migrations).build()
     }
+}
+
+// Fire OS on API 28 predates SQLite window functions. Materialize the same bounded
+// title order as the legacy reader, after conflicting provider IDs have been resolved.
+internal fun SupportSQLiteDatabase.insertSeriesIndex() {
+    execSQL(
+        """INSERT INTO series_index(categoryId, id)
+            SELECT categoryId, id FROM (SELECT $TITLE_COLUMNS FROM media_items WHERE kind = 'series')
+            ORDER BY sortOrder, name COLLATE NOCASE, id""",
+    )
 }

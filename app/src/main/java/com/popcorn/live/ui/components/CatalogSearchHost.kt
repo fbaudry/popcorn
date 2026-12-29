@@ -82,7 +82,7 @@ internal fun CatalogSearchHost(
     val queryScope = key(query) { rememberCoroutineScope() }
     val sources = remember(
         query, originKind, originMenu, originLanguage, filtered, filteredIds, liveFailed, mediaShelf, shelfMatches, filteredShelfMatches,
-        programmes, liveState.favoriteChannelIds, liveViewModel, movies, series,
+        programmes, liveState.favoriteChannelIds, liveState.countryMenuByCategoryId, liveViewModel, movies, series,
     ) {
         val live = liveViewModel.searchResults(query, CatalogMenuIds.ALL)
             .map { result -> result.copy(readFailed = liveFailed && result.items.isEmpty()) }
@@ -114,15 +114,8 @@ internal fun CatalogSearchHost(
                 put(ContextualSearchScope.Section, mergeContextualSearchResults(query, allRows))
             } else if (originKind == CatalogSearchKind.Live) {
                 if (filtered) {
-                    val categoryId = CatalogMenuIds.categoryId(originMenu)
-                    val theme = CatalogMenuIds.themeName(originMenu)
                     val selectedProgrammes = programmes.filter { entry ->
-                        when {
-                            originMenu == CatalogMenuIds.FAVORITES -> liveState.favoriteSourceId(entry.channel.streamId) != null
-                            categoryId != null -> entry.channel.categoryId == categoryId
-                            theme != null -> entry.channel.popcornCategory == theme
-                            else -> true
-                        }
+                        liveState.matchesLiveMenu(originMenu, entry.channel)
                     }
                     val matches = liveViewModel.searchResults(query, originMenu)
                         .map { result -> result.copy(readFailed = liveFailed && result.items.isEmpty()) }

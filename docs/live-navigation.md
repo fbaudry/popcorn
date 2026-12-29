@@ -4,6 +4,8 @@
 
 Choisir **Guide TV** ou descendre sous les quatre chaînes de l’accueil ouvre le guide. Les quatre lignes affichent la chaîne, le programme en cours et la suite. Les titres et les horaires viennent du guide du fournisseur. Une absence de données laisse la chaîne accessible.
 
+Le pays du profil apparaît après les favoris lorsqu’un bouquet est identifié sans ambiguïté. Plusieurs bouquets d’un même pays peuvent partager un filtre récapitulatif. Les originaux et leurs variantes restent disponibles. « Toutes les chaînes » conserve l’ordre du catalogue. Changer de pays conserve la chaîne sélectionnée.
+
 - **↑** depuis la première chaîne rejoint les catégories. Dans le guide ouvert depuis la mosaïque, **↑** depuis les filtres revient directement à la tuile ou au titre de départ. **←** et **→** parcourent les filtres. **↓** rejoint les programmes. Un appui maintenu sur **↑** ouvre la recherche de la catégorie.
 - Sur le programme courant, **←** rejoint l’étoile de la chaîne. **OK** ajoute ou retire le favori. Maintenir **OK** sur la ligne offre le même raccourci. **→** depuis l’étoile revient au programme.
 - **OK** sur le programme courant lance le direct. **→** sélectionne le prochain programme disponible et **OK** affiche ses détails. **←** revient au direct. Un programme futur choisi dans les résultats de recherche ouvre le guide sur sa chaîne.

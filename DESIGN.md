@@ -119,8 +119,9 @@ Keep the footer hints visible and update them when the Back action changes.
   person chooses a mood. Back during the second choice edits the first.
   Prefer titles matching both moods, then either, then the available pool.
   Focus the first suggestion. Hide this flow in **30 min max** mode.
-- **Guide TV** uses the profile’s last channel, recent channels from the
-  session and catalog order to fill the shortcuts. With previews enabled,
+- **Guide TV** gives the first pin priority just after onboarding. It then
+  uses the last station, pins and stations from the chosen country, followed
+  by recent stations and available catalog entries. With previews enabled,
   the central video is muted. Moving between logos updates the programme
   line. OK plays the selected channel. Keep the title legible before the
   first frame. Leave the channel accessible without a schedule or logo.
@@ -128,7 +129,11 @@ Keep the footer hints visible and update them when the Back action changes.
   full tile, two stacked tiles, a wide tile over two equal tiles, or a 2 × 2
   grid. Align the outside edges in every arrangement. Preserve
   profile-specific favorites and resume progress. Keep access to both
-  catalogs even when suggestions run out.
+  catalogs even when suggestions run out. Show up to three source categories
+  after resume. Keep the source order within each row. At the first card,
+  ← opens a left panel with Films and Séries tabs, a vertical list and the
+  original label. Back restores the launching card. In the catalog grid,
+  keep the Categories control alongside the existing filters.
 
 ### Geometry, type and focus
 

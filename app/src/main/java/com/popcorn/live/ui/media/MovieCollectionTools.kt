@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.popcorn.live.ui.home.Copy
 import com.popcorn.live.ui.home.Gold
 import com.popcorn.live.ui.home.Honey
+import com.popcorn.live.ui.home.LocalCategoryDirectory
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.theme.FocusText
@@ -85,6 +86,7 @@ internal fun MovieCollectionTools(
     onRefresh: () -> Unit,
     modifier: Modifier,
 ) {
+    val directory = LocalCategoryDirectory.current
     val series = section == AppSection.Series
     val controls = remember(state, section, resume, canBrowse, exact) {
         collectionControls(state, series, resume, canBrowse, exact)
@@ -155,7 +157,7 @@ internal fun MovieCollectionTools(
             MovieFilterPage.Switch -> onSectionSelected(if (series) AppSection.Movies else AppSection.Series)
             MovieFilterPage.Refresh -> if (!state.isRefreshing) onRefresh()
             else -> {
-                val choices = movieChoices(page, state, position, section)
+                val choices = movieChoices(page, state, position, section, directory)
                 if (choices.isEmpty()) return
                 cursor = choices.indexOfFirst { it.chosen }.coerceAtLeast(0)
                 panel = ChoicePanel(page, state.browseOptions, choices, position, topRow)

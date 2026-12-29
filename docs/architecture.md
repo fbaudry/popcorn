@@ -47,6 +47,14 @@ control playback. A ready surface may outlive its window for 900 ms to finish
 the slide. Closing a collection behind the dashboard does not request another
 decoder until the preview becomes visible again. See [Home motion](home-motion.md).
 
+[Catalog categories](home-mosaic.md#rubriques-du-catalogue) use a directory
+scoped to the current account and a separate selection for the active viewer.
+The directory retains the raw source name, format and opaque ID. Room emits
+index revisions. Background work reads small title samples and prepares up to
+four previews, including one alternate. Focus never invokes that reader.
+A category shelf carries an empty collection and a typed menu ID so the gallery
+and scoped search both use the complete category.
+
 The collection expands from its measured source in 613 ms and folds back in
 467 ms. The grid masks the flash wherever the background is already opaque.
 The first 40 titles can be read from a bounded alphabetical index range while
@@ -117,10 +125,11 @@ Catalog screens read cached Room data first and keep showing it if refresh fails
 An interrupted VOD item read preserves the last readable catalogue or the
 initial movie preview. With no readable items the screen offers a retry.
 A completed refresh lets the failed reader reopen Room.
-Films displays an initial page from Room while the full title list is read in
-batches of 256 lightweight entries. The grid and search can reach every title.
-Only composed cards and the focused panel read artwork and rich metadata by ID.
-Synopsis and poster data stay out of the title list. Films checks freshness on entry and refreshes in the background
+Films and Séries use indexed windows of up to three pages of 40 cards. Each
+cursor follows its category and the last item ID across a refresh. Explicit
+search, language selection and filters can read the complete lightweight
+title projection, including titles outside the visible window. The projection
+excludes posters and synopsis. Films checks freshness on entry and refreshes in the background
 if there is no successful sync or the last one is more than 12 hours old.
 Automatic refreshes reuse Live data for one hour and Séries data for six hours.
 Manual refresh bypasses these intervals. Once Live is ready, Popcorn also
@@ -201,8 +210,14 @@ Back returns to the original channel without showing the same suggestion again.
 The app intentionally uses separate Room databases:
 
 - `popcorn.db`: live catalog.
-- `popcorn-media.db`: movie and series catalog, version 5.
+- `popcorn-media.db`: movie and series catalog, version 6.
 - `popcorn-user.db`: user library state, version 4.
+
+`PopcornMediaDatabase.MIGRATION_5_6` builds `series_index` offline from existing
+series in catalog order. It indexes the item ID and the pair of category ID
+and position. Catalog replacement populates this index in the same transaction
+as series and metadata. The previous database version remains unsupported for
+downgrade. Keep the migration and schema when reverting the UI.
 
 `PopcornMediaDatabase.MIGRATION_4_5` and `PopcornUserDatabase.MIGRATION_3_4`
 record changes to the DAO contracts for genre projections and watched series

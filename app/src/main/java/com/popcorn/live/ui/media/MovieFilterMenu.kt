@@ -1,6 +1,7 @@
 package com.popcorn.live.ui.media
 
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.home.CategoryDirectory
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.catalogMenuLabel
@@ -74,6 +75,7 @@ internal fun movieChoices(
     state: MediaUiState,
     position: Int,
     section: AppSection,
+    directory: CategoryDirectory? = null,
 ): List<MovieChoice> {
     val options = state.browseOptions
     val facets = state.browseFacets ?: MediaBrowseFacets()
@@ -111,7 +113,8 @@ internal fun movieChoices(
         MovieFilterPage.Categories -> listOf(
             MovieChoice(CatalogMenuIds.ALL, "Toutes les catégories", chosen = state.selectedCategoryId == null),
         ) + state.categories.map {
-            MovieChoice(CatalogMenuIds.category(it.id), catalogMenuLabel(it.name).scopeTitle, chosen = state.selectedCategoryId == it.id)
+            val name = directory?.find(it.kind, it.id)?.label ?: catalogMenuLabel(it.name).scopeTitle
+            MovieChoice(CatalogMenuIds.category(it.id), name, chosen = state.selectedCategoryId == it.id)
         }
         MovieFilterPage.Languages -> listOf(
             MovieChoice("", "Toutes les langues", chosen = state.selectedLanguage == null),

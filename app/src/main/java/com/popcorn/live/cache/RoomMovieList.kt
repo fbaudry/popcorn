@@ -246,5 +246,5 @@ internal class RoomMovieList(
 }
 
 internal suspend fun PopcornMediaDatabase.movieCards(ids: List<Int>): Map<Int, MediaItem> =
-    ids.chunked(SQL_BATCH).flatMap { mediaBrowseDao().movieCards(it) }
+    ids.chunked(SQL_BATCH).flatMap { mediaBrowseDao().cards(MediaKind.Movies.storageKey, it) }
         .associate { it.id to it.toDomain(MediaKind.Movies) }

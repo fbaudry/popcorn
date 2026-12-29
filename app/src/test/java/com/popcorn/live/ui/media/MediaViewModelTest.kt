@@ -13,6 +13,7 @@ import com.popcorn.live.catalog.MoviePage
 import com.popcorn.live.catalog.MoviePages
 import com.popcorn.live.catalog.MovieRevision
 import com.popcorn.live.catalog.MovieScope
+import com.popcorn.live.catalog.SeriesPages
 import com.popcorn.live.test.fakeUserLibraryRepository
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.user.LibraryItemKind
@@ -395,6 +396,105 @@ class MediaViewModelTest {
     }
 
     @Test
+    fun seriesWindowsSurviveDetailsAndOnlyExplicitSearchOrToolsReadAllTitles() = runTest {
+        withMainDispatcher { dispatcher ->
+            val kind = MediaKind.Series
+            val key = "category:02?"
+            val categories = listOf(
+                MediaCategory("2", "Drame", kind, 0), MediaCategory(key, "", kind, 1),
+                MediaCategory("", "Inutilisable", kind, 2),
+            )
+            val series = (0..199).map { id ->
+                val title = if (id == 199 || id == 0) "|ES| Dernier" else "|FR| Série $id"
+                MediaItem(id, kind, title, if (id == 0) "2" else key, null, null, "Drame", null, null, null, id)
+            }
+            val base = FakeMediaStore()
+            base.replaceCatalog(kind, categories, series, refreshedAtMillis = 1L)
+            var slowReads = 0
+            var opened = 0
+            val store = object : MediaCatalogStore by base, SeriesPages {
+                override fun items(kind: MediaKind) = base.items(kind).also { slowReads++ }
+                override suspend fun cachedSeriesPreview(limit: Int) = series.take(limit)
+                override suspend fun openSeries(revision: Long, category: String?, favorites: Set<Int>?): MovieList {
+                    opened++
+                    val rows = series.filter {
+                        (category == null || it.categoryId == category) && (favorites == null || it.id in favorites)
+                    }
+                    return object : MovieList {
+                        override val total = rows.size
+                        override val approximate = false
+                        override suspend fun page(anchor: MovieAnchor?, direction: Int): MoviePage {
+                            val start = when {
+                                anchor == null -> 0
+                                direction > 0 -> anchor.index + 1
+                                else -> (anchor.index - 40).coerceAtLeast(0)
+                            }
+                            val cards = rows.drop(start).take(40)
+                            return MoviePage(start, cards, emptyMap(), start > 0, start + cards.size < rows.size)
+                        }
+                    }
+                }
+            }
+            val firstOpen = CompletableDeferred<Unit>()
+            val history = PlaybackProgress(LibraryItemKind.Series, "a", "145", "Une série", null, "mp4", 95_000, 2_400_000, 1)
+            val model = SeriesViewModel(
+                MediaCatalogRepository(StaticMediaXtreamApi(details = { detailsFixture() }), store, clock = { 2L }),
+                fakeUserLibraryRepository(
+                    favorites = mapOf(LibraryItemKind.Series to setOf("197")),
+                    progress = mapOf(LibraryItemKind.Series to listOf(history, history.copy(itemId = "b", updatedAtMillis = 0))),
+                ),
+                dispatcher, firstOpen,
+            )
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.isCatalogPreview)
+            assertEquals(0, opened)
+            val menu = CatalogMenuIds.category(key)
+            model.onMenuItemSelected(menu)
+            firstOpen.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(key, model.uiState.value.selectedCategoryId)
+            assertEquals(listOf("2", key), model.uiState.value.categories.map { it.id })
+            assertEquals("Sans nom", model.uiState.value.menuItems.single { it.id == menu }.title)
+            assertEquals(199, model.uiState.value.movieNavigation?.total)
+            assertEquals(listOf(history), model.uiState.value.resumeItems)
+            assertEquals((1..40).toList(), model.uiState.value.moviePosters.map { it.id })
+            repeat(3) {
+                val state = model.uiState.value
+                state.movieNavigation!!.select(state.moviePosters.lastIndex, 1)
+                advanceUntilIdle()
+            }
+            val grid = model.uiState.value
+            assertEquals(40, grid.movieNavigation?.start)
+            assertEquals((41..160).toList(), grid.moviePosters.map { it.id })
+            model.onSeriesSelected(grid.moviePosters.first { it.id == 145 })
+            advanceUntilIdle()
+            assertEquals(145, model.uiState.value.selectedSeries?.id)
+            assertEquals("a", model.uiState.value.seriesViewing.primaryEpisode?.id)
+            model.clearSeriesSelection()
+            advanceUntilIdle()
+            assertEquals(grid.moviePosters, model.uiState.value.moviePosters)
+            assertEquals(1, opened)
+            model.selectFavorites()
+            advanceUntilIdle()
+            assertEquals(listOf(197), model.uiState.value.visibleItems.map { it.id })
+            model.onMenuItemSelected(menu)
+            advanceUntilIdle()
+            assertEquals(0, slowReads)
+            assertEquals(listOf(199), model.contextualSearchResults("dernier", menu).first().items.map { it.id })
+            model.prepareBrowseOptions()
+            advanceUntilIdle()
+            assertEquals(listOf("ES", "FR"), model.uiState.value.languageChoices)
+            model.selectLanguage("ES")
+            advanceUntilIdle()
+            assertEquals(listOf(199), model.uiState.value.visibleItems.map { it.id })
+            model.finishBrowseOptions()
+            model.selectLanguage(null)
+            advanceUntilIdle()
+            assertEquals(199, model.uiState.value.movieNavigation?.total)
+        }
+    }
+
+    @Test
     fun largePagedPreviewCompletesBeforeOkWithoutRebuildingTheLegacyIndex() = runTest {
         withMainDispatcher { dispatcher ->
             val movies = List(78_793) { id ->
@@ -411,7 +511,6 @@ class MediaViewModelTest {
             val store = object : MediaCatalogStore by base, MoviePages {
                 override val revisions = flowOf(MovieRevision(1, ready = true, hasCache = true))
                 override suspend fun prepareMovies() = Unit
-                override suspend fun populatedCategories() = emptySet<String>()
                 override suspend fun languages() = emptyList<String>()
                 override suspend fun inLanguage(code: String, ids: List<Int>) = emptySet<Int>()
                 override suspend fun editions(id: Int) = emptyList<MediaItem>()

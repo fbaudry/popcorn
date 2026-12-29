@@ -114,7 +114,7 @@ class RoomMigrationBaselineTest {
             store.prepareMovies()
             store.prepareProgrammeTitles(MediaKind.Series)
             assertEquals(MediaMetadataEntity("movies", 100, "Hors ligne", 1, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
-            assertEquals(MediaMetadataEntity("series", 110, null, 0, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
+            assertEquals(MediaMetadataEntity("series", 110, null, 1, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
             val hits = store.open(MovieScope(1, query = "depart")).page(null, 0)
             assertEquals(listOf(41, 42), hits?.items?.map { it.id })
             assertEquals(listOf(41, 42), store.editions(42).map { it.id })
@@ -211,6 +211,38 @@ class RoomMigrationBaselineTest {
             val candidate = db.mediaBrowseDao().programmeCandidates("movies", "ete").single()
             assertEquals(42, candidate.id)
             assertNull(candidate.genre)
+        }
+    }
+
+    @Test
+    fun mediaVersionFiveIndexesExistingSeriesOfflineWithoutRebuildingMoviesOrGuide() = runBlocking {
+        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 5).use { db ->
+            db.execSQL("INSERT INTO media_metadata VALUES ('movies',100,NULL,9,1,1), ('series',80,'Hors ligne',0,0,1)")
+            db.execSQL("INSERT INTO media_categories VALUES ('series','s:1','Été',1,80), ('series','s:2','Été',2,80)")
+            db.execSQL(
+                """INSERT INTO media_items (kind,id,name,categoryId,sortOrder,lastUpdatedAtMillis) VALUES
+                    ('movies',42,'Été','s:1',1,100),
+                    ('series',42,'Les roses','s:1',2,80),
+                    ('series',43,'Alpha','s:1',2,80),
+                    ('series',3,'alpha','s:1',2,80),
+                    ('series',4,'Été','s:2',1,80)""",
+            )
+            db.execSQL("INSERT INTO movie_index VALUES (42,0,'s:1','ete',NULL,NULL)")
+            db.execSQL("INSERT INTO programme_titles VALUES ('movies','ete',42), ('series','les roses',42)")
+        }
+        migrateMedia()
+        repeat(2) {
+            withMediaDatabase { db ->
+                val store = RoomMediaCatalogStore(db)
+                assertEquals(MediaMetadataEntity("movies", 100, null, 9, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
+                assertEquals(MediaMetadataEntity("series", 80, "Hors ligne", 1, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
+                assertEquals(listOf("s:1", "s:2"), store.categories(MediaKind.Series).first().map { it.id })
+                assertEquals(42, store.programmeCandidates(MediaKind.Series, "les roses")?.single()?.id)
+                assertEquals("Été", store.categoryPreview(MediaKind.Movies, "s:1", 8).single().name)
+                assertEquals(listOf(4, 3, 43, 42), store.cachedSeriesPreview(80).map { it.id })
+                assertEquals(listOf(3, 43, 42), store.categoryPreview(MediaKind.Series, "s:1", 8).map { it.id })
+                assertEquals(3, store.openSeries(1, "s:1", null).total)
+            }
         }
     }
 

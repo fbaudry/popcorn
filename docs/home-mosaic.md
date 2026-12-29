@@ -3,10 +3,23 @@
 Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut rejoint le titre cliquable, puis la recherche, les paramètres et le profil. Bas au bord de chaque colonne ouvre les rangées correspondantes ou le guide TV. Retour ferme le sélecteur d’envie ou les rangées avant de lancer la première chaîne disponible.
 
 - **À découvrir** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. Maintenir OK explique le choix et permet de donner un avis. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions. Dans « À deux », chacun choisit une envie. Le classement privilégie les titres correspondant aux deux envies, puis à l’une d’elles. Sans genre correspondant, les propositions restent accessibles.
-- **Guide TV** affiche les chaînes épinglées dans [Première séance](premiere-seance.md), puis la dernière chaîne, les chaînes récentes et des propositions du catalogue. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
+- **Guide TV** privilégie la première épingle à la sortie de [Première séance](premiere-seance.md). Ensuite viennent la dernière chaîne regardée, les épingles et les chaînes du pays choisi. Les chaînes récentes et le catalogue complètent la sélection. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
 - **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
 
 Le zoom des boutons, des logos de chaînes et des affiches de la dernière rangée garde leur bord inférieur aligné. Une affiche seule grandit moins pour laisser le titre visible.
+
+## Rubriques du catalogue
+
+Depuis la première carte d’une rangée de **Ciné & séries**, **←** ouvre toutes les catégories. **↑** et **↓** parcourent la liste. **←** rejoint les onglets Films et Séries. **OK** ou **→** ouvre une catégorie, **Retour** retrouve la carte. Dans une grille de catalogue, **Catégories** peut changer la rubrique sans changer de format.
+
+Le nom d’origine reste visible sous la liste. Pour l’affichage, Popcorn harmonise les séparateurs et la casse, puis distingue les homonymes par langue ou numéro. La clé associe compte, format et identifiant opaque. Un changement de nom conserve le lien. Sans libellé, « Sans nom » reste sélectionnable. Sans identifiant exploitable, les titres restent dans le catalogue complet. Deux identifiants distincts restent deux entrées, même si les noms se ressemblent.
+
+1. À la synchronisation ou lors d’un changement des préférences ou des avis, le calcul local présélectionne au plus 64 catégories. Une part revient aux noms sans thème reconnu, répartis sur le catalogue.
+2. Pour chaque catégorie, trois titres au plus renseignent le classement. Le genre du titre prime. Si le genre est vide, le nom de rubrique peut aider. Les marqueurs de langue du titre priment sur ceux de la rubrique. Une majorité d’indices de la langue choisie est prioritaire. VOSTFR désigne des sous-titres et MULTI ne certifie aucune piste.
+3. Le moteur compare la moyenne des scores des titres et varie les formats et les thèmes. Les rubriques de trois titres ou plus passent avant les plus courtes. Si le thème reste inconnu, la catégorie reste dans la liste. Un refus, un genre masqué ou un titre marqué « Déjà vu » dans l’échantillon ou dans l’aperçu écarte la rubrique des suggestions. Le catalogue complet reste intact.
+4. Après les reprises, trois rubriques au plus reprennent chacune les huit premières cartes dans l’ordre du catalogue. Une quatrième peut remplacer la troisième à la prochaine visite. La sélection reste stable pendant la navigation. Si les informations manquent, les rangées générales restent disponibles pour chaque format sans rubrique retenue.
+
+Un échantillon peut manquer un genre rare ou un titre intéressant. La sélection ne constitue pas un contrôle parental. « Tout voir » et la recherche par **↑ maintenu** couvrent la rubrique complète.
 
 ## Depuis « Tout voir »
 
@@ -16,7 +29,7 @@ Les sélections éditoriales et les reprises conservent leurs identifiants, leur
 
 ## Données et limites
 
-L’accueil lit les aperçus Room de 80 films et 80 séries au maximum, sans modifier les filtres des catalogues. Les favoris sont lus séparément. Les suggestions locales dépendent des genres du fournisseur. Les durées et heures de fin ne sont pas déduites d’une fiche incomplète. Les chaînes récentes supplémentaires disparaissent au changement de session. Aucune migration ni donnée externe supplémentaire n’est requise.
+Le billet et la mosaïque lisent les aperçus Room de 80 films et 80 séries au maximum, sans modifier les filtres des catalogues. Les favoris sont lus séparément. Les suggestions locales dépendent des genres du fournisseur. Les durées et heures de fin ne sont pas déduites d’une fiche incomplète. Les chaînes récentes supplémentaires disparaissent au changement de session. Les rubriques utilisent les index locaux de la [base média v6](architecture.md#persistence), sans requête réseau de classement.
 
 ## Validation
 
@@ -24,5 +37,7 @@ L’accueil lit les aperçus Room de 80 films et 80 séries au maximum, sans mod
 ./gradlew :app:testDebugUnitTest --tests 'com.popcorn.live.ui.home.*' --max-workers=2
 POPCORN_FULL_CHECK=1 ./scripts/check.sh
 ```
+
+Vérifier aussi le dernier élément de chaque liste, la recherche d’un titre au-delà de la huitième carte et le retour depuis une grille ou une fiche. Comparer les premiers titres de la grille à ceux de la rangée.
 
 Sur Android TV, vérifier le chargement à froid, le billet et les deux envies, les retours de fiche et de recherche, le guide, puis le passage au direct avec et sans aperçu. Confirmer l’arrêt du son en quittant la lecture et l’isolation des reprises après changement de profil. Répéter sans programme, sans affiche et sans historique.

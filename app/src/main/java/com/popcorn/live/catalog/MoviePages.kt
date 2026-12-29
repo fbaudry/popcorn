@@ -41,13 +41,17 @@ internal class MovieBrowseSnapshot(
 internal interface MoviePages {
     val revisions: Flow<MovieRevision>
     suspend fun prepareMovies()
-    suspend fun populatedCategories(): Set<String>
     suspend fun languages(): List<String>
     suspend fun inLanguage(code: String, ids: List<Int>): Set<Int>
     suspend fun editions(id: Int): List<MediaItem>
     suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot? = null
     suspend fun initialAlphabeticalPage(revision: Long): MoviePage? = null
     suspend fun open(scope: MovieScope): MovieList
+}
+
+// Both catalogues use the same bounded window and restoration cursor.
+internal interface SeriesPages {
+    suspend fun openSeries(revision: Long, category: String?, favorites: Set<Int>?): MovieList
 }
 
 internal interface MovieList {

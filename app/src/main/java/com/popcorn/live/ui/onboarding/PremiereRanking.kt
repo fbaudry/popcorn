@@ -2,18 +2,20 @@ package com.popcorn.live.ui.onboarding
 
 import com.popcorn.live.catalog.CatalogSearchQuery
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.isSportsChannel
 import com.popcorn.live.catalog.programmeTitleKey
 import com.popcorn.live.ui.live.isSectionLabel
+import com.popcorn.live.ui.media.mediaLanguageCode
 import com.popcorn.live.ui.media.mediaTitlePresentation
 import com.popcorn.live.ui.media.movieYear
 import com.popcorn.live.ui.navigation.catalogReleaseYear
 import java.util.ArrayDeque
 
 private val genres = mapOf(
-    "Science-fiction" to listOf("science fiction", "sci fi", "scifi", "ciencia ficcion"),
+    "Science-fiction" to listOf("science fiction", "sci fi", "scifi", "sf", "ciencia ficcion"),
     "Action" to listOf("action", "accion", "azione"),
     "Comédie" to listOf("comedie", "comedies", "comedy", "comedia", "commedia", "sitcom"),
     "Thriller" to listOf("thriller", "thrillers", "suspense"),
@@ -58,9 +60,10 @@ private val clubAliases = mapOf(
 
 private val frenchLabels = setOf("FR", "VF", "VFF", "VFQ")
 private val languageLabels = listOf(
-    frenchLabels, setOf("EN", "ENG", "UK", "US"), setOf("ES", "ESP"), setOf("DE", "GER"), setOf("IT", "ITA"),
+    frenchLabels, setOf("EN", "ENG"), setOf("ES", "ESP"), setOf("DE", "GER"), setOf("IT", "ITA"),
 )
-private val editionLabels = languageLabels.flatten().toSet() + setOf("VO", "VOSTFR", "MULTI", "BE", "CA", "CH")
+private val countryLabels = setOf("BE", "CA", "CH", "UK", "US")
+private fun isEditionLabel(label: String) = label in countryLabels || mediaLanguageCode(label) != null
 private val spokenLanguageLabels = listOf(
     setOf("fra", "fre", "fr", "fr-fra", "fr-can", "fr-fr", "fr-ca"),
     setOf("eng", "en"), setOf("spa", "es"), setOf("deu", "ger", "de"), setOf("ita", "it"),
@@ -102,10 +105,10 @@ private fun namedRegion(normalized: String): String? =
     regionLabels.indexOfFirst { normalized.hasAny(it) }.takeIf { it >= 0 }?.let(regionCodes::get)
 
 private data class PremiereTags(val genres: List<String>, val themes: Set<String>) {
-    fun matches(item: MediaItem, label: String) = when (label) {
-        "Cinéma" -> item.kind == MediaKind.Movies
-        "Séries" -> item.kind == MediaKind.Series
-        "Télévision" -> item.kind == MediaKind.Series || label in themes
+    fun matches(kind: MediaKind, label: String) = when (label) {
+        "Cinéma" -> kind == MediaKind.Movies
+        "Séries" -> kind == MediaKind.Series
+        "Télévision" -> kind == MediaKind.Series || label in themes
         "Divertissement" -> "Comédie" in genres || label in themes
         else -> label in genres || label in themes
     }
@@ -143,7 +146,7 @@ private fun MediaItem.premiereTags(category: CategoryClues?): PremiereTags {
 }
 
 internal fun MediaItem.premiereMatches(label: String, categoryName: String? = null): Boolean =
-    premiereTags(categoryName?.let(::categoryClues)).matches(this, label)
+    premiereTags(categoryName?.let(::categoryClues)).matches(kind, label)
 
 private data class MediaClue(
     val item: MediaItem,
@@ -164,7 +167,7 @@ private fun MediaItem.clues(category: CategoryClues?, tags: PremiereTags = premi
     val presentation = mediaTitlePresentation(name, releaseDate)
     val labels = presentation.versionLabels
     val fallbackLabels = category?.labels.orEmpty().filter {
-        it !in editionLabels || labels.none(editionLabels::contains)
+        !isEditionLabel(it) || labels.none(::isEditionLabel)
     }
     return MediaClue(
         this, presentation.title, programmeTitleKey(presentation.title), catalogReleaseYear(releaseDate) ?: presentation.movieYear(),
@@ -223,7 +226,7 @@ private class Recommendation {
     }
 }
 
-private fun MediaClue.languagePreference(taste: PremiereTaste): Int {
+private fun languagePreference(labels: List<String>, taste: PremiereTaste): Int {
     val preferred = languageLabels.getOrNull(taste.language)
     val french = labels.any(frenchLabels::contains)
     val subtitles = "VOSTFR" in labels
@@ -277,7 +280,7 @@ private fun recommendation(clue: MediaClue, taste: PremiereTaste, references: Li
             val verb = if (loved) "adores" else "aimes"
             add((if (loved) 13 else 7) + minOf(3, preferred.size - 1), "Tu as indiqué que tu ${verb} le genre « $favorite ».")
         }
-        taste.interests.firstOrNull { clue.tags.matches(clue.item, it) }?.let {
+        taste.interests.firstOrNull { clue.tags.matches(clue.kind, it) }?.let {
             add(5, "Tu as choisi « $it » parmi tes centres d’intérêt.")
         }
         when (draft.pace) {
@@ -294,7 +297,7 @@ private fun recommendation(clue: MediaClue, taste: PremiereTaste, references: Li
         } else {
             "Le catalogue signale un titre dans la langue que tu privilégies."
         }
-        add(clue.languagePreference(taste), languageReason)
+        add(languagePreference(clue.labels, taste), languageReason)
         add(clue.audioPreference(taste), "Le catalogue signale une version qui correspond à tes préférences de lecture.")
         if (taste.international == 2 && clue.locale != null && clue.locale == taste.locale) {
             add(8, "Ce titre figure dans une rubrique de ton pays.")
@@ -340,6 +343,42 @@ private fun List<MediaClue>.references(taste: PremiereTaste): List<Reference> {
         if (!consulted && rating != "love" && rating != "more" && rating != "less") return@mapNotNull null
         Reference(clue, rating, consulted)
     }.distinctBy { it.clue.id }.toList()
+}
+
+/** Shares title metadata precedence and explicit feedback with Première without creating synthetic titles. */
+internal class PremiereCategoryScorer(viewer: Premiere?) {
+    private val taste = PremiereTaste(viewer ?: Premiere())
+
+    fun estimate(category: MediaCategory): CategorySignal {
+        val (labels, tags) = categoryClues(category.name)
+        val genre = tags.genres.maxOfOrNull { taste.draft.genres[it] ?: 0 } ?: 0
+        val interest = taste.interests.any { tags.matches(category.kind, it) }
+        val score = languagePreference(labels, taste) + 7 * genre + if (interest) 5 else 0
+        return CategorySignal(score, tags.topic)
+    }
+
+    fun sample(category: MediaCategory, items: List<MediaItem>): CategorySignal? {
+        if (items.isEmpty()) return null
+        val source = categoryClues(category.name)
+        val topics = mutableListOf<String>()
+        var preferred = 0
+        var total = 0
+        for (item in items) {
+            if (item.kind != category.kind || item.categoryId != category.id) return null
+            val clue = item.clues(source)
+            if (clue.tags.genres.any { it in taste.excluded }) return null
+            when (taste.draft.ratings[clue.id]) {
+                "no", "seen" -> return null
+            }
+            clue.tags.topic?.let(topics::add)
+            if (languageLabels.getOrNull(taste.language)?.any { it in clue.labels } == true) preferred++
+            total += recommendation(clue, taste, emptyList()).score
+        }
+        val topic = topics.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        return CategorySignal(total / items.size, topic, preferred > items.size / 2)
+    }
+
+    private val PremiereTags.topic get() = genres.firstOrNull() ?: themes.firstOrNull()
 }
 
 private data class RankedTitle(val clue: MediaClue, val score: Int)

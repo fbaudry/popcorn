@@ -18,6 +18,7 @@ import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.catalog.MovieScope
 import com.popcorn.live.catalog.SearchCatalogResult
 import com.popcorn.live.catalog.SeriesDetails
+import com.popcorn.live.catalog.SeriesPages
 import com.popcorn.live.catalog.SeriesEpisode
 import com.popcorn.live.catalog.SearchableCatalog
 import com.popcorn.live.ui.navigation.CatalogMenuIds
@@ -165,6 +166,7 @@ open class MediaViewModel(
     }.flowOn(dispatcher)
 
     private val moviePages = repository.moviePages.takeIf { kind == MediaKind.Movies }
+    private val seriesPages = repository.seriesPages.takeIf { kind == MediaKind.Series }
     private val retryPages = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -196,10 +198,11 @@ open class MediaViewModel(
                         val preview = repository.cachedPreview(kind, INITIAL_CARD_COUNT)
                         if (preview.isNotEmpty()) emit(MediaUiState(visibleItems = preview, isCatalogPreview = true))
                         firstOpen.await()
+                        // Home can select a category in the same frame that unlocks this reader.
+                        if (selectedMenuItemId.value != filter.menu) return@flow
                     }
                     val categories = repository.categories(kind).first()
-                    val populated = pages.populatedCategories()
-                    val menu = mediaMenuItems(categories.filter { it.id in populated })
+                    val menu = mediaMenuItems(categories)
                     val selected = filter.menu.takeIf { id -> menu.any { it.id == id } } ?: CatalogMenuIds.ALL
                     val category = CatalogMenuIds.categoryId(selected)
                     val languages = pages.languages().sortedBy(::mediaLanguageLabel)
@@ -270,7 +273,68 @@ open class MediaViewModel(
         return titles.values.toList()
     }
 
-    private val primaryState = (moviePages?.let(::movieStates) ?: legacyState)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun seriesStates(pages: SeriesPages): Flow<MediaUiState> {
+        val cursors = mutableMapOf<String, MovieCursor>()
+        val inputs = combine(
+            repository.categoryRevision(kind),
+            userLibraryRepository.favorites(LibraryItemKind.Series).distinctUntilChanged(), retryPages,
+        ) { revision, favorites, _ -> revision to favorites.mapNotNull(String::toIntOrNull).toSet() }
+        val filters = combine(selectedMenuItemId, selectedLanguage, searchQuery, ::MovieFilters)
+        return filters.flatMapLatest { filter ->
+            // The compact series index has no language or search columns. Only an explicit
+            // search or language selection needs the full title projection.
+            if (filter.language != null || filter.query.isNotBlank()) return@flatMapLatest legacyState
+            val cursor = cursors.getOrPut(filter.menu) { MovieCursor() }
+            val grid = inputs.flatMapLatest request@ { (revision, favorites) ->
+                if (revision == 0L && repository.metadata(kind).first().lastSuccessfulRefreshAt != null) {
+                    return@request legacyState
+                }
+                flow {
+                    if (firstOpen?.isCompleted == false) {
+                        val preview = repository.cachedPreview(kind, INITIAL_CARD_COUNT)
+                        if (preview.isNotEmpty()) emit(MediaUiState(visibleItems = preview, isCatalogPreview = true))
+                        firstOpen.await()
+                        // Home can select a category in the same frame that unlocks this reader.
+                        if (selectedMenuItemId.value != filter.menu) return@flow
+                    }
+                    val categories = repository.categories(kind).first()
+                    val menu = mediaMenuItems(categories)
+                    val selected = filter.menu.takeIf { id -> menu.any { it.id == id } } ?: CatalogMenuIds.ALL
+                    val category = CatalogMenuIds.categoryId(selected)
+                    val shelf = if (revision == 0L || selected == CatalogMenuIds.RESUME) flowOf(null) else {
+                        val ids = favorites.takeIf { selected == CatalogMenuIds.FAVORITES }
+                        cursor.windows(pages.openSeries(revision, category, ids))
+                    }
+                    emitAll(shelf.map { window ->
+                        MediaUiState(
+                            categories = categories, menuItems = menu, favoriteItemIds = favorites,
+                            selectedMenuItemId = selected, selectedCategoryId = category,
+                            visibleItems = window?.items.orEmpty(), movieNavigation = window?.navigation,
+                            movieRevision = revision.takeIf { it > 0 },
+                        )
+                    })
+                }.catch { failure ->
+                    if (failure !is Exception || failure is CancellationException) throw failure
+                    emit(MediaUiState(catalogReadFailed = true, blockingError = "Le catalogue enregistré n’a pas pu être lu."))
+                }
+            }
+            // Episode changes and playback ticks must not reopen the grid or reset its cursor.
+            combine(
+                grid, repository.metadata(kind), userLibraryRepository.progress(LibraryItemKind.Series),
+                userLibraryRepository.watchedEpisodeIds(), controls,
+            ) { state, metadata, progress, watched, controls ->
+                state.copy(
+                    metadata = metadata, isRefreshing = controls.isRefreshing,
+                    resumeItems = progress.sortedByDescending { it.updatedAtMillis }.distinctBy { it.parentId ?: it.itemId },
+                    progressByItemId = progress.associateBy { it.itemId },
+                    blockingError = state.blockingError ?: metadata.lastRefreshError.takeIf { state.movieRevision == null },
+                ).withSeriesDetails(controls, progress, watched)
+            }
+        }
+    }
+
+    private val primaryState = (moviePages?.let(::movieStates) ?: seriesPages?.let(::seriesStates) ?: legacyState)
         .flowOn(dispatcher).shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
 
     private fun MediaUiState.browseScope(): MovieScope? {
@@ -282,7 +346,8 @@ open class MediaViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun browseSource(): Flow<BrowseInput> {
-        val pages = moviePages ?: return primaryState.map { BrowseInput(it) }
+        // Facets and alternate orders apply to the entire selection, never just the current window.
+        val pages = moviePages ?: return legacyState.map { BrowseInput(it) }
         return primaryState.map { it.browseScope() }.distinctUntilChanged().flatMapLatest { scope ->
             flow {
                 val snapshot = try {
@@ -386,7 +451,9 @@ open class MediaViewModel(
             (refined.movieRevision == null || refined.movieRevision == primary.movieRevision)
         when {
             sameScope && refined.browseOptions == options -> {
-                if (options == MediaBrowseOptions()) primary.copy(browseFacets = refined.browseFacets)
+                if (options == MediaBrowseOptions()) primary.copy(
+                    browseFacets = refined.browseFacets, languageChoices = refined.languageChoices,
+                )
                 else refined.copy(movieRevision = primary.movieRevision, isRefreshing = primary.isRefreshing)
             }
             preview != null && preview.first == primary.titleRevision(options) -> {
@@ -770,6 +837,16 @@ open class MediaViewModel(
                 categories.isEmpty() && items.isEmpty() -> metadata.lastRefreshError
                 else -> null
             },
+        ).withSeriesDetails(controls, progress, watchedEpisodeIds)
+    }
+
+    private fun MediaUiState.withSeriesDetails(
+        controls: MediaControls,
+        progress: List<PlaybackProgress>,
+        watchedEpisodeIds: Set<String>,
+    ): MediaUiState {
+        if (kind != MediaKind.Series) return this
+        return copy(
             selectedSeries = controls.selectedSeries,
             lastPlayedEpisodeId = controls.lastPlayedEpisodeId,
             seriesDetails = controls.seriesDetails,
@@ -824,10 +901,10 @@ open class MediaViewModel(
                 title = "Reprendre",
                 type = CatalogMenuItemType.Resume,
             ),
-        ) + categories.filter { it.name.isNotBlank() && it.id.isNotBlank() }.distinctBy { it.id }.map { category ->
+        ) + categories.map { category ->
             CatalogMenuItem(
                 id = CatalogMenuIds.category(category.id),
-                title = category.name,
+                title = category.name.ifBlank { "Sans nom" },
                 type = CatalogMenuItemType.Category,
                 categoryId = category.id,
             )

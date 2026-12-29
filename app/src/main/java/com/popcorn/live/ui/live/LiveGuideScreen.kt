@@ -96,6 +96,10 @@ import kotlinx.coroutines.launch
 
 internal data class LiveGuideAnchor(val streamId: Int, val atMillis: Long)
 
+// A search in a bouquet or favorites can refer to a secondary quality of the station.
+internal fun LiveUiState.guideStationId(streamId: Int): Int =
+    sourcesByStreamId[streamId]?.firstOrNull()?.channel?.streamId ?: streamId
+
 internal data class LiveGuideSlot(val start: Long, val end: Long, val programme: LiveProgramme?) {
     fun contains(time: Long): Boolean = time in start until end
 }
@@ -198,9 +202,10 @@ internal fun LiveGuideScreen(
         if (!visible) return@LaunchedEffect
         requestedFilter = CatalogMenuIds.ALL
         if (state.selectedMenuItemId == CatalogMenuIds.ALL && channels.isNotEmpty()) {
-            val index = channels.indexOfFirst { it.streamId == anchor.streamId }
+            val stationId = state.guideStationId(anchor.streamId)
+            val index = channels.indexOfFirst { it.streamId == stationId }
             if (index >= 0) {
-                selectedId = anchor.streamId
+                selectedId = stationId
                 selectedIndex = index
                 selectedTime = anchor.atMillis
             }

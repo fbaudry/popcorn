@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ import com.popcorn.live.sports.SportsPoster
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.catalogSearchShortcut
 import com.popcorn.live.ui.navigation.AppSection
+import com.popcorn.live.ui.media.MediaCategories
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.profile.LocalCatalogProfile
 import com.popcorn.live.ui.startup.StartupTransition
@@ -83,6 +85,8 @@ internal fun HomeScreen(
     onPlayChannel: (LiveChannel) -> Unit,
     onResume: (PlaybackProgress) -> Unit,
     onDetails: (MediaItem) -> Unit,
+    categories: List<HomeShelf> = emptyList(),
+    categoryVisits: CategoryVisits = remember { CategoryVisits() },
     premiereOpen: Boolean = false,
     onOpinion: ((MediaItem) -> Unit)? = null,
     onShelfSearch: ((HomeShelf) -> Unit)? = null,
@@ -132,7 +136,10 @@ internal fun HomeScreen(
     val discoverShelves = remember(timed, previous, mood, first, second) {
         homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } })
     }
-    val cinemaShelves = remember(media, previous) { homeShelves(false, media, previous, Mood.Any, null) }
+    val directory = LocalCategoryDirectory.current
+    var browsing by remember { mutableStateOf(false) }
+    val rows = categoryVisits.rows(categories)
+    val cinemaShelves = remember(media, previous, rows) { homeShelves(false, media, previous, Mood.Any, null, rows) }
     val requesters = remember { HomeTarget.entries.associateWith { FocusRequester() } }
     val targetModifier: TargetModifier = { id ->
         val external = when (id) {
@@ -153,6 +160,7 @@ internal fun HomeScreen(
         if (index == 1) onOpenGuide()
         else {
             column.intValue = index
+            if (index == 2) categoryVisits.enter(categories)
             open = true
         }
     }
@@ -160,6 +168,7 @@ internal fun HomeScreen(
         // Android may assign a temporary sibling while the old row becomes unfocusable.
         pendingTarget.value = target.value
         open = false
+        if (column.intValue == 2) categoryVisits.leave()
         rotations++
     }
     fun move(dx: Int, dy: Int): Boolean {
@@ -322,6 +331,7 @@ internal fun HomeScreen(
                     HomeSections(
                         column, open, visible && !choosing, travel, discoverShelves, cinemaShelves,
                         discover, cinema, channels, guides, now, ::close,
+                        if (directory.choices.isEmpty()) null else ({ browsing = true }),
                     ) { shelf, card ->
                         when (card) {
                             HomeCard.Pairing -> choosing = true
@@ -331,6 +341,15 @@ internal fun HomeScreen(
                             is HomeCard.Title -> onDetails(card.item)
                             HomeCard.Browse -> onSectionSelected(AppSection.Live)
                         }
+                    }
+                }
+                if (browsing && open && visible) {
+                    val current = cinemaShelves[cinema.row(cinemaShelves)]
+                    val kind = if (current.section == AppSection.Series) MediaKind.Series else MediaKind.Movies
+                    MediaCategories(kind, current.menu, onDismiss = { browsing = false }) { choice ->
+                        browsing = false
+                        val shelf = choice.shelf()
+                        onBrowseShelf(shelf, shelf.section)
                     }
                 }
                 if (choosing && open && visible) {
@@ -347,11 +366,22 @@ internal fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Copy("↑ maintenu   Rechercher", 17, color = TextSecondary)
+                    if (open && column.intValue == 2 && directory.choices.isNotEmpty()) {
+                        CategoryHint(cinema, cinemaShelves)
+                    }
                     Copy(if (open) "Retour   Accueil" else if (channels.isEmpty()) "Retour   Quitter" else "Retour   Plein écran", 17)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CategoryHint(cinema: HomePlaces, shelves: List<HomeShelf>) {
+    val atStart by remember(cinema, shelves) {
+        derivedStateOf { cinema.position(shelves[cinema.row(shelves)]).column == 0 }
+    }
+    Copy(if (atStart) "←   Toutes les catégories" else "←   Catégories en début de rangée", 17, color = Honey)
 }
 
 private val HomeShade = Color(0xFF10131E)
@@ -397,6 +427,7 @@ private fun HomeSections(
     guides: Map<Int, LiveProgrammeGuide>,
     now: Long,
     onBack: () -> Unit,
+    onCategories: (() -> Unit)?,
     onClick: (HomeShelf, HomeCard) -> Unit,
 ) {
     val side = column.intValue
@@ -437,7 +468,7 @@ private fun HomeSections(
             HomeShelves(
                 if (mounted == 0) discoverShelves else cinemaShelves,
                 if (mounted == 0) discover else cinema,
-                visible && open, travel, onBack, onClick,
+                visible && open, travel, onBack, onClick, if (mounted == 2) onCategories else null,
             )
         }
     }

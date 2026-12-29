@@ -12,6 +12,7 @@ import com.popcorn.live.catalog.MoviePage
 import com.popcorn.live.catalog.MoviePages
 import com.popcorn.live.catalog.MovieRevision
 import com.popcorn.live.catalog.MovieScope
+import com.popcorn.live.catalog.SeriesPages
 import com.popcorn.live.catalog.mediaCatalogOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,19 +28,20 @@ import kotlinx.coroutines.flow.update
 
 internal class RoomMediaCatalogStore(
     private val database: PopcornMediaDatabase,
-) : MediaCatalogStore, MoviePages {
+) : MediaCatalogStore, MoviePages, SeriesPages {
     private val dao = database.mediaCatalogDao()
     private val browseDao = database.mediaBrowseDao()
     private val index = database.movieIndexDao()
     private val sameTimestampReplacements = MediaKind.entries.associateWith { MutableStateFlow(0L) }
 
     override val revisions = dao.observeMetadata(MediaKind.Movies.storageKey).map { metadata ->
-        MovieRevision(metadata?.revision ?: 0, metadata?.hasMovieIndex == true, metadata?.lastSuccessfulRefreshAt != null)
+        val ready = metadata?.hasMovieIndex == true && browseDao.hasBrowseIndex(metadata.kind)
+        MovieRevision(metadata?.revision ?: 0, ready, metadata?.lastSuccessfulRefreshAt != null)
     }.distinctUntilChanged()
 
     override suspend fun prepareMovies() {
         val current = dao.currentMetadata(MediaKind.Movies.storageKey) ?: return
-        if (current.hasMovieIndex || current.lastSuccessfulRefreshAt == null) return
+        if (current.lastSuccessfulRefreshAt == null || (current.hasMovieIndex && browseDao.hasBrowseIndex(current.kind))) return
         database.withTransaction {
             val latest = dao.currentMetadata(MediaKind.Movies.storageKey) ?: return@withTransaction
             if (latest != current) return@withTransaction
@@ -55,13 +57,6 @@ internal class RoomMediaCatalogStore(
     }
 
     override suspend fun languages() = index.languages()
-
-    override suspend fun populatedCategories(): Set<String> = buildSet {
-        val sql = "SELECT categoryId FROM movie_index GROUP BY categoryId ORDER BY MIN(position)"
-        database.openHelper.readableDatabase.query(sql).use { rows ->
-            while (rows.moveToNext()) add(rows.getString(0))
-        }
-    }
 
     override suspend fun inLanguage(code: String, ids: List<Int>): Set<Int> =
         ids.chunked(700).flatMap { index.inLanguage(code, it) }.toSet()
@@ -146,6 +141,9 @@ internal class RoomMediaCatalogStore(
 
     override suspend fun open(scope: MovieScope) = RoomMovieList(database, scope).prepare()
 
+    override suspend fun openSeries(revision: Long, category: String?, favorites: Set<Int>?) =
+        RoomSeriesList.open(database, revision, category, favorites)
+
     override fun categories(kind: MediaKind): Flow<List<MediaCategory>> =
         dao.observeCategories(kind.storageKey).map { rows -> rows.map(MediaCategoryEntity::toDomain) }
 
@@ -188,13 +186,27 @@ internal class RoomMediaCatalogStore(
             "SELECT 1 FROM media_items WHERE kind = ? LIMIT 1", arrayOf(kind.storageKey),
         ).use { it.moveToFirst() }
 
-    override suspend fun cachedMoviePreview(limit: Int): List<MediaItem> = browseDao
-        .firstCards(MediaKind.Movies.storageKey, limit.coerceIn(0, MAX_PREVIEW_COUNT))
-        .map { it.toDomain(MediaKind.Movies) }
+    override suspend fun cachedMoviePreview(limit: Int) = cachedPreview(MediaKind.Movies, limit)
 
-    override suspend fun cachedSeriesPreview(limit: Int): List<MediaItem> = browseDao
-        .firstCards(MediaKind.Series.storageKey, limit.coerceIn(0, MAX_PREVIEW_COUNT))
-        .map { it.toDomain(MediaKind.Series) }
+    override suspend fun cachedSeriesPreview(limit: Int) = cachedPreview(MediaKind.Series, limit)
+
+    private suspend fun cachedPreview(kind: MediaKind, limit: Int) =
+        database.previews(kind, emptyList(), limit.coerceIn(0, MAX_PREVIEW_COUNT))[0].orEmpty()
+
+    override fun categoryRevision(kind: MediaKind) = dao.observeMetadata(kind.storageKey)
+        .map { metadata ->
+            val revision = metadata?.previewRevision ?: 0L
+            if (revision > 0 && browseDao.hasBrowseIndex(kind.storageKey)) revision else 0L
+        }.distinctUntilChanged()
+
+    override suspend fun categoryPreview(kind: MediaKind, categoryId: String, limit: Int) =
+        database.previews(kind, listOf(categoryId), limit.coerceIn(0, 8))[0].orEmpty()
+
+    override suspend fun categorySamples(kind: MediaKind, categoryIds: List<String>): Map<String, List<MediaItem>> {
+        if (categoryIds.isEmpty()) return emptyMap()
+        val ids = categoryIds.take(64)
+        return database.previews(kind, ids, 3, titlesOnly = true).mapKeys { (slot, _) -> ids[slot] }
+    }
 
     override fun metadata(kind: MediaKind): Flow<CatalogMetadata> =
         dao.observeMetadata(kind.storageKey).map { row -> row?.toDomain() ?: CatalogMetadata() }
@@ -217,12 +229,15 @@ internal class RoomMediaCatalogStore(
             if (movies) {
                 database.rebuildMovieIndex(includeProgrammeTitles = true)
             } else {
+                val sql = database.openHelper.writableDatabase
+                sql.execSQL("DELETE FROM series_index")
+                sql.insertSeriesIndex()
                 browseDao.rebuildProgrammeTitles(kind)
             }
             dao.upsertMetadata(
                 MediaMetadataEntity(
                     kind.storageKey, refreshedAtMillis, null,
-                    revision = if (movies) (previous?.revision ?: 0L) + 1 else 0,
+                    revision = (previous?.revision ?: 0L) + 1,
                     movieIndexFormat = if (movies) MOVIE_INDEX_FORMAT else 0,
                     programmeTitlesFormat = PROGRAMME_TITLES_FORMAT,
                 ),

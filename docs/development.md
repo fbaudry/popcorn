@@ -268,14 +268,14 @@ adb -s FIRESTICK_SERIAL install -r app/build/outputs/apk/androidTest/debug/app-d
 adb -s FIRESTICK_SERIAL shell am instrument -w -e class com.popcorn.live.cache.RoomMigrationBaselineTest,com.popcorn.live.cache.MediaBrowseDaoTest,com.popcorn.live.cache.UserLibraryDaoTest,com.popcorn.live.cache.LegacyHistorySplitDaoTest com.popcorn.live.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-On opening, Room migrates the media database to version 5 and the user
+On opening, Room migrates the media database to version 6 and the user
 database to version 4. Keep app data when installing the candidate. Libraries
 from user versions 1 and 2 stay under the legacy owner until assignment to
 Chloé or Florian. Completed episodes from before version 2 have no retained
 watched history. User version 3 retains existing profile ownership.
 
 For a rollback after opening the databases, revert the catalogue feature code
-while keeping media version 5, user version 4 and their forward migrations.
+while keeping media version 6, user version 4 and their forward migrations.
 The previous APK cannot open the upgraded databases without downgrade
 migrations. Never clear the library to work around this limitation.
 

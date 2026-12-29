@@ -63,6 +63,7 @@ import com.popcorn.live.ui.components.CatalogSearchShortcutHint
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.catalogSearchShortcut
 import com.popcorn.live.ui.home.Copy
+import com.popcorn.live.ui.home.LocalCategoryDirectory
 import com.popcorn.live.ui.home.HomeHeader
 import com.popcorn.live.ui.home.HomeTarget
 import com.popcorn.live.ui.home.Honey
@@ -139,10 +140,12 @@ internal fun MediaCatalog(
     val series = kind == MediaKind.Series
     val listOnly = view.selectedMenuItemId == CatalogMenuIds.FAVORITES
     val allTitle = if (series) "Toutes les séries" else "Tous les films"
+    val category = LocalCategoryDirectory.current.find(kind, view.selectedCategoryId)
     val heading = when {
         exact != null && sourceShelfTitle != null -> sourceShelfTitle
         resumeArea -> "À reprendre"
         listOnly -> "Ma liste"
+        category != null -> category.label + if (series) " · Séries" else " · Films"
         view.selectedMenuItemId == CatalogMenuIds.ALL -> sourceShelfTitle?.takeUnless { startInResume } ?: allTitle
         else -> view.menuItems.firstOrNull { it.id == view.selectedMenuItemId }?.let { catalogMenuLabel(it.title).scopeTitle } ?: allTitle
     }

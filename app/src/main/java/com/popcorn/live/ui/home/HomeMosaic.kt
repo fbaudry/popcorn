@@ -112,7 +112,11 @@ internal data class HomeShelf(
     val discover: Boolean = false,
     val paired: Boolean = false,
 ) {
-    val id = if (cards.firstOrNull() == HomeCard.Pairing) "duo" else title
+    val id = when {
+        CatalogMenuIds.categoryId(menu) != null -> "$section/$menu"
+        cards.firstOrNull() == HomeCard.Pairing -> "duo"
+        else -> title
+    }
     // A paged catalog has no in-memory collection. Its visible cards still supply artwork.
     val doorwayCards = collection.ifEmpty { cards.filterIsInstance<HomeCard.Title>() }
     val doorwayCaption = if (collection.isNotEmpty()) quantity(collection.size) else section.title
@@ -124,6 +128,7 @@ internal fun homeShelves(
     previous: List<HomeCard>,
     mood: Mood,
     pair: Pair<Mood, Mood>?,
+    categories: List<HomeShelf> = emptyList(),
 ): List<HomeShelf> = buildList {
     fun shelf(
         title: String,
@@ -178,10 +183,15 @@ internal fun homeShelves(
         val resumes = previous.filterIsInstance<HomeCard.Resume>()
         val firstMovie = resumes.firstOrNull()?.progress?.kind == LibraryItemKind.Movies
         shelf("Reprendre", resumes, if (firstMovie) AppSection.Movies else AppSection.Series, mixed = true, menu = CatalogMenuIds.RESUME)
-        shelf("À l’affiche", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies, mixed = true)
+        if (categories.isNotEmpty()) addAll(categories)
+        else shelf("À l’affiche", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies, mixed = true)
     }
-    shelf("Films à découvrir", media.movies, AppSection.Movies, paged = true)
-    shelf("Séries du moment", media.series, AppSection.Series, paged = true)
+    if (discover || categories.none { it.section == AppSection.Movies }) {
+        shelf("Films à découvrir", media.movies, AppSection.Movies, paged = true)
+    }
+    if (discover || categories.none { it.section == AppSection.Series }) {
+        shelf("Séries du moment", media.series, AppSection.Series, paged = true)
+    }
     shelf("Ma liste", media.favorites, media.favorites.firstOrNull()?.section ?: AppSection.Movies, mixed = true, menu = CatalogMenuIds.FAVORITES)
     shelf("Sport à la une", previous.filterIsInstance<HomeCard.Channel>().filter { it.sport != null }, AppSection.Live)
     add(HomeShelf("Catalogues", listOf(HomeCard.More(AppSection.Movies), HomeCard.More(AppSection.Series), HomeCard.Browse), discover = discover))

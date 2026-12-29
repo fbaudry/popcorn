@@ -110,7 +110,11 @@ import com.popcorn.live.ui.onboarding.PremiereScreen
 import com.popcorn.live.ui.onboarding.PremiereFeedback
 import com.popcorn.live.ui.onboarding.PremiereSession
 import com.popcorn.live.ui.onboarding.premiereSport
-import com.popcorn.live.ui.onboarding.rememberCategoryNames
+import com.popcorn.live.ui.home.CategoryVisits
+import com.popcorn.live.ui.home.LocalCategoryDirectory
+import com.popcorn.live.ui.home.rememberCategoryDirectory
+import com.popcorn.live.ui.home.rememberCategoryShelves
+import com.popcorn.live.ui.onboarding.PremiereOptions
 import com.popcorn.live.ui.onboarding.rememberPersonalMedia
 import com.popcorn.live.ui.onboarding.rememberPremierePage
 import com.popcorn.live.ui.onboarding.rememberStations
@@ -319,14 +323,23 @@ private fun PopcornAppContent(
         }
     }
     val viewer = premiere.selection
+    val country = viewer?.prefs?.firstOrNull()?.let { PremiereOptions.prefChoices.first().getOrNull(it) }
+    LaunchedEffect(liveViewModel, country) { liveViewModel.setViewerCountry(country) }
+    var pinsFirst by remember(premiere) { mutableStateOf(false) }
     var opinion by remember(premiere) { mutableStateOf<MediaItem?>(null) }
     val candidates = rememberStations(liveState, viewer).orEmpty()
-    val homeChannels = remember(liveState.allChannels, liveState.sourcesByStreamId, liveState.lastLiveChannel, recent, viewer?.channels, candidates) {
-        viewerStations(liveState, recent, viewer, candidates)
+    val homeChannels = remember(
+        liveState.allChannels, liveState.channelsById, liveState.sourcesByStreamId, liveState.lastLiveChannel,
+        liveState.nationalChannels, recent, viewer?.channels, candidates, pinsFirst,
+    ) {
+        viewerStations(liveState, recent, viewer, candidates, pinsFirst)
     }
     val homeContent = remember(mediaCatalogRepository, library) { homeMedia(mediaCatalogRepository, library) }
     val sample by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
-    val categories = rememberCategoryNames(mediaCatalogRepository)
+    val directory = rememberCategoryDirectory(mediaCatalogRepository)
+    val categories = directory.names
+    val categoryRows = rememberCategoryShelves(mediaCatalogRepository, directory, viewer)
+    val categoryVisits = remember(mediaCatalogRepository, premiere) { CategoryVisits() }
     val homeMedia = rememberPersonalMedia(sample, viewer, categories)
     var homeWindow by remember { mutableStateOf<Rect?>(null) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
@@ -405,7 +418,9 @@ private fun PopcornAppContent(
                 navigation.search.menu = scopedMenu ?: if (viewModel.isBrowsingResume) CatalogMenuIds.RESUME else state.selectedMenuItemId
                 navigation.search.language = state.selectedLanguage.takeIf { scopedMenu == null }
                 navigation.search.label = scopedLabel ?: if (navigation.search.menu == CatalogMenuIds.RESUME) "À reprendre" else {
-                    state.menuItems.firstOrNull { it.id == navigation.search.menu }?.title.orEmpty()
+                    val kind = if (origin == AppSection.Movies) MediaKind.Movies else MediaKind.Series
+                    directory.find(kind, CatalogMenuIds.categoryId(navigation.search.menu))?.label
+                        ?: state.menuItems.firstOrNull { it.id == navigation.search.menu }?.title.orEmpty()
                 }
                 navigation.search.filtered = if (scopedMenu != null) false else {
                     navigation.search.language != null || (navigation.search.menu != CatalogMenuIds.RESUME && state.browseFilteredIds != null)
@@ -459,6 +474,7 @@ private fun PopcornAppContent(
     }
 
     fun startLive(channel: LiveChannel, global: Boolean = false) {
+        pinsFirst = false
         liveOriginSection = selectedSection
         liveQueue = liveState.playbackQueue(channel, global)
         playbackViewModel.selectLiveChannel(channel)
@@ -504,7 +520,8 @@ private fun PopcornAppContent(
             model.setBrowseOptions(MediaBrowseOptions(shelfGenres = shelfMood.genreAliases))
             model.selectLanguage(null)
             model.onSearchChanged("")
-            model.onMenuItemSelected(if (shelfMenu == CatalogMenuIds.FAVORITES) shelfMenu else CatalogMenuIds.ALL)
+            val sameCategory = shelfSnapshot?.section == destination && CatalogMenuIds.categoryId(shelfMenu) != null
+            model.onMenuItemSelected(if (sameCategory || shelfMenu == CatalogMenuIds.FAVORITES) shelfMenu else CatalogMenuIds.ALL)
         }
         onSectionSelected(destination)
     }
@@ -568,6 +585,7 @@ private fun PopcornAppContent(
     }
     val mediaCardLoader = remember(mediaCatalogRepository) { mediaCatalogRepository::item }
     CompositionLocalProvider(
+        LocalCategoryDirectory provides directory,
         LocalPremiere provides viewer,
         LocalCatalogSearch provides openSearch,
         LocalChannelLogoColors provides remember(liveViewModel) { ChannelLogoColors() },
@@ -824,6 +842,8 @@ private fun PopcornAppContent(
                                 onOpinion = if (viewer == null) null else { item -> opinion = item },
                                 loadTicketRuntime = mediaCatalogRepository::ticketRuntime,
                                 visit = homeVisit,
+                                categories = categoryRows,
+                                categoryVisits = categoryVisits,
                                 videoReady = homePreview != null && readyPreview?.request == homePreview,
                                 featured = remember(sportsPosters, viewer) { premiereSport(sportsPosters, viewer) },
                                 channels = homeChannels,
@@ -840,7 +860,8 @@ private fun PopcornAppContent(
                                     filteredKeys = null
                                     shelfSnapshot = shelf
                                     shelfTitle = shelf.title.takeIf {
-                                        shelf.cards.any { it is HomeCard.Title || it is HomeCard.Resume }
+                                        CatalogMenuIds.categoryId(shelf.menu) != null ||
+                                            shelf.cards.any { it is HomeCard.Title || it is HomeCard.Resume }
                                     }
                                     shelfMood = shelf.mood
                                     shelfMenu = shelf.menu
@@ -929,7 +950,8 @@ private fun PopcornAppContent(
                                 onLanguageSelected = moviesViewModel::selectLanguage,
                                 onPrepareBrowseOptions = moviesViewModel::prepareBrowseOptions,
                                 onFinishBrowseOptions = moviesViewModel::finishBrowseOptions,
-                                sourceShelfTitle = if (active) shelfTitle else shelfSnapshot?.title,
+                                sourceShelfTitle = if (CatalogMenuIds.categoryId(shelfMenu) != null) null
+                                    else if (active) shelfTitle else shelfSnapshot?.title,
                                 startInResume = (if (active) shelfMenu else shelfSnapshot?.menu) == CatalogMenuIds.RESUME,
                                 onBrowseOptionsChanged = { options ->
                                     updateShelfFilters(options)
@@ -980,7 +1002,8 @@ private fun PopcornAppContent(
                                 onLanguageSelected = seriesViewModel::selectLanguage,
                                 onPrepareBrowseOptions = seriesViewModel::prepareBrowseOptions,
                                 onFinishBrowseOptions = seriesViewModel::finishBrowseOptions,
-                                sourceShelfTitle = if (active) shelfTitle else shelfSnapshot?.title,
+                                sourceShelfTitle = if (CatalogMenuIds.categoryId(shelfMenu) != null) null
+                                    else if (active) shelfTitle else shelfSnapshot?.title,
                                 startInResume = (if (active) shelfMenu else shelfSnapshot?.menu) == CatalogMenuIds.RESUME,
                                 onBrowseOptionsChanged = { options ->
                                     updateShelfFilters(options)
@@ -1093,6 +1116,7 @@ private fun PopcornAppContent(
         val profile = checkNotNull(LocalCatalogProfile.current)
         val page = rememberPremierePage(flow, liveState, sample, categories)
         PremiereScreen(flow, page, ready = startup == null, onSave = { result ->
+            if (!flow.reviewing || result.channels != viewer?.channels) pinsFirst = true
             profile.update(result.name, ProfileTheme.entries[result.theme])
             premiere.save(result)
         }, onExit = premiere::finish)

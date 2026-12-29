@@ -4,9 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.popcorn.live.catalog.LiveChannel
-import com.popcorn.live.catalog.MediaCatalogRepository
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.sports.SportsPoster
@@ -16,22 +14,9 @@ import com.popcorn.live.ui.home.homeStations
 import com.popcorn.live.ui.live.LiveUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 internal typealias CategoryNames = Map<Pair<MediaKind, String>, String>
-
-@Composable
-internal fun rememberCategoryNames(repository: MediaCatalogRepository): CategoryNames {
-    val names = remember(repository) {
-        combine(repository.categories(MediaKind.Movies), repository.categories(MediaKind.Series)) { films, shows ->
-            (films + shows).associate { it.kind to it.id to it.name }
-        }.catch { emit(emptyMap()) }.flowOn(Dispatchers.Default)
-    }
-    return names.collectAsStateWithLifecycle(emptyMap()).value
-}
 
 internal fun HomeMedia.forViewer(draft: Premiere, categories: CategoryNames): HomeMedia {
     val ranked = rankPremiere(mixed.map { it.item }, draft, categories = categories).map { HomeCard.Title(it) }
@@ -75,15 +60,24 @@ internal fun viewerStations(
     recent: List<Int>,
     choice: Premiere?,
     candidates: List<LiveChannel>,
+    pinsFirst: Boolean = false,
 ): List<LiveChannel> {
-    val all = live.allChannels
     val variants = live.sourcesByStreamId
-    val ids = choice?.channels.orEmpty()
-    val pinned = ids.mapNotNull { id ->
-        candidates.firstOrNull { it.streamId == id } ?: variants[id]?.firstOrNull { it.channel.streamId == id }?.channel
+    fun resolve(id: Int) = live.channelsById[id]
+        ?: variants[id]?.firstOrNull { it.channel.streamId == id }?.channel
+        ?: candidates.firstOrNull { it.streamId == id }
+    val pinned = choice?.channels.orEmpty().mapNotNull(::resolve)
+    // Only the first arrival after setup overrides the last watched station.
+    val shortcuts = buildList {
+        if (pinsFirst) pinned.firstOrNull()?.let(::add)
+        live.lastLiveChannel?.let(::add)
+        addAll(pinned)
+        addAll(live.nationalChannels)
+        recent.mapNotNullTo(this, ::resolve)
+        addAll(candidates)
+        addAll(live.allChannels.take(4))
     }
-    val watched = homeStations(live.lastLiveChannel, recent, candidates.ifEmpty { all }, variants)
-    return homeStations(null, emptyList(), pinned + watched + candidates, variants)
+    return homeStations(null, emptyList(), shortcuts, variants)
 }
 
 internal fun premiereSport(posters: List<SportsPoster>, choice: Premiere?): SportsPoster? {
