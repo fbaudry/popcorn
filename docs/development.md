@@ -246,7 +246,10 @@ From the first column of each catalog grid, D-pad Left should expand the rail
 and focus the active sidebar entry, including a scrolled category. Check that
 the header and tiles move to the right together with the same columns and tile
 sizes. Moving focus back to the grid should collapse the rail and reveal the
-right edge again.
+right edge again. Select a scrollable category, then browse far enough to
+hide it without selecting another. Move Right to the grid. The selected icon
+should be fully visible, and Left should return to that category. Repeat at
+both ends of the list.
 In **Paramètres**, verify all three preview modes and return to the previously
 selected setting after testing. Moving focus stops preview audio. A muted
 preview should become audible as it enters fullscreen.
