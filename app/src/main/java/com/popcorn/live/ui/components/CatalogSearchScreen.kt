@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -113,6 +115,9 @@ data class CatalogSearchResult(
     val versionLabels: List<String> = emptyList(),
     val resumePositionMillis: Long? = null,
     val channelSources: List<LiveChannelVariant> = emptyList(),
+    val kind: CatalogSearchKind? = null,
+    val actionLabel: String? = null,
+    val cardRevision: Long? = null,
 )
 
 internal enum class SearchFocusArea { Keyboard, Results, Expand, Back, Tabs }
@@ -194,22 +199,28 @@ internal fun <T> CatalogSearchScreen(
     catalogReadFailed: Boolean = false,
     navigation: PageNavigation? = null,
     preview: @Composable (T) -> MoviePreview? = { null },
+    contextualTabs: List<ContextualSearchTab>? = null,
+    selectedScope: ContextualSearchScope? = null,
+    onScopeSelected: (ContextualSearchScope) -> Unit = {},
+    expandLabel: String? = null,
 ) {
     val hasQuery = remember(query) { !CatalogSearchQuery(query).isBlank }
-    val visibleResults = if (hasQuery && !isLoading && !catalogReadFailed) results else emptyList()
+    // A contextual search can still return titles from the other catalogues.
+    val visibleResults = if (hasQuery && !isLoading && (!catalogReadFailed || contextualTabs != null)) results else emptyList()
     val canRetry = hasQuery && catalogReadFailed
     val tabs = remember { CatalogSearchKind.entries.associateWith { FocusRequester() } }
-    val currentTab = tabs.getValue(kind)
+    val scopeTabs = remember { ContextualSearchScope.entries.associateWith { FocusRequester() } }
+    val currentTab = selectedScope?.let(scopeTabs::getValue) ?: tabs.getValue(kind)
     val canExpand = hasQuery && !isLoading && onExpandScope != null
     val keyboardFocus = remember { searchKeyboardRows.flatten().associateWith { FocusRequester() } }
     val backFocus = remember { FocusRequester() }
     val expandFocus = remember { FocusRequester() }
     val resultFocus = remember { mutableStateMapOf<String, FocusRequester>() }
     val start = navigation?.start ?: 0
-    val listState = key(query, scopeLabel, languageLabel) {
+    val listState = key(query, scopeLabel, languageLabel, selectedScope) {
         rememberLazyListState((focusState.firstVisibleIndex - start).coerceAtLeast(0), focusState.firstVisibleOffset)
     }
-    var pendingPage by remember(query, scopeLabel, languageLabel, cardRevision) {
+    var pendingPage by remember(query, scopeLabel, languageLabel, cardRevision, selectedScope) {
         mutableStateOf<Triple<PageNavigation, String, Int>?>(null)
     }
     val initialArea = remember { focusState.area }
@@ -323,7 +334,9 @@ internal fun <T> CatalogSearchScreen(
     }
 
     BackHandler {
-        if (kind != CatalogSearchKind.Movies && focusState.area == SearchFocusArea.Results) focusKeyboard()
+        if (contextualTabs == null && kind != CatalogSearchKind.Movies &&
+            focusState.area == SearchFocusArea.Results
+        ) focusKeyboard()
         else onBack()
     }
 
@@ -370,23 +383,60 @@ internal fun <T> CatalogSearchScreen(
         ) {
             PopcornBrand(Modifier.align(Alignment.CenterStart).width(unit * 246))
             Row(
-                modifier = Modifier.align(Alignment.Center).background(SurfaceLow.copy(alpha = .82f), CircleShape)
-                    .border(1.dp, CinemaStyle.Outline, CircleShape).padding(3.dp),
+                modifier = Modifier.align(Alignment.Center)
+                    .background(SurfaceLow.copy(alpha = .82f), RectangleShape)
+                    .border(1.dp, CinemaStyle.Outline, RectangleShape).padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                CatalogSearchKind.entries.forEachIndexed { i, tab ->
-                    TvTab(
-                        label = tab.title,
-                        selected = kind == tab,
-                        onClick = { if (tab == kind) focusKeyboard() else onKindSelected(tab) },
-                        modifier = Modifier.widthIn(min = unit * 168).focusRequester(tabs.getValue(tab))
-                            .focusProperties {
-                                up = FocusRequester.Cancel
-                                down = keyboardFocus.getValue(focusState.keyboardKey)
-                                left = CatalogSearchKind.entries.getOrNull(i - 1)?.let(tabs::getValue) ?: FocusRequester.Cancel
-                                right = CatalogSearchKind.entries.getOrNull(i + 1)?.let(tabs::getValue) ?: backFocus
-                            }
-                            .onFocusChanged { if (it.isFocused) focusState.area = SearchFocusArea.Tabs },
-                    )
+                if (contextualTabs == null) {
+                    CatalogSearchKind.entries.forEachIndexed { i, tab ->
+                        TvTab(
+                            label = tab.title,
+                            selected = kind == tab,
+                            onClick = { if (tab == kind) focusKeyboard() else onKindSelected(tab) },
+                            modifier = Modifier.widthIn(min = unit * 168).focusRequester(tabs.getValue(tab))
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    down = keyboardFocus.getValue(focusState.keyboardKey)
+                                    left = CatalogSearchKind.entries.getOrNull(i - 1)?.let(tabs::getValue) ?: FocusRequester.Cancel
+                                    right = CatalogSearchKind.entries.getOrNull(i + 1)?.let(tabs::getValue) ?: backFocus
+                                }
+                                .onFocusChanged { if (it.isFocused) focusState.area = SearchFocusArea.Tabs },
+                        )
+                    }
+                } else {
+                    contextualTabs.forEachIndexed { index, tab ->
+                        val active = tab.scope == selectedScope
+                        SearchFocusButton(
+                            onClick = {
+                                if (active) focusKeyboard() else onScopeSelected(tab.scope)
+                            },
+                            modifier = Modifier.widthIn(min = unit * 168)
+                                .height(unit * 51)
+                                .focusRequester(scopeTabs.getValue(tab.scope))
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    down = keyboardFocus.getValue(focusState.keyboardKey)
+                                    left = contextualTabs.getOrNull(index - 1)?.scope?.let(scopeTabs::getValue)
+                                        ?: FocusRequester.Cancel
+                                    right = contextualTabs.getOrNull(index + 1)?.scope?.let(scopeTabs::getValue) ?: backFocus
+                                }
+                                .onFocusChanged { if (it.isFocused) focusState.area = SearchFocusArea.Tabs }
+                                .semantics { this.selected = active },
+                        ) { focused ->
+                            val count = tab.count?.let { " · $it" }.orEmpty()
+                            Text(
+                                tab.scope.label + count, Modifier.padding(horizontal = 12.dp),
+                                color = when {
+                                    focused -> FocusText
+                                    active -> CinemaFocus
+                                    else -> TextSecondary
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
             MovieAction(
@@ -414,7 +464,9 @@ internal fun <T> CatalogSearchScreen(
                     "Recherche", style = MaterialTheme.typography.displayMedium, color = TextPrimary,
                     maxLines = 1, modifier = Modifier.semantics { heading() }.padding(end = 10.dp),
                 )
-                if (onExpandScope != null) {
+                if (contextualTabs != null) {
+                    if (scopeLabel.isNotBlank()) SearchScopeBadge(scopeLabel)
+                } else if (onExpandScope != null) {
                     val scope = scopeLabel.takeIf(String::isNotBlank)?.let { catalogMenuLabel(it).scopeTitle }
                     val language = languageLabel?.takeIf(String::isNotBlank)?.let(::mediaLanguageLabel)
                     val filter = listOfNotNull(scope, language).joinToString(" · ")
@@ -423,7 +475,7 @@ internal fun <T> CatalogSearchScreen(
             }
             CatalogSearchKeyboard(
                 query = input,
-                placeholder = kind.placeholder,
+                placeholder = if (selectedScope == ContextualSearchScope.Everywhere) "Titre ou chaîne" else kind.placeholder,
                 requesters = keyboardFocus,
                 backFocus = currentTab,
                 below = expandFocus.takeIf { canExpand || canRetry },
@@ -442,7 +494,9 @@ internal fun <T> CatalogSearchScreen(
             val count = navigation?.total ?: visibleResults.size
             val countLabel = when {
                 navigation?.failed == true -> "Page indisponible · Réessaie avec la flèche"
+                canRetry -> "Résultats partiels · $count"
                 isApproximate -> if (count == 1) "1 résultat proche" else "$count résultats proches"
+                contextualTabs != null -> if (count == 1) "1 résultat" else "$count résultats"
                 count == 1 -> "1 " + kind.title.lowercase().dropLast(1)
                 else -> "$count " + kind.title.lowercase()
             }
@@ -464,7 +518,9 @@ internal fun <T> CatalogSearchScreen(
                     val details = artwork?.details
                     val metadata = buildList {
                         addAll(item.versionLabels)
-                        if (kind == CatalogSearchKind.Live) addAll(item.metadata)
+                        val itemKind = item.kind ?: kind
+                        if (contextualTabs != null) add(itemKind.title)
+                        if (itemKind == CatalogSearchKind.Live) addAll(item.metadata)
                         else {
                             addAll(listOfNotNull(
                                 catalogReleaseYear(details?.releaseDate) ?: item.metadata.firstOrNull { it == catalogReleaseYear(it) },
@@ -488,7 +544,8 @@ internal fun <T> CatalogSearchScreen(
                         )
                         Text("Voir les résultats", color = CinemaFocus, style = MaterialTheme.typography.titleMedium)
                     } else {
-                        MovieOpenHint(if (kind == CatalogSearchKind.Live) "Regarder" else "Ouvrir la fiche")
+                        val itemKind = item.kind ?: kind
+                        MovieOpenHint(item.actionLabel ?: if (itemKind == CatalogSearchKind.Live) "Regarder" else "Ouvrir la fiche")
                     }
                 }
             }
@@ -504,11 +561,12 @@ internal fun <T> CatalogSearchScreen(
                         resultFocus[key] = requester
                         onDispose { resultFocus.remove(key) }
                     }
+                    val row = resultRow(result)
                     SearchPoster(
                         unit = unit,
-                        kind = kind,
-                        result = resultRow(result),
-                        cardRevision = cardRevision,
+                        kind = row.kind ?: kind,
+                        result = row,
+                        cardRevision = row.cardRevision ?: cardRevision,
                         onClick = click@{
                             // OK may arrive before a newly requested row has been composed.
                             val pending = requestedResult?.takeUnless { it.restoreViewport }
@@ -527,7 +585,7 @@ internal fun <T> CatalogSearchScreen(
                                 left = keyboardFocus.getValue(focusState.keyboardKey)
                                 right = FocusRequester.Cancel
                                 up = currentTab
-                                down = if (canExpand) expandFocus else FocusRequester.Cancel
+                                down = if (canExpand || canRetry) expandFocus else FocusRequester.Cancel
                             }
                             .onFocusChanged {
                                 if (it.isFocused) {
@@ -570,12 +628,13 @@ internal fun <T> CatalogSearchScreen(
                 SearchEmptyResults(
                     kind, query, isLoading, canExpand, catalogReadFailed,
                     onlyMyList = scopeLabel == "Ma liste" && languageLabel.isNullOrBlank(),
+                    contextual = contextualTabs != null,
                 )
             }
         }
         if (canExpand || canRetry) {
             MovieAction(
-                label = if (canRetry) "Réessayer" else "Chercher dans ${kind.everything.lowercase()}",
+                label = if (canRetry) "Réessayer" else expandLabel ?: "Chercher dans ${kind.everything.lowercase()}",
                 icon = if (canRetry) Icons.Rounded.Refresh else Icons.Rounded.Search,
                 onClick = {
                     focusKeyboard()
@@ -714,6 +773,7 @@ private fun SearchEmptyResults(
     canExpand: Boolean,
     catalogReadFailed: Boolean,
     onlyMyList: Boolean,
+    contextual: Boolean = false,
 ) {
     if (loading) {
         Text(
@@ -734,6 +794,7 @@ private fun SearchEmptyResults(
         )
         val term = "« ${query.trim()} »"
         val message = when {
+            catalogReadFailed && contextual -> "Impossible de charger les résultats de cette recherche."
             catalogReadFailed -> "Impossible de charger les ${kind.title.lowercase()}."
             canExpand && onlyMyList -> "$term ne figure pas dans ta liste."
             canExpand -> "Aucune correspondance pour $term dans cette sélection."
@@ -760,23 +821,27 @@ private fun SearchPoster(
         CatalogSearchKind.Movies -> MediaKind.Movies
         CatalogSearchKind.Series -> MediaKind.Series
     }
-    val loaded = mediaKind?.let { rememberLoadedMediaCard(it, result.key.toIntOrNull(), cardRevision).item }
+    val loaded = mediaKind?.let {
+        rememberLoadedMediaCard(it, result.key.substringAfterLast(':').toIntOrNull(), cardRevision).item
+    }
     var focused by remember { mutableStateOf(false) }
     val ring = unit * 10
-    val shape = RoundedCornerShape(unit * 17)
+    val shape = RectangleShape
     val height = if (mediaKind == null) unit * 174 else unit * 417
     Column(
         modifier.width(unit * 298).onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = null, indication = null, role = Role.Button,
-                onClickLabel = if (mediaKind == null) "Regarder" else "Ouvrir la fiche",
+                onClickLabel = result.actionLabel ?: if (mediaKind == null) "Regarder" else "Ouvrir la fiche",
                 onClick = onClick,
             ),
     ) {
         Box(
             Modifier.fillMaxWidth()
-                .border(unit * 5, if (focused) CinemaFocus else Color.Transparent, RoundedCornerShape(unit * 26))
-                .padding(ring).height(height).clip(shape).background(SurfaceHigh),
+                .border(unit * 5, if (focused) CinemaFocus.copy(alpha = .25f) else Color.Transparent, shape)
+                .padding(unit * 3)
+                .border(1.dp, if (focused) CinemaFocus else Color.Transparent, shape)
+                .padding(ring - unit * 3).height(height).clip(shape).background(SurfaceHigh),
             contentAlignment = Alignment.Center,
         ) {
             if (mediaKind == null) {
@@ -836,7 +901,7 @@ private fun SearchFocusButton(
     content: @Composable (Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RectangleShape
     val background = if (focused) CinemaFocus else SurfaceHigh
     Box(
         contentAlignment = Alignment.Center,

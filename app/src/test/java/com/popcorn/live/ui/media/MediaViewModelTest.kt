@@ -274,14 +274,17 @@ class MediaViewModelTest {
             assertEquals(listOf(first), viewModel.uiState.value.visibleItems)
 
             val search = async { viewModel.searchResults("autre", CatalogMenuIds.ALL, null).first() }
+            val contextualSearch = async { viewModel.contextualSearchResults("autre", CatalogMenuIds.ALL).first() }
             advanceUntilIdle()
             assertFalse(search.isCompleted)
+            assertFalse(contextualSearch.isCompleted)
 
             roomRead.complete(Unit)
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.isCatalogPreview)
             assertEquals(listOf(first, second), viewModel.uiState.value.visibleItems)
             assertEquals(listOf(second), search.await().items)
+            assertEquals(listOf(second), contextualSearch.await().items)
 
             network.complete(Unit)
             advanceUntilIdle()
@@ -365,12 +368,21 @@ class MediaViewModelTest {
             assertTrue(viewModel.uiState.value.catalogReadFailed)
             assertNull(viewModel.uiState.value.blockingError)
 
+            val search = async { viewModel.contextualSearchResults("Film", CatalogMenuIds.ALL).first() }
+            advanceUntilIdle()
+            assertTrue(search.isCompleted)
+            assertTrue(search.await().items.isEmpty())
+            assertTrue(search.await().readFailed)
+
             viewModel.refresh()
             advanceUntilIdle()
 
             assertTrue(viewModel.uiState.value.visibleItems.isEmpty())
             assertFalse(viewModel.uiState.value.isCatalogPreview)
             assertFalse(viewModel.uiState.value.catalogReadFailed)
+            val recovered = viewModel.contextualSearchResults("Film", CatalogMenuIds.ALL).first()
+            assertTrue(recovered.items.isEmpty())
+            assertFalse(recovered.readFailed)
         }
     }
 
