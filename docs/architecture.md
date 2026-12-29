@@ -179,8 +179,12 @@ Back returns to the original channel without showing the same suggestion again.
 The app intentionally uses separate Room databases:
 
 - `popcorn.db`: live catalog.
-- `popcorn-media.db`: movie and series catalog.
-- `popcorn-user.db`: user library state, version 3.
+- `popcorn-media.db`: movie and series catalog, version 5.
+- `popcorn-user.db`: user library state, version 4.
+
+`PopcornMediaDatabase.MIGRATION_4_5` and `PopcornUserDatabase.MIGRATION_3_4`
+record changes to the DAO contracts for genre projections and watched series
+per profile. Both migrations leave tables, indexes and rows unchanged.
 
 `PopcornUserDatabase.MIGRATION_1_2` adds `watched_episodes` without modifying
 favorites, playback progress, or last playback. Explicitly marking an episode

@@ -43,10 +43,12 @@ class UserLibraryDaoTest {
             db = open()
             store = RoomUserLibraryStore(db.userLibraryDao())
             assertEquals(setOf("episode-1"), store.watchedEpisodeIds().first())
+            assertEquals(setOf("42"), store.watchedSeriesIds().first())
             store.recordProgress(progress)
             assertEquals(setOf("episode-1"), store.watchedEpisodeIds().first())
             store.setEpisodeWatched("42", "episode-1", false)
             assertEquals(emptySet<String>(), store.watchedEpisodeIds().first())
+            assertEquals(emptySet<String>(), store.watchedSeriesIds().first())
             assertEquals(1, store.progress(LibraryItemKind.Series).first().size)
         } finally {
             db.close()
