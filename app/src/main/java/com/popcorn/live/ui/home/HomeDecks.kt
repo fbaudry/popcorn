@@ -112,28 +112,33 @@ internal fun ColumnScope.GuideDeck(
     ) { drift ->
         if (videoReady) Box(Modifier.fillMaxSize().background(Shade))
         else Artwork(programme?.backdropUrl, drift = drift)
-        if (!videoReady && current != null && programme?.backdropUrl.isNullOrBlank()) {
-            ChannelLogo(
-                current.name, current.streamIcon, Modifier.fillMaxHeight(.46f).fillMaxWidth(.65f),
-                framed = false, sources = sources[current.streamId].orEmpty(),
-            )
-        }
-        if (title != null) Row(
-            Modifier.align(Alignment.TopStart).padding(10.dp).background(Color.Black.copy(.7f)).padding(7.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LiveBeacon(pulse)
-            Copy("DIRECT", 14)
-            Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(.45f)))
-            Copy(title, 16)
-        }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Copy(programme?.title ?: if (current == null) "Voir les chaînes" else "En direct", 32, lines = 2)
-            if (programme != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Copy(programmeClockLabel(programme.startAtMillis), 14)
-                    ProgressLine(programme.progressAt(now), Modifier.weight(1f))
-                    Copy(programmeClockLabel(programme.endAtMillis), 14)
+        Column(Modifier.fillMaxSize()) {
+            if (title != null) Row(
+                Modifier.padding(10.dp).background(Color.Black.copy(.7f)).padding(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LiveBeacon(pulse)
+                Copy("DIRECT", 14)
+                Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(.45f)))
+                Copy(title, 16)
+            }
+            // Only the space between the badge and the measured title is available for the logo.
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (!videoReady && current != null && programme?.backdropUrl.isNullOrBlank()) {
+                    ChannelLogo(
+                        current.name, current.streamIcon, Modifier.fillMaxHeight().fillMaxWidth(.65f),
+                        framed = false, sources = sources[current.streamId].orEmpty(),
+                    )
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Copy(programme?.title ?: if (current == null) "Voir les chaînes" else "En direct", 32, lines = 2)
+                if (programme != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Copy(programmeClockLabel(programme.startAtMillis), 14)
+                        ProgressLine(programme.progressAt(now), Modifier.weight(1f))
+                        Copy(programmeClockLabel(programme.endAtMillis), 14)
+                    }
                 }
             }
         }
