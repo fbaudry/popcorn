@@ -275,7 +275,10 @@ and keeps the source shelf for the reverse transition.
 
 The home guide and the mosaic share one reversible `HomeTravel` clock
 during the section change. `CatalogPages` retains the departing page for
-the slide. `LiveScreen` keeps the grid’s own guide local. A short Up from
+the slide. During startup the hidden Live page prepares the guide without
+requesting programme data or taking focus. It retains the last active Live
+surface on exit, avoiding a grid rebuild after each trip to the guide.
+`LiveScreen` keeps the grid’s own guide local. A short Up from
 the mosaic guide filters returns home. A long Up searches the category.
 
 The magnifying glass and a long Up press open [contextual search](catalogue-filters.md).

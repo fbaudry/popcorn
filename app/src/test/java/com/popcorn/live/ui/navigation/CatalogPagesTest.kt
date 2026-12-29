@@ -41,7 +41,7 @@ import org.robolectric.shadows.ShadowChoreographer
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CatalogPagesTest {
     @Test
-    fun preparedLiveGridLeavesHomeInteractiveAndAcceptsTheFirstArrow() {
+    fun preparedLivePageLeavesHomeInteractiveAndGridAcceptsTheFirstArrow() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
@@ -116,6 +116,8 @@ class CatalogPagesTest {
         val channels = (1..4).map { LiveChannel(it, "Station $it", "1", null, "live", null, it) }
         val state = LiveUiState(allChannels = channels, visibleChannels = channels)
         var selected by mutableStateOf(AppSection.Home)
+        var preparing by mutableStateOf(true)
+        val windows = mutableListOf<List<Int>>()
         val played = mutableListOf<Int>()
         val searches = mutableListOf<String>()
         // A platform traversal can deliver every frame in one Robolectric idle pass.
@@ -139,7 +141,7 @@ class CatalogPagesTest {
             activity.setContent {
                 PopcornTheme {
                     val guide = selected == AppSection.Live
-                    CatalogPages(selected, rememberSaveableStateHolder(), prepareLive = false, homeGuideOpen = guide) { section, active ->
+                    CatalogPages(selected, rememberSaveableStateHolder(), prepareLive = preparing, homeGuideOpen = guide) { section, active ->
                         val travel = LocalCatalogPage.current.guideTravel
                         if (travel != null) SideEffect { overlaps += section to travel }
                         if (section == AppSection.Home) {
@@ -159,6 +161,7 @@ class CatalogPagesTest {
                                 onChannelSelected = { played += -it.streamId },
                                 onPreviewRequestChanged = {}, previewMode = LivePreviewMode.Off,
                                 onFavoriteToggled = {}, homeGuideOpen = guide,
+                                onLoadProgrammeWindow = { windows += it },
                                 onGuideSearch = { id, _ -> searches += id },
                             )
                         }
@@ -168,11 +171,15 @@ class CatalogPagesTest {
             controller.windowFocusChanged(true)
             activity.window.decorView.dispatchWindowFocusChanged(true)
             frame(500)
+            preparing = false
+            frame()
+            assertEquals("warming the guide must not load programmes", emptyList<List<Int>>(), windows)
             press(KeyEvent.KEYCODE_DPAD_DOWN)
             press(KeyEvent.KEYCODE_DPAD_RIGHT)
             press(KeyEvent.KEYCODE_DPAD_DOWN)
             assertEquals(AppSection.Live, selected)
             frame(650)
+            assertEquals(1, windows.first().first())
             fun verifyBothLayers() {
                 assertEquals(setOf(AppSection.Home, AppSection.Live), overlaps.map { it.first }.toSet())
                 val first = overlaps.first().second
