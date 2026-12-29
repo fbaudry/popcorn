@@ -56,6 +56,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.BehindLiveWindowException
 import androidx.media3.ui.PlayerView
 import com.popcorn.live.R
+import com.popcorn.live.ui.live.onRemoteHold
 import com.popcorn.live.ui.theme.PopcornMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -75,6 +76,7 @@ class LiveRemoteInputState {
     var consumedKey by mutableStateOf<Key?>(null)
     internal var panel by mutableStateOf(PlayerPanel.Hidden)
     internal var controlsFocus = PlayerControlsFocus.Play
+    internal var hasShownShortcutGuide = false
 
     internal var confirmedStreamId by mutableStateOf<Int?>(null)
     internal var controlsHeight by mutableIntStateOf(0)
@@ -124,6 +126,16 @@ internal enum class PlayerPanel { Hidden, Controls, Zapper, Source, Tracks }
 internal fun playbackRenderers(context: Context) = DefaultRenderersFactory(context)
     .setEnableDecoderFallback(true)
     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+
+internal enum class HiddenPlayerCommand { PreviousChannel, NextChannel, OpenMenu, ToggleVideo }
+
+internal fun hiddenPlayerCommand(key: Key, isLive: Boolean, canZap: Boolean): HiddenPlayerCommand? = when (key) {
+    Key.DirectionLeft, Key.DirectionRight -> HiddenPlayerCommand.OpenMenu
+    Key.DirectionUp -> HiddenPlayerCommand.PreviousChannel.takeIf { isLive && canZap }
+    Key.DirectionDown -> HiddenPlayerCommand.NextChannel.takeIf { isLive && canZap }
+    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.ToggleVideo
+    else -> null
+}
 
 @Composable
 @OptIn(UnstableApi::class)
@@ -328,12 +340,35 @@ fun PlayerScreen(
         }
     }
     val videoOnly = remoteInput.panel == PlayerPanel.Hidden && errorMessage == null && !showingEpisodeEnd
+    val canShowShortcutGuide = videoOnly && (firstVideoFrame || playbackState == Player.STATE_READY) &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && (!isLive || allowLiveControls)
+    var showShortcutGuide by remember { mutableStateOf(false) }
+    LaunchedEffect(canShowShortcutGuide) {
+        if (canShowShortcutGuide && !remoteInput.hasShownShortcutGuide) {
+            remoteInput.hasShownShortcutGuide = true
+            showShortcutGuide = true
+            delay(SHORTCUT_GUIDE_MILLIS)
+            showShortcutGuide = false
+        } else {
+            showShortcutGuide = false
+        }
+    }
     LaunchedEffect(videoOnly) {
         if (videoOnly) videoFocus.requestFocus()
     }
 
     Box(
         modifier = Modifier.fillMaxSize().background(if (playingPreview == null) Color.Black else Color.Transparent)
+            .onRemoteHold(
+                key = Key.DirectionCenter,
+                enabled = videoOnly && liveChannelControls?.onFavoriteToggled != null && allowLiveControls,
+                onShortPress = { remoteInput.showControls() },
+                onLongPress = {
+                    remoteInput.consumedKey = Key.DirectionCenter
+                    liveChannelControls?.onFavoriteToggled?.invoke()
+                    remoteInput.showControls(PlayerControlsFocus.Favorite)
+                },
+            )
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                     if (event.type == KeyEventType.KeyUp) handleBack()
@@ -375,26 +410,22 @@ fun PlayerScreen(
                         true
                     }
                     else -> {
-                        val confirm = event.key == Key.DirectionCenter || event.key == Key.Enter ||
-                            event.key == Key.NumPadEnter
                         if (remoteInput.panel != PlayerPanel.Hidden) return@onPreviewKeyEvent false
-                        val previous = event.key == Key.DirectionUp
-                        val next = event.key == Key.DirectionDown
-                        val wake = previous || next || confirm || event.key == Key.DirectionLeft ||
-                            event.key == Key.DirectionRight
-                        if (wake) {
-                            remoteInput.consumedKey = event.key
-                            if (nativeKey.repeatCount == 0) {
-                                when {
-                                    liveChannelControls?.canChangeChannel == true && previous -> liveChannelControls.onPreviousChannel()
-                                    liveChannelControls?.canChangeChannel == true && next -> liveChannelControls.onNextChannel()
-                                    !isLive && player.isCurrentMediaItemSeekable && player.duration > 0 && event.key == Key.DirectionLeft -> player.seekBack()
-                                    !isLive && player.isCurrentMediaItemSeekable && player.duration > 0 && event.key == Key.DirectionRight -> player.seekForward()
-                                    else -> remoteInput.showControls()
+                        val command = hiddenPlayerCommand(event.key, isLive, liveChannelControls?.canChangeChannel == true)
+                            ?: return@onPreviewKeyEvent false
+                        remoteInput.consumedKey = event.key
+                        if (nativeKey.repeatCount == 0) {
+                            when (command) {
+                                HiddenPlayerCommand.PreviousChannel -> liveChannelControls?.onPreviousChannel?.invoke()
+                                HiddenPlayerCommand.NextChannel -> liveChannelControls?.onNextChannel?.invoke()
+                                HiddenPlayerCommand.OpenMenu -> remoteInput.showControls()
+                                HiddenPlayerCommand.ToggleVideo -> {
+                                    Util.handlePlayPauseButtonAction(player)
+                                    remoteInput.showControls()
                                 }
                             }
                         }
-                        wake
+                        true
                     }
                 }
             }
@@ -449,6 +480,12 @@ fun PlayerScreen(
         if (waiting) {
             PlaybackLoadingOverlay(content, liveChannelControls, lineOnly = firstVideoFrame || !videoOnly)
         }
+        PlayerLayer(showShortcutGuide && canShowShortcutGuide, Modifier.align(Alignment.TopCenter)) {
+            PlayerShortcutGuide(
+                isLive = isLive,
+                canZap = liveChannelControls?.canChangeChannel == true,
+            )
+        }
         val controlsSize = Modifier.onSizeChanged {
             // The transparent lead-in of the gradient is free for captions.
             remoteInput.controlsHeight = (it.height - fadeHeight).coerceAtLeast(0)
@@ -456,37 +493,39 @@ fun PlayerScreen(
         if (isLive) {
             val controls = checkNotNull(liveChannelControls)
             PlayerLayer(showLiveOverlay, Modifier.align(Alignment.BottomCenter)) {
-                LivePlaybackOverlay(
-                    content = content,
-                    controls = controls.copy(
-                        onPreviousChannel = {
-                            remoteInput.controlsFocus = PlayerControlsFocus.Previous
-                            controls.onPreviousChannel()
-                        },
-                        onNextChannel = {
-                            remoteInput.controlsFocus = PlayerControlsFocus.Next
-                            controls.onNextChannel()
-                        },
-                    ),
-                    isPlaying = wantsToPlay,
-                    onBack = onBack,
-                    canPause = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
-                    onTogglePlay = { player.playWhenReady = !player.playWhenReady },
-                    onTrackSelection = if (trackSelection.hasAvailableTracks) {
-                        { remoteInput.panel = PlayerPanel.Tracks }
-                    } else null,
-                    onOpenZapper = if (controls.zapChannels.size > 1) {
-                        { remoteInput.panel = PlayerPanel.Zapper }
-                    } else null,
-                    onOpenSources = if (controls.sources.size > 1) {
-                        { remoteInput.panel = PlayerPanel.Source }
-                    } else null,
-                    playFocus = livePlayFocus,
-                    initialFocus = remoteInput.controlsFocus,
-                    showOffer = showCatalogueTile,
-                    onOfferFocusChanged = { catalogueFocused = it },
-                    modifier = controlsSize,
-                )
+                com.popcorn.live.ui.theme.TvCanvas {
+                    LivePlaybackOverlay(
+                        content = content,
+                        controls = controls.copy(
+                            onPreviousChannel = {
+                                remoteInput.controlsFocus = PlayerControlsFocus.Previous
+                                controls.onPreviousChannel()
+                            },
+                            onNextChannel = {
+                                remoteInput.controlsFocus = PlayerControlsFocus.Next
+                                controls.onNextChannel()
+                            },
+                        ),
+                        isPlaying = wantsToPlay,
+                        onBack = onBack,
+                        canPause = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
+                        onTogglePlay = { player.playWhenReady = !player.playWhenReady },
+                        onTrackSelection = if (trackSelection.hasAvailableTracks) {
+                            { remoteInput.panel = PlayerPanel.Tracks }
+                        } else null,
+                        onOpenZapper = if (controls.zapChannels.size > 1) {
+                            { remoteInput.panel = PlayerPanel.Zapper }
+                        } else null,
+                        onOpenSources = if (controls.sources.size > 1) {
+                            { remoteInput.panel = PlayerPanel.Source }
+                        } else null,
+                        playFocus = livePlayFocus,
+                        initialFocus = remoteInput.controlsFocus,
+                        showOffer = showCatalogueTile,
+                        onOfferFocusChanged = { catalogueFocused = it },
+                        modifier = controlsSize,
+                    )
+                }
             }
             if (controls.sources.size > 1) {
                 PlayerLayer(showSources, Modifier.align(Alignment.CenterEnd), edge = 1) {

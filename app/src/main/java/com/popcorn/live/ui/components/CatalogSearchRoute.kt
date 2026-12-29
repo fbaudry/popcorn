@@ -6,13 +6,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.popcorn.live.catalog.SearchCatalogResult
-import com.popcorn.live.ui.media.MoviePreview
 import kotlinx.coroutines.flow.Flow
 
 internal data class CatalogSearchAction(
     val focus: FocusRequester,
     val restoreFocus: Boolean,
     val onFocusRestored: () -> Unit,
+    val openScoped: ((CatalogSearchKind, String, String) -> Unit)? = null,
+    val openWithShortcut: (() -> Unit)? = null,
     val open: () -> Unit,
 )
 
@@ -38,7 +39,6 @@ internal fun <T> CatalogSearchRoute(
     onBack: () -> Unit,
     catalogReadFailed: Boolean = false,
     cardRevision: Long? = null,
-    preview: @Composable (T) -> MoviePreview? = { null },
 ) {
     val snapshot = key(results) { results.collectAsStateWithLifecycle(initialValue = null) }.value
     val items = snapshot?.items.orEmpty()
@@ -52,7 +52,6 @@ internal fun <T> CatalogSearchRoute(
             navigation = snapshot?.navigation,
             resultKey = itemKey,
             resultRow = itemRow,
-            preview = preview,
             cardRevision = cardRevision,
             onQueryChange = onQueryChange,
             onResultSelected = onItemSelected,

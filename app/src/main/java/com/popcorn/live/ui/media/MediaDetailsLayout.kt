@@ -1,37 +1,60 @@
 package com.popcorn.live.ui.media
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -39,66 +62,100 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import coil3.size.Scale
+import com.popcorn.live.ui.components.CatalogSearchHeader
+import com.popcorn.live.ui.components.CatalogSearchKind
+import com.popcorn.live.ui.components.CinemaGold
+import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.PopcornBrand
-import com.popcorn.live.ui.theme.CinemaFocus
-import com.popcorn.live.ui.theme.Obsidian
-import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.components.catalogSearchShortcut
+import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
+import kotlinx.coroutines.launch
 
-internal val MediaGold = Color(0xFFFFD16E)
+internal val detailsEase = CubicBezierEasing(.19f, .83f, .3f, 1f)
+private val groupEase = CubicBezierEasing(.15f, .83f, .26f, 1f)
+private val zoomEase = CubicBezierEasing(.16f, .78f, .28f, 1f)
 
 @Composable
-internal fun MediaBackdrop(backdropUrl: String?, posterUrl: String?, catalog: Boolean = false) {
-    var failed by remember(backdropUrl) { mutableStateOf(false) }
-    val wide = !backdropUrl.isNullOrBlank() && !failed
-    val url = if (wide) backdropUrl else posterUrl
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Obsidian, SurfaceHigh)))) {
-        if (!url.isNullOrBlank()) {
-            val context = LocalContext.current
-            val request = remember(context, url, wide) {
-                ImageRequest.Builder(context)
-                    .data(url)
-                    .size(if (wide) 1280 else 480, 720)
-                    .build()
+internal fun DetailHeader(category: String, onBack: () -> Unit, modifier: Modifier) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PopcornBrand(Modifier.width(153.dp).height(48.dp))
+        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(1.dp).height(23.dp).background(Color.White.copy(.35f)))
+        Text(
+            category, Modifier.weight(1f).padding(horizontal = 16.dp), color = CinemaGold,
+            style = MaterialTheme.typography.titleLarge, letterSpacing = 1.5.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        MovieAction("Retour", Icons.AutoMirrored.Rounded.KeyboardArrowLeft, onBack, modifier)
+    }
+}
+
+@Composable
+internal fun MediaBackdrop(backdropUrl: String?, posterUrl: String?, animate: Boolean = false) {
+    var failedBackdrop by remember(backdropUrl) { mutableStateOf(false) }
+    var portrait by remember(backdropUrl) { mutableStateOf(false) }
+    var failedPoster by remember(posterUrl) { mutableStateOf(false) }
+    val useBackdrop = !failedBackdrop && !backdropUrl.isNullOrBlank()
+    val url = if (useBackdrop) backdropUrl else posterUrl?.takeUnless { failedPoster || it == backdropUrl }
+    val wide = useBackdrop && !portrait
+    val context = LocalContext.current
+    val zoom = remember { Animatable(1f) }
+    LaunchedEffect(animate) {
+        if (animate) zoom.animateTo(1.045f, tween(1450, easing = zoomEase))
+    }
+    Box(
+        Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF090B11), Color(0xFF1E283C)))),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        if (!url.isNullOrBlank()) key(url) {
+            val image = remember(context) {
+                ImageRequest.Builder(context).data(url).size(if (useBackdrop) 1280 else 480, 720).scale(Scale.FIT).build()
             }
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                onError = { if (wide) failed = true },
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .fillMaxWidth(if (wide) 1f else .42f)
-                    .fillMaxHeight(if (catalog) .8f else 1f),
-            )
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                transformOrigin = TransformOrigin(.7f, .4f)
+                scaleX = zoom.value
+                scaleY = scaleX
+            }, contentAlignment = Alignment.CenterEnd) {
+                AsyncImage(
+                    model = image, contentDescription = null,
+                    contentScale = if (wide) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (wide) Alignment.TopCenter else Alignment.Center,
+                    onSuccess = {
+                        val art = it.result.image
+                        if (wide && art.height > art.width) portrait = true
+                    },
+                    onError = { if (useBackdrop) failedBackdrop = true else failedPoster = true },
+                    modifier = if (wide) Modifier.fillMaxSize()
+                        else Modifier.padding(end = 58.dp).fillMaxWidth(.36f).fillMaxHeight(.86f),
+                )
+            }
         }
         Box(
             Modifier.matchParentSize().background(
                 Brush.horizontalGradient(
-                    0f to Color(0xF0080C14),
-                    .36f to Color(0xB0090D18),
-                    .58f to if (wide) Color(0x66090D18) else Obsidian,
-                    .82f to Color.Transparent,
+                    0f to Color(0xF7090C13), .3f to Color(0xC2090C13),
+                    .53f to Color(0x66090C13), .74f to Color.Transparent,
                 ),
             ).background(
+                Brush.verticalGradient(0f to Color(0x85050812), .23f to Color.Transparent),
+            ).background(
                 Brush.verticalGradient(
-                    0f to Color(0x90060812),
-                    .26f to Color.Transparent,
-                    .55f to Color(0x770A0D15),
-                    (if (catalog) .79f else 1f) to Color(0xFF080B12),
+                    0f to Color.Transparent, .33f to Color(0x22090B10),
+                    .72f to Color(0xE8090B10), .93f to Color(0xFF090B10),
                 ),
             ),
         )
@@ -106,34 +163,184 @@ internal fun MediaBackdrop(backdropUrl: String?, posterUrl: String?, catalog: Bo
 }
 
 @Composable
-internal fun MediaProgressLine(progress: PlaybackProgress, modifier: Modifier = Modifier) {
-    if (progress.durationMillis <= 0L) return
-    val fraction = (progress.positionMillis.toFloat() / progress.durationMillis).coerceIn(0f, 1f)
-    Box(modifier.height(4.dp).background(Color.White.copy(alpha = .3f), CircleShape)) {
-        Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(MediaGold, CircleShape))
+private fun Modifier.detailEntry(order: Int): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(progress) {
+        progress.animateTo(1f, tween(415, delayMillis = order * 55, easing = groupEase))
+    }
+    return graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 21.76.dp.toPx()
     }
 }
 
 @Composable
-internal fun MediaResumeTime(progress: PlaybackProgress) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        MovieProgressLine(progress, Modifier.width(200.dp))
-        Text(
-            if (progress.durationMillis > progress.positionMillis) {
-                "${movieTimeLabel(progress.positionMillis)} sur ${movieTimeLabel(progress.durationMillis)}"
-            } else "Reprise à ${movieTimeLabel(progress.positionMillis)}",
-            color = TextPrimary,
-            style = MaterialTheme.typography.titleMedium,
-        )
+internal fun DetailSurface(
+    kind: CatalogSearchKind,
+    title: String,
+    metadata: String,
+    story: String?,
+    backdropUrl: String?,
+    posterUrl: String?,
+    play: FocusRequester,
+    down: FocusRequester?,
+    actions: @Composable RowScope.(search: FocusRequester) -> Unit,
+    collection: @Composable () -> Unit,
+) {
+    val search = LocalCatalogSearch.current
+    val lens = remember { FocusRequester() }
+    val showSearch = {
+        val scoped = search?.openScoped
+        if (scoped != null) scoped(kind, CatalogMenuIds.ALL, kind.title) else search?.open?.invoke()
+        Unit
+    }
+    Box(Modifier.fillMaxSize().catalogSearchShortcut(search != null, showSearch)) {
+        MediaBackdrop(backdropUrl, posterUrl, animate = true)
+        CatalogSearchHeader()
+        if (search != null) {
+            var focused by remember { mutableStateOf(false) }
+            BackHandler(enabled = focused) { play.requestFocus() }
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(top = 35.dp, end = 222.dp).height(46.dp)
+                    .focusRequester(lens).focusProperties {
+                        up = play
+                        left = play
+                        right = play
+                        this.down = play
+                    }.onFocusChanged { focused = it.isFocused }
+                    .background(if (focused) CinemaGold else Color(0xB0111119))
+                    .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = showSearch)
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val ink = if (focused) Color(0xFF281807) else TextPrimary
+                Icon(Icons.Rounded.Search, null, Modifier.size(23.dp), tint = ink)
+                Text("Rechercher", color = ink, fontSize = 19.sp)
+            }
+        }
+        Column(Modifier.padding(start = 56.dp, top = 116.dp).width(730.dp).height(216.dp).detailEntry(0)) {
+            val size = when {
+                title.length > 25 -> 37
+                title.length > 19 -> 47
+                else -> 65
+            }
+            Box(Modifier.fillMaxWidth().height(73.dp), contentAlignment = Alignment.CenterStart) {
+                Text(title, color = TextPrimary, fontSize = size.sp, lineHeight = size.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-.045).em, maxLines = if (size == 37) 2 else 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.padding(top = 7.dp).height(26.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val movie = kind == CatalogSearchKind.Movies
+                Canvas(Modifier.size(21.dp)) {
+                    val unit = this.size.width / 24f
+                    val top = if (movie) 5f else 7f
+                    drawRoundRect(TextPrimary, Offset(2 * unit, top * unit), Size(20 * unit, 14 * unit),
+                        CornerRadius(2 * unit), style = Stroke(1.8f * unit))
+                    if (movie) {
+                        drawLine(TextPrimary, Offset(3 * unit, 10 * unit), Offset(21 * unit, 10 * unit), 1.8f * unit)
+                        for (x in 4..16 step 6) {
+                            drawLine(TextPrimary, Offset(x * unit, 5 * unit), Offset((x + 4) * unit, 10 * unit), 1.8f * unit)
+                        }
+                    } else drawLine(TextPrimary, Offset(5 * unit, 3 * unit), Offset(19 * unit, 3 * unit), 1.8f * unit)
+                }
+                Text(if (movie) "FILM" else "SÉRIE", color = TextPrimary, fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                if (metadata.isNotBlank()) {
+                    Text("•   $metadata", color = Color(0xFFE3E7ED), fontSize = 19.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+            DetailStory(story)
+        }
+        Row(
+            Modifier.padding(start = 56.dp, top = 339.dp, end = 56.dp).fillMaxWidth().height(58.dp)
+                .detailEntry(1).focusProperties {
+                    up = FocusRequester.Cancel
+                    this.down = down ?: FocusRequester.Cancel
+                },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) { actions(if (search == null) FocusRequester.Cancel else lens) }
+        Box(Modifier.padding(top = 424.dp).fillMaxWidth().detailEntry(2)) { collection() }
     }
 }
 
-private data class SynopsisLine(
-    val text: String,
-    val credit: String? = null,
-    val gap: Int = 0,
-    val divider: Boolean = false,
-)
+@Composable
+private fun DetailStory(story: String?) {
+    val fade = remember { Animatable(1f) }
+    var previous by remember { mutableStateOf(story) }
+    LaunchedEffect(story) {
+        if (previous != story) {
+            previous = story
+            fade.snapTo(.4f)
+            fade.animateTo(1f, tween(190))
+        }
+    }
+    if (!story.isNullOrBlank()) {
+        Text(story, Modifier.padding(top = 14.dp).width(604.dp).graphicsLayer { alpha = fade.value },
+            color = Color(0xFFE5E8EF), fontSize = 20.sp, lineHeight = 27.5.sp, maxLines = 3,
+            overflow = TextOverflow.Ellipsis)
+    }
+}
+
+internal fun remainingLabel(progress: PlaybackProgress): String {
+    val remaining = progress.durationMillis - progress.positionMillis
+    if (remaining <= 0L) return "À ${movieTimeLabel(progress.positionMillis)}"
+    val minutes = ((remaining + 30_000L) / 60_000L).coerceAtLeast(1)
+    return "$minutes min restante${if (minutes == 1L) "" else "s"}"
+}
+
+@Composable
+internal fun MovieAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    description: String = label,
+    primary: Boolean = false,
+    progress: PlaybackProgress? = null,
+    compact: Boolean = false,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val zoom = animateFloatAsState(if (focused) 1.026f else 1f, tween(320, easing = detailsEase), label = "detailAction")
+    val ink = if (focused || primary) Color(0xFF0A1018) else TextPrimary
+    val surface = when {
+        focused -> Color(0xFFFBFCFF)
+        primary -> Color(0xFFD9E0EA)
+        else -> Color(0xF0262B35)
+    }
+    val shape = RoundedCornerShape(13.dp)
+    Box(
+        modifier.height(57.dp).onFocusChanged { focused = it.isFocused }
+            .clickable(role = Role.Button, interactionSource = null, indication = null, onClick = onClick)
+            .semantics { contentDescription = description }
+            .graphicsLayer { scaleX = zoom.value; scaleY = scaleX }
+            .background(surface, shape)
+            .then(if (focused) Modifier.border(2.dp, Color(0xFFF0F5FF), shape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.padding(horizontal = if (compact) 14.dp else if (primary) 24.dp else 21.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
+        ) {
+            Icon(icon, null, Modifier.size(if (primary) 21.dp else 25.dp), tint = ink)
+            Text(label, color = ink, fontSize = if (compact) 19.sp else 21.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = (-.024).em, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (progress != null && !compact) {
+                Spacer(Modifier.width(1.dp).height(22.dp).background(Color(0xFF87909B)))
+                Text(remainingLabel(progress), color = Color(0xFF3B424D), fontSize = 17.sp, maxLines = 1)
+            }
+        }
+        if (progress != null && progress.durationMillis > 0) {
+            Box(Modifier.matchParentSize().padding(horizontal = 20.dp, vertical = 3.dp), Alignment.BottomStart) {
+                Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0x2E162030))) {
+                    Box(Modifier.fillMaxWidth((progress.positionMillis.toFloat() / progress.durationMillis).coerceIn(0f, 1f))
+                        .height(3.dp).background(Color(0xFF273747)))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun MediaSynopsis(
@@ -142,147 +349,51 @@ internal fun MediaSynopsis(
     onClose: () -> Unit,
     director: String? = null,
     cast: String? = null,
+    metadata: String? = null,
 ) {
     val back = remember { FocusRequester() }
-    val measure = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val titleStyle = MaterialTheme.typography.displayLarge.copy(
-        fontSize = if (title.length > 50) 36.sp else 48.sp,
-        lineHeight = if (title.length > 50) 41.sp else 54.sp,
-    )
-    val body = MaterialTheme.typography.bodyLarge.copy(fontSize = 23.sp, lineHeight = 33.sp)
-    val nameStyle = body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-    val labelStyle = nameStyle.copy(fontWeight = FontWeight.Normal)
-    var first by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { back.requestFocus() }
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(
-            Brush.horizontalGradient(0f to Obsidian, .33f to Obsidian.copy(.94f),
-                .57f to Obsidian.copy(.77f), .82f to Color.Transparent),
-        ).padding(horizontal = 63.dp, vertical = 36.dp),
-    ) {
-        val width = minOf(540.dp, maxWidth * .85f)
-        val labelWidth = with(density) { 155.sp.toDp().coerceAtMost(width * .42f) }
-        val step = with(density) { body.lineHeight.roundToPx() }
-        val gap = with(density) { 16.sp.roundToPx() }
-        // Wrap once with the same fonts and widths as the rendered lines. D-pad moves
-        // can then stop at line boundaries even inside a long list of names.
-        val lines = remember(measure, plot, director, cast, width, labelWidth, body, nameStyle) {
-            buildList {
-                fun wrap(value: String, credit: String? = null, divider: Boolean = false) {
-                    val column = if (credit == null) width else width - labelWidth
-                    val result = measure.measure(
-                        value, style = if (credit == null) body else nameStyle,
-                        constraints = Constraints(maxWidth = with(density) { column.roundToPx() }),
-                    )
-                    for (i in 0 until result.lineCount) {
-                        val prefix = if (i == 0) credit else credit?.let { "" }
-                        val space = when {
-                            i > 0 || isEmpty() -> 0
-                            divider -> 2 * gap
-                            else -> gap
-                        }
-                        add(SynopsisLine(value.substring(result.getLineStart(i), result.getLineEnd(i, true)),
-                            prefix, space, divider && i == 0))
-                    }
-                }
-                val summary = plot?.trim()?.takeIf(String::isNotEmpty) ?: "Aucun résumé disponible."
-                summary.lineSequence().map(String::trim).filter(String::isNotEmpty).forEach { wrap(it) }
-                val directorName = director?.trim()?.takeIf(String::isNotEmpty)
-                if (directorName != null) wrap(directorName, "Réalisation", divider = true)
-                cast?.trim()?.takeIf(String::isNotEmpty)?.let { wrap(it, "Distribution", divider = directorName == null) }
-            }
-        }
-        val titleWidth = maxWidth * .76f
-        val titleHeight = measure.measure(
-            title, style = titleStyle, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            constraints = Constraints(maxWidth = with(density) { titleWidth.roundToPx() }),
-        ).size.height
-        // Keep the fixed header, section label and their gaps outside the reading area.
-        val headerHeight = with(density) { 50.dp.roundToPx() + 2 * 26.dp.roundToPx() + 22.dp.roundToPx() }
-        val available = constraints.maxHeight - titleHeight - headerHeight
-        val contentHeight = lines.size * step + lines.sumOf { it.gap }
-        val scrollable = contentHeight > available
-        val viewport = if (scrollable) available - with(density) { 46.dp.roundToPx() } else available
-        val last = remember(lines, viewport, step) {
-            var top = lines.lastIndex
-            var height = step
-            while (top > 0 && height + lines[top].gap + step <= viewport) {
-                height += lines[top].gap + step
-                top--
-            }
-            top
-        }
-        val start = first.coerceAtMost(last)
-        var end = start + 1
-        var filled = step
-        while (end < lines.size && filled + lines[end].gap + step <= viewport) {
-            filled += lines[end].gap + step
-            end++
-        }
-        val move = (end - start - 1).coerceIn(1, 4)
-        Column(Modifier.fillMaxSize().onPreviewKeyEvent {
+    val scroll = rememberScrollState()
+    val slide = remember { Animatable(0f) }
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        back.requestFocus()
+        launch { fade.animateTo(1f, tween(200)) }
+        slide.animateTo(1f, tween(280, easing = detailsEase))
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(
+            Brush.horizontalGradient(0f to Color(0x3D06090D), 1f to Color(0xBD070A10)),
+        ).padding(end = 49.dp, top = 48.dp, bottom = 48.dp).onPreviewKeyEvent {
             if (it.key != Key.DirectionDown && it.key != Key.DirectionUp) return@onPreviewKeyEvent false
             if (it.type == KeyEventType.KeyDown) {
-                first = (first.coerceAtMost(last) + if (it.key == Key.DirectionDown) move else -move).coerceIn(0, last)
+                val distance = scroll.viewportSize * .7f
+                scroll.dispatchRawDelta(if (it.key == Key.DirectionDown) distance else -distance)
             }
             true
-        }) {
-            Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                MovieAction("Retour", Icons.AutoMirrored.Rounded.KeyboardArrowLeft, onClose, Modifier.focusRequester(back))
-                PopcornBrand(Modifier.width(118.dp).height(50.dp))
-            }
-            Spacer(Modifier.height(26.dp))
-            Text("SYNOPSIS", Modifier.height(26.dp), color = TextSecondary, style = MaterialTheme.typography.titleMedium,
-                letterSpacing = 3.sp)
-            Text(title, Modifier.width(titleWidth), style = titleStyle, color = TextPrimary,
-                maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(22.dp))
-            Row(Modifier.weight(1f)) {
-                Column(Modifier.width(width)) {
-                    for (index in start until end) {
-                        val line = lines[index]
-                        if (index > start && line.gap > 0) {
-                            Box(Modifier.fillMaxWidth().height(with(density) { line.gap.toDp() }), Alignment.Center) {
-                                if (line.divider) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(.22f)))
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth().height(with(density) { step.toDp() }),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (line.credit != null) {
-                                Text(line.credit, Modifier.width(labelWidth), style = labelStyle, color = TextSecondary,
-                                    maxLines = 1, softWrap = false)
-                            }
-                            Text(line.text, style = if (line.credit == null) body else nameStyle, color = TextPrimary,
-                                maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-                if (scrollable) {
-                    Spacer(Modifier.width(24.dp))
-                    Canvas(Modifier.width(3.dp).fillMaxHeight()) {
-                        val thumb = size.height * viewport / contentHeight
-                        val y = if (last == 0) 0f else (size.height - thumb) * start / last
-                        drawLine(Color.White.copy(.25f), Offset.Zero, Offset(0f, size.height), size.width, StrokeCap.Round)
-                        drawLine(CinemaFocus, Offset(0f, y), Offset(0f, y + thumb), size.width, StrokeCap.Round)
-                    }
+        },
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Column(
+            Modifier.width(550.dp).heightIn(min = 448.dp).graphicsLayer {
+                translationX = size.width * .06f * (1f - slide.value)
+            }.background(Color(0xFC161C26), RoundedCornerShape(19.dp)).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(title, color = TextPrimary, fontSize = 31.sp, lineHeight = 34.sp,
+                fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(plot?.takeIf(String::isNotBlank) ?: "Aucun résumé disponible.", color = TextPrimary,
+                    fontSize = 19.sp, lineHeight = 25.sp)
+                listOf("Réalisation" to director, "Distribution" to cast, "Informations" to metadata).forEach { (label, text) ->
+                    if (!text.isNullOrBlank()) Text("$label   $text", color = TextSecondary, fontSize = 19.sp, lineHeight = 25.sp)
                 }
             }
-            if (scrollable) {
-                Row(Modifier.height(46.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.width(16.dp).height(26.dp)) {
-                        fun arrow(y: Float, armY: Float) {
-                            val tip = Offset(center.x, y)
-                            drawLine(TextPrimary, Offset(0f, armY), tip, 2.dp.toPx(), StrokeCap.Round)
-                            drawLine(TextPrimary, Offset(size.width, armY), tip, 2.dp.toPx(), StrokeCap.Round)
-                        }
-                        if (start > 0) arrow(0f, center.y * .67f)
-                        if (start < last) arrow(size.height, center.y * 1.33f)
-                    }
-                    Text("Faire défiler", Modifier.padding(start = 11.dp), color = TextSecondary,
-                        style = MaterialTheme.typography.titleLarge)
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                MovieAction("Fermer", Icons.Rounded.Close, onClose, Modifier.focusRequester(back).focusProperties {
+                    left = FocusRequester.Cancel
+                    right = FocusRequester.Cancel
+                })
+                if (scroll.maxValue > 0) Text("↑ ↓  Faire défiler", color = TextSecondary, fontSize = 17.sp)
             }
         }
     }
