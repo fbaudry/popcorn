@@ -76,6 +76,7 @@ class MediaBrowseDaoTest {
                 plot = "🎞".repeat(55_000),
                 posterUrl = "https://example.test/" + "é".repeat(4_200),
                 containerExtension = "x".repeat(33),
+                genre = "é".repeat(129),
             )
             val movies = (1..650).map { id ->
                 when (id) {
@@ -93,14 +94,14 @@ class MediaBrowseDaoTest {
                 ids += title.id
                 assertNull(title.plot)
                 assertNull(title.posterUrl)
-                assertNull(title.genre)
+                assertEquals(if (title.id == movieFirst.id) "Aventure" else null, title.genre)
                 assertNull(title.rating)
             }
             assertEquals((1..650).toList(), ids)
             assertEquals(listOf(series), store.items(MediaKind.Series).first())
             val lightCatalog = store.items(MediaKind.Movies).first()
             assertEquals(650, lightCatalog.size)
-            assertEquals(movieFirst.copy(posterUrl = null, plot = null, genre = null, rating = null), lightCatalog.first())
+            assertEquals(movieFirst.copy(posterUrl = null, plot = null, rating = null), lightCatalog.first())
             assertEquals("Film à retrouver", lightCatalog.last().name)
             assertNull(lightCatalog.last().containerExtension)
 
