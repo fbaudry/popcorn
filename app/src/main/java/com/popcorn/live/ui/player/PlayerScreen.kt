@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.player
 
+import android.content.Context
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
@@ -121,6 +122,11 @@ class LiveRemoteInputState {
 
 internal enum class PlayerPanel { Hidden, Controls, Zapper, Source, Tracks }
 
+@OptIn(UnstableApi::class)
+internal fun playbackRenderers(context: Context) = DefaultRenderersFactory(context)
+    .setEnableDecoderFallback(true)
+    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+
 internal enum class HiddenPlayerCommand { PreviousChannel, NextChannel, OpenMenu, ToggleVideo }
 
 internal fun hiddenPlayerCommand(key: Key, isLive: Boolean, canZap: Boolean): HiddenPlayerCommand? = when (key) {
@@ -154,9 +160,7 @@ fun PlayerScreen(
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
     val isLive = liveChannelControls != null
     val player = playingPreview ?: remember(content.key) {
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context).setRenderersFactory(renderersFactory)
+        ExoPlayer.Builder(context, playbackRenderers(context))
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
             .build()

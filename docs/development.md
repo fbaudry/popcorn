@@ -4,11 +4,35 @@
 
 - JDK 17.
 - Android SDK with platform tools.
+- macOS or Linux with Bash, Git, curl, tar with xz support, shasum and Make for the Media3 audio extension.
 - Node.js for the webOS port tests and scripts.
 - Network access for first Gradle dependency resolution.
 - Android TV, Fire TV, emulator, or connected device for manual validation.
 
 The Gradle wrapper is pinned in `gradle/wrapper/gradle-wrapper.properties`. Use `./gradlew` instead of a system Gradle install.
+
+## Media3 audio extension
+
+Install the native tools once in the Android SDK used by Gradle.
+
+```bash
+sdkmanager 'ndk;28.2.13676358' 'cmake;3.22.1'
+./gradlew :app:buildFfmpeg
+```
+
+Android builds run this task automatically. The first build and builds after
+cleaning the outputs need network access. The task fetches the official
+[Media3 FFmpeg module](https://github.com/androidx/media/tree/1.10.0/libraries/decoder_ffmpeg)
+and [FFmpeg 6.1.4](https://ffmpeg.org/releases/ffmpeg-6.1.4.tar.xz). It checks
+the Git commit and archive SHA-256 before building. Update the version catalog
+and pins in `scripts/build-ffmpeg.sh` together when upgrading either dependency.
+Keep the CI SDK packages aligned with the catalog.
+
+Generated Java, native libraries and license texts live under
+`app/build/generated/ffmpeg`. The JNI library targets API 23 on armeabi-v7a,
+arm64-v8a, x86 and x86_64. Run `PlayerAudioRendererTest` on a test device to
+verify native priority and MP2 support. For a listening check use a stereo MP2
+sample, switch tracks during playback, seek, resume and compare with native AAC.
 
 ## Setup
 

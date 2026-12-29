@@ -33,6 +33,11 @@ and artwork loading can continue in the background.
 
 `PlaybackViewModel` owns the selected playback item. When it has a value, `MainActivity` renders `PlayerScreen` full-screen instead of a catalog screen.
 
+The full-screen player and live preview share `playbackRenderers`. Media3 tries
+the platform audio renderer first, then its FFmpeg audio extension. Media3 maps
+MPEG audio layers I, II and III to the FFmpeg decoder named `mp3`. This is the
+only decoder enabled in the native build. No FFmpeg video renderer is packaged.
+
 Movie and series catalogs open on demand when entering a section or searching
 across sections. The Home mosaic reads small projections directly from Room.
 `rememberSaveableStateHolder` retains the catalog and side-menu state while

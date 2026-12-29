@@ -47,7 +47,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -56,6 +55,7 @@ import com.popcorn.live.config.LivePreviewMode
 import com.popcorn.live.ui.player.LiveRemoteInputState
 import com.popcorn.live.ui.player.PlaybackUrls
 import com.popcorn.live.ui.player.SelectedPlayback
+import com.popcorn.live.ui.player.playbackRenderers
 import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.OutlineGhost
 import com.popcorn.live.ui.theme.PopcornMotion
@@ -130,8 +130,7 @@ internal fun LiveChannelPreview(
         delay(1_000)
         val firstFrame = CompletableDeferred<Unit>()
         val stopped = CompletableDeferred<Unit>()
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        val player = ExoPlayer.Builder(context, renderers).build()
+        val player = ExoPlayer.Builder(context, playbackRenderers(context)).build()
         val preview = LivePreviewPlayback(request, player, urls, mode)
         player.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
