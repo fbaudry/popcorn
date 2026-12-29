@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
@@ -43,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.MediaCatalogRepository
+import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.config.LivePreviewMode
 import com.popcorn.live.ui.config.ConfigScreen
@@ -67,7 +69,6 @@ import com.popcorn.live.ui.home.HomeCard
 import com.popcorn.live.ui.home.Mood
 import com.popcorn.live.ui.media.MediaBrowseOptions
 import com.popcorn.live.ui.home.homeMedia
-import com.popcorn.live.ui.home.homeStations
 import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.ui.live.ChannelLogoColors
 import com.popcorn.live.ui.live.LiveChannelPreview
@@ -102,9 +103,20 @@ import com.popcorn.live.ui.player.LiveRemoteInputState
 import com.popcorn.live.ui.player.LiveCatalogueOffer
 import com.popcorn.live.ui.player.LiveChannelControls
 import com.popcorn.live.ui.player.LiveZapChannel
+import com.popcorn.live.ui.player.LocalPremiere
 import com.popcorn.live.ui.player.PlaybackViewModel
 import com.popcorn.live.ui.player.PlayerScreen
+import com.popcorn.live.ui.onboarding.PremiereScreen
+import com.popcorn.live.ui.onboarding.PremiereFeedback
+import com.popcorn.live.ui.onboarding.PremiereSession
+import com.popcorn.live.ui.onboarding.premiereSport
+import com.popcorn.live.ui.onboarding.rememberCategoryNames
+import com.popcorn.live.ui.onboarding.rememberPersonalMedia
+import com.popcorn.live.ui.onboarding.rememberPremierePage
+import com.popcorn.live.ui.onboarding.rememberStations
+import com.popcorn.live.ui.onboarding.viewerStations
 import com.popcorn.live.ui.profile.LocalCatalogProfile
+import com.popcorn.live.user.ProfileTheme
 import com.popcorn.live.ui.profile.ProfileHost
 import com.popcorn.live.ui.settings.SettingsScreen
 import com.popcorn.live.ui.settings.UpdateDialog
@@ -177,6 +189,15 @@ class MainActivity : ComponentActivity() {
                             settingsOpen = showSettings,
                         ) { catalog, profilePickerOpen ->
                             if (!startupFinished && profilePickerOpen) return@ProfileHost
+                            val profiles = checkNotNull(LocalCatalogProfile.current)
+                            val premiere = catalog.premiere
+                            LaunchedEffect(catalog) {
+                                if (premiere.selection == null) {
+                                    showSettings = false
+                                    premiere.open(profiles.profile)
+                                }
+                            }
+                            val onboarding = premiere.flow != null || premiere.selection == null
                             CatalogEntry(
                                 sync = sync,
                                 coldStart = coldStartAccount == activeServices.accountKey,
@@ -189,6 +210,7 @@ class MainActivity : ComponentActivity() {
                                 PopcornAppContent(
                                     startup = startup,
                                     navigation = catalog.navigation,
+                                    premiere = premiere,
                                     liveViewModel = catalog.live,
                                     liveState = liveState,
                                     moviesViewModelProvider = { catalog.movies },
@@ -197,24 +219,27 @@ class MainActivity : ComponentActivity() {
                                     playbackViewModel = catalog.playback,
                                     mediaCatalogRepository = catalog.services.mediaCatalogRepository,
                                     library = catalog.library,
-                                    modalOpen = showSettings || (availableUpdate != null && !updateHandled),
+                                    modalOpen = showSettings || onboarding || (availableUpdate != null && !updateHandled),
                                     onOpenSettings = { showSettings = true },
                                     homeUpdate = {
-                                        if (!showSettings && !updateHandled) {
+                                        if (!onboarding && !showSettings && !updateHandled) {
                                             availableUpdate?.let { release ->
                                                 UpdateDialog(container.updates, release) { updateHandled = true }
                                             }
                                         }
                                     },
                                     previewMode = previewMode,
-                                    profilePickerOpen = profilePickerOpen,
+                                    profilePickerOpen = profilePickerOpen || onboarding,
                                 )
                             }
-                            if (showSettings && !profilePickerOpen) {
-                                val profiles = checkNotNull(LocalCatalogProfile.current)
+                            if (showSettings && !profilePickerOpen && !onboarding) {
                                 val popcornCategories by catalog.popcornCategories.collectAsStateWithLifecycle()
                                 SettingsScreen(
                                     onManageProfiles = profiles.open,
+                                    onPremiere = {
+                                        showSettings = false
+                                        premiere.open(profiles.profile, review = true)
+                                    },
                                     profileName = profiles.profile?.name,
                                     popcornCategories = popcornCategories,
                                     onCategoriesChanged = catalog::setPopcornCategories,
@@ -266,6 +291,7 @@ class MainActivity : ComponentActivity() {
 private fun PopcornAppContent(
     navigation: TvNavigation,
     startup: StartupTransition?,
+    premiere: PremiereSession,
     liveViewModel: LiveViewModel,
     liveState: LiveUiState,
     moviesViewModelProvider: () -> MoviesViewModel,
@@ -292,11 +318,16 @@ private fun PopcornAppContent(
             recent = (listOf(id) + recent.filterNot { it == id }).take(8)
         }
     }
-    val homeChannels = remember(liveState.allChannels, liveState.sourcesByStreamId, liveState.lastLiveChannel, recent) {
-        homeStations(liveState.lastLiveChannel, recent, liveState.allChannels, liveState.sourcesByStreamId)
+    val viewer = premiere.selection
+    var opinion by remember(premiere) { mutableStateOf<MediaItem?>(null) }
+    val candidates = rememberStations(liveState, viewer).orEmpty()
+    val homeChannels = remember(liveState.allChannels, liveState.sourcesByStreamId, liveState.lastLiveChannel, recent, viewer?.channels, candidates) {
+        viewerStations(liveState, recent, viewer, candidates)
     }
     val homeContent = remember(mediaCatalogRepository, library) { homeMedia(mediaCatalogRepository, library) }
-    val homeMedia by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
+    val sample by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
+    val categories = rememberCategoryNames(mediaCatalogRepository)
+    val homeMedia = rememberPersonalMedia(sample, viewer, categories)
     var homeWindow by remember { mutableStateOf<Rect?>(null) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
     val sportsPosters by liveViewModel.sportsPosters.collectAsStateWithLifecycle()
@@ -537,12 +568,17 @@ private fun PopcornAppContent(
     }
     val mediaCardLoader = remember(mediaCatalogRepository) { mediaCatalogRepository::item }
     CompositionLocalProvider(
+        LocalPremiere provides viewer,
         LocalCatalogSearch provides openSearch,
         LocalChannelLogoColors provides remember(liveViewModel) { ChannelLogoColors() },
         LocalMediaCardLoader provides mediaCardLoader,
     ) {
     val catalogInput = if (startup != null) Modifier.clearAndSetSemantics { } else Modifier
-    Box(Modifier.fillMaxSize().background(Color.Black).then(catalogInput)) {
+    // Keep the real mosaic laid out while the opaque wizard owns the screen.
+    // Resume drawing on the first frame of the closing fade.
+    Box(Modifier.fillMaxSize().drawWithContent {
+        if (premiere.flow?.leaving != false) drawContent()
+    }.background(Color.Black).then(catalogInput)) {
         // Keep the video surface mounted at the same position in the composition on OK.
         if (activePreview != null) {
             key(activePreview.streamId, homePreview != null || fullscreenPreview != null && atHome) {
@@ -758,6 +794,7 @@ private fun PopcornAppContent(
                         shelfSnapshot?.takeIf { !navigation.search.inDetails && !detailsFromHome && (shelfTitle != null || !active) },
                         library, { moviesViewModelProvider().completedMovies },
                         select = { item ->
+                            premiere.visited(item)
                             val destination = if (item.kind == MediaKind.Movies) AppSection.Movies else AppSection.Series
                             if (destination != selectedSection) mixedDetails = destination
                             if (destination == AppSection.Movies) movieDetailsViewModelProvider().selectMovie(item)
@@ -783,10 +820,12 @@ private fun PopcornAppContent(
                                 startup = startup,
                                 resumes = resumes,
                                 media = homeMedia,
+                                premiereOpen = premiere.flow != null,
+                                onOpinion = if (viewer == null) null else { item -> opinion = item },
                                 loadTicketRuntime = mediaCatalogRepository::ticketRuntime,
                                 visit = homeVisit,
                                 videoReady = homePreview != null && readyPreview?.request == homePreview,
-                                featured = sportsPosters.firstOrNull { it.channel != null },
+                                featured = remember(sportsPosters, viewer) { premiereSport(sportsPosters, viewer) },
                                 channels = homeChannels,
                                 sourcesByStreamId = liveState.sourcesByStreamId,
                                 guides = programmeGuides,
@@ -812,6 +851,7 @@ private fun PopcornAppContent(
                                     onSectionSelected(AppSection.Live)
                                 },
                                 onDetails = { item ->
+                                    premiere.visited(item)
                                     shelfSnapshot = null
                                     if (item.kind == MediaKind.Movies) {
                                         onSectionSelected(AppSection.Movies)
@@ -899,7 +939,7 @@ private fun PopcornAppContent(
                                 browseOptionsAvailable = true,
                                 onRefresh = { moviesViewModel.refresh() },
                                 loadFocusDetails = moviesViewModel::loadFocusDetails,
-                                onItemSelected = movieDetailsViewModel::selectMovie,
+                                onItemSelected = { premiere.visited(it); movieDetailsViewModel.selectMovie(it) },
                                 movieDetailsState = movieDetailsState,
                                 onMoviePlay = { movie, fromBeginning ->
                                     playbackViewModel.selectMovie(
@@ -950,7 +990,7 @@ private fun PopcornAppContent(
                                 browseOptionsAvailable = true,
                                 onRefresh = { seriesViewModel.refresh() },
                                 loadFocusDetails = seriesViewModel::loadFocusDetails,
-                                onItemSelected = seriesViewModel::onSeriesSelected,
+                                onItemSelected = { premiere.visited(it); seriesViewModel.onSeriesSelected(it) },
                                 onFavoriteToggled = seriesViewModel::toggleFavorite,
                                 onResumeSelected = playbackViewModel::selectResume,
                                 onBackFromDetails = {
@@ -1026,6 +1066,7 @@ private fun PopcornAppContent(
                                 }
                             }
                             is ContextualSearchMatch.Media -> {
+                                premiere.visited(entry.item)
                                 if (entry.item.kind == MediaKind.Movies) {
                                     navigation.search.section = AppSection.Movies
                                     movieDetailsViewModelProvider().apply {
@@ -1044,6 +1085,17 @@ private fun PopcornAppContent(
                 )
             }
         }
+    }
+    opinion?.let { item ->
+        if (viewer != null) PremiereFeedback(item, viewer, sample, categories, premiere::save) { opinion = null }
+    }
+    premiere.flow?.let { flow ->
+        val profile = checkNotNull(LocalCatalogProfile.current)
+        val page = rememberPremierePage(flow, liveState, sample, categories)
+        PremiereScreen(flow, page, ready = startup == null, onSave = { result ->
+            profile.update(result.name, ProfileTheme.entries[result.theme])
+            premiere.save(result)
+        }, onExit = premiere::finish)
     }
     }
 }

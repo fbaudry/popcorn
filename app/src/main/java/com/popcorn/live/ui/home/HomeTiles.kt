@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -80,9 +81,14 @@ internal fun HomeButton(
     onClick: () -> Unit,
     zoom: Float = 1.061f,
     pivot: TransformOrigin = TransformOrigin.Center,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.(State<Float>) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val activation = if (onLongClick != null) {
+        Modifier.combinedClickable(role = Role.Button, onClick = onClick,
+            onLongClickLabel = "Pourquoi ce titre ? Donner mon avis", onLongClick = onLongClick)
+    } else Modifier.clickable(role = Role.Button, onClick = onClick)
     val reduced = reducedHomeMotion()
     val scale = animateFloatAsState(
         if (focused && !reduced) zoom else 1f,
@@ -103,7 +109,7 @@ internal fun HomeButton(
                         } else drawRect(Color(0xFFF0F5FF), style = Stroke(edge))
                     }
                 }
-                .clickable(role = Role.Button, onClick = onClick),
+                .then(activation),
             contentAlignment = Alignment.Center,
         ) { content(StillArtwork) }
         return
@@ -115,7 +121,7 @@ internal fun HomeButton(
     Box(
         modifier.onFocusChanged { focused = it.isFocused }.zIndex(if (focused) 1f else 0f)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = pivot }
-            .clickable(role = Role.Button, onClick = onClick),
+            .then(activation),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) { content(drift) }

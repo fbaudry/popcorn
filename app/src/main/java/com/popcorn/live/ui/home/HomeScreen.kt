@@ -83,6 +83,8 @@ internal fun HomeScreen(
     onPlayChannel: (LiveChannel) -> Unit,
     onResume: (PlaybackProgress) -> Unit,
     onDetails: (MediaItem) -> Unit,
+    premiereOpen: Boolean = false,
+    onOpinion: ((MediaItem) -> Unit)? = null,
     onShelfSearch: ((HomeShelf) -> Unit)? = null,
     onBrowseShelf: (HomeShelf, AppSection) -> Unit = { _, section -> onSectionSelected(section) },
     onPreviewBounds: (Rect?) -> Unit = {},
@@ -168,8 +170,9 @@ internal fun HomeScreen(
         return true
     }
     // A real focus change already moved the native focus. Restore only after overlays or layout changes.
-    LaunchedEffect(visible, search?.restoreFocus, open, choosing, navigation) {
-        if (!visible || choosing) return@LaunchedEffect
+    LaunchedEffect(visible, search?.restoreFocus, open, choosing, navigation, premiereOpen) {
+        if (premiereOpen && !open && !choosing) pendingTarget.value = HomeTarget.Broadcast
+        if (!visible || premiereOpen || choosing) return@LaunchedEffect
         if (search?.restoreFocus == true) {
             if (!open) target.value = HomeTarget.Search
             search.onFocusRestored()
@@ -260,6 +263,9 @@ internal fun HomeScreen(
                                         MoodGrid(mood, ::chooseMood)
                                     } else DiscoveryDeck(
                                         ticket, revealed, mood, now, targetModifier,
+                                        onOpinion = if (ticket is HomeCard.Title && onOpinion != null) {
+                                            { onOpinion(ticket.item) }
+                                        } else null,
                                         onTicket = {
                                             when {
                                                 ticket == null -> enter(0)

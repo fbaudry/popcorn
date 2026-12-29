@@ -45,6 +45,7 @@ class HomeRemoteTest {
             HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", null, null, "Comédie", null, null, null, it))
         }
         val events = mutableListOf<String>()
+        val premiere = androidx.compose.runtime.mutableStateOf(false)
         val lookups = mutableListOf<Int>()
         val search = CatalogSearchAction(FocusRequester(), false, {}) { events += "search" }
         fun settle() = looper.idleFor(Duration.ofMillis(380))
@@ -76,7 +77,7 @@ class HomeRemoteTest {
                         HomeScreen(
                             startup = null, resumes = emptyList(), featured = null, channels = channels,
                             sourcesByStreamId = emptyMap(), guides = emptyMap(), now = 0L,
-                            visible = true, media = HomeMedia(movies), visit = 0, videoReady = false,
+                            visible = !premiere.value, premiereOpen = premiere.value, media = HomeMedia(movies), visit = 0, videoReady = false,
                             onOpenGuide = { events += "guide" }, onSectionSelected = { events += it.name },
                             onOpenSettings = { events += "settings" }, onPlayChannel = { events += "live${it.streamId}" },
                             onResume = {}, onDetails = { events += "film${it.id}" },
@@ -89,6 +90,12 @@ class HomeRemoteTest {
             controller.windowFocusChanged(true)
             settle()
             assertEquals(emptyList<Int>(), lookups)
+            // Closing the wizard must land on the live tile even when a heading held focus.
+            press(KEYCODE_DPAD_UP, KEYCODE_DPAD_LEFT)
+            premiere.value = true
+            settle()
+            premiere.value = false
+            settle()
             press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_LEFT)
             assertEquals(emptyList<Int>(), lookups)
             press(KEYCODE_DPAD_CENTER)

@@ -79,7 +79,7 @@ internal fun HomeMedia.withTicketRuntimes(
     fun List<HomeCard.Title>.timed() = map { card ->
         durations[card.key]?.let { card.copy(durationMillis = it) } ?: card
     }
-    return HomeMedia(movies.timed(), series.timed(), favorites.timed())
+    return HomeMedia(movies.timed(), series.timed(), favorites.timed(), mixed.timed())
 }
 
 internal fun HomeMedia.underMinutes(

@@ -77,6 +77,7 @@ internal fun ColumnScope.DiscoveryDeck(
     now: Long,
     target: TargetModifier,
     onTicket: () -> Unit,
+    onOpinion: (() -> Unit)?,
     onChoose: () -> Unit,
     onSwap: () -> Unit,
 ) {
@@ -93,6 +94,7 @@ internal fun ColumnScope.DiscoveryDeck(
     }
     val clue = when {
         mood != Mood.Any -> mood.label
+        revealed && onOpinion != null -> "OK maintenu · Pourquoi ce titre ?"
         revealed -> genre ?: "À découvrir"
         else -> "Séance mystère"
     }
@@ -109,7 +111,7 @@ internal fun ColumnScope.DiscoveryDeck(
         cover.animateTo(1f, if (revealed) tween(570, easing = RevealEase) else tween(400, easing = MoodEase))
     }
     LaunchedEffect(title) { title.animateTo(1f, tween(460, easing = LinearOutSlowInEasing)) }
-    HomeButton(target(HomeTarget.Ticket).fillMaxWidth().weight(1f), onTicket, zoom = 1.052f) { drift ->
+    HomeButton(target(HomeTarget.Ticket).fillMaxWidth().weight(1f), onTicket, zoom = 1.052f, onLongClick = onOpinion) { drift ->
         Column(Modifier.fillMaxSize().background(TileBase)) {
             Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                 val image = if (revealed) ticket?.image ?: mood.artwork else mood.artwork

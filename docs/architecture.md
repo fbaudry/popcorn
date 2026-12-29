@@ -19,8 +19,12 @@ has its own library repository, filters, search drafts and navigation state.
 
 After profile selection, the splash covers the catalog while Live reads Room and
 checks for a refresh. Once Live has a displayable result, including an empty
-catalog or a refresh error, the splash fades to **Accueil**. Film and series sync
-and artwork loading can continue in the background.
+catalog or a refresh error, the splash fades to [Première séance](premiere-seance.md)
+for an unconfigured profile, or to **Accueil**. Film and series sync and artwork
+loading can continue in the background. Each catalog session owns a
+`PremiereSession`. An unfinished draft stays in memory. Confirmed preferences
+are stored per account and library owner. The opaque overlay suppresses drawing
+of the mosaic until its closing fade, while retaining layout and navigation state.
 
 `PopcornAppContent` switches between four sections:
 
@@ -87,6 +91,7 @@ chaîne retrouvée dans le catalogue du compte.
 - `ui.live`: live TV state, ViewModel, channels, programmes and guide.
 - `ui.media`: movie/series state, ViewModel, and shared catalog screen.
 - `ui.player`: Media3 playback screen and playback selection logic.
+- `ui.onboarding` handles profile setup, local ranking and feedback.
 - `ui.profile`: profile selection, switching and history attribution.
 - `ui.navigation`: app section and catalog menu models.
 - `ui.components`: reusable UI components.

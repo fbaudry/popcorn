@@ -195,6 +195,19 @@ fun PlayerScreen(
     }
     BackHandler(onBack = handleBack)
 
+    val viewer = LocalPremiere.current
+    // Resolve once per playback. A manual selection takes precedence over the next manifest update.
+    var appliedProfile by remember(player, content.key) { mutableStateOf(false) }
+    LaunchedEffect(player, content.key) {
+        if (viewer != null) player.setPremiereQuality(viewer.prefs[5])
+    }
+    LaunchedEffect(player, content.key, trackSelection.audio.isNotEmpty()) {
+        if (viewer != null && !appliedProfile && trackSelection.audio.isNotEmpty()) {
+            appliedProfile = true
+            if (player.applyPremiereAudio(trackSelection, viewer.prefs)) remoteInput.panel = PlayerPanel.Tracks
+        }
+    }
+
     // These callbacks belong to this playback session, including its final disposal write.
     DisposableEffect(player, urls) {
         val resume = if (!isLive && startPositionMillis > 0L) PendingResume(startPositionMillis) else null

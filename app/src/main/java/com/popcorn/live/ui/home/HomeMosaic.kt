@@ -38,9 +38,8 @@ internal data class HomeMedia(
     val movies: List<HomeCard.Title> = emptyList(),
     val series: List<HomeCard.Title> = emptyList(),
     val favorites: List<HomeCard.Title> = emptyList(),
-) {
-    val mixed = interleave(movies, series)
-}
+    val mixed: List<HomeCard.Title> = interleave(movies, series),
+)
 
 private fun <T> interleave(first: List<T>, second: List<T>) = buildList {
     repeat(maxOf(first.size, second.size)) { index ->

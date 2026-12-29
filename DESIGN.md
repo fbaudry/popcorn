@@ -216,3 +216,11 @@ delivery on the device.
 
 [mosaic]: https://github.com/fbaudry/popcorn/compare/c04d43f4830e5e2ce336d96ed14c35752f5a96b1...9180bb46d4c4d23489225b39299d9ca70a474a31
 [motion]: https://github.com/fbaudry/popcorn/blob/9180bb46d4c4d23489225b39299d9ca70a474a31/docs/home-motion.md
+
+## Première séance
+
+Use a 1280 × 720 reference canvas, about 60 units of horizontal inset and the existing brand and Geist typography. Keep the primary action on the right, the back action on the left and the current step visible above the cards. A thin light outline marks focus independently of the selected state. D-pad navigation uses the controls’ layout bounds so zoom cannot change the next target.
+
+Keep the outgoing page for 270 ms. Stagger incoming cards by at most 305 ms in total. Reverse the direction on Back. The final ticket unfolds before the eight-second credits. With motion disabled, show a static 1.8-second credit. Allow skipping and fade into the real mosaic. See [Première séance](docs/premiere-seance.md) for the controls and persistence rules.
+
+After setup, focus the live tile. Reuse the six sport illustrations within the session. On API 29 and earlier, let the subtle background particles settle after 1.6 seconds on the choice grids. The welcome screen and ticket retain continuous motion when system animation is enabled.
