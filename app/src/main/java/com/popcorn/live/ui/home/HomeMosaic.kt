@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.home
 
+import androidx.compose.ui.geometry.Rect
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.MediaCatalogRepository
@@ -77,6 +78,7 @@ internal enum class Mood(val label: String, private vararg val genres: String) {
     Laugh("Rire", "comédie", "comed", "humour"),
     Thrill("Frissonner", "action", "policier", "thriller", "crime", "myst", "horreur", "horror", "suspense"),
     Feel("M’émouvoir", "dram", "romance", "famill", "family", "romant"),
+    Short("30 min max"),
     Any("Surprends-moi");
 
     val genreAliases = genres.toList()
@@ -84,12 +86,15 @@ internal enum class Mood(val label: String, private vararg val genres: String) {
     fun matches(item: MediaItem) = this == Any || genreAliases.any { item.genre?.contains(it, ignoreCase = true) == true }
 }
 
+internal val pairMoods = listOf(Mood.Escape, Mood.Laugh, Mood.Thrill, Mood.Feel)
+internal val ticketMoods = listOf(Mood.Escape, Mood.Laugh, Mood.Thrill, Mood.Short, Mood.Any)
+
 internal fun List<HomeCard.Title>.suggestions(first: Mood, second: Mood = Mood.Any): List<HomeCard.Title> {
     val byScore = groupBy { card -> listOf(first, second).count { it.matches(card.item) } }
     return byScore[2] ?: byScore[1].takeIf { second != Mood.Any } ?: this
 }
 
-internal fun HomeMedia.mosaic(visit: Int, ticket: HomeCard.Title?): List<HomeCard.Title> {
+internal fun HomeMedia.mosaic(visit: Int, ticket: HomeCard?): List<HomeCard.Title> {
     if (mixed.isEmpty()) return emptyList()
     val counts = listOf(2, 3, 4, 2, 1, 3, 2, 4)
     val pool = mixed.filterNot { it.title == ticket?.title }.ifEmpty { mixed }
@@ -102,7 +107,14 @@ internal data class HomeShelf(
     val section: AppSection = AppSection.Home,
     val menu: String = CatalogMenuIds.ALL,
     val mood: Mood = Mood.Any,
-)
+    // Catalog shortcuts keep using the paged provider. Curated selections retain their exact order.
+    val collection: List<HomeCard> = emptyList(),
+    val origin: Rect? = null,
+    val discover: Boolean = false,
+    val paired: Boolean = false,
+) {
+    val id = if (cards.firstOrNull() == HomeCard.Pairing) "duo" else title
+}
 
 internal fun homeShelves(
     discover: Boolean,
@@ -118,27 +130,47 @@ internal fun homeShelves(
         mixed: Boolean = false,
         menu: String = CatalogMenuIds.ALL,
         genre: Mood = Mood.Any,
+        paged: Boolean = false,
     ) {
         if (cards.isNotEmpty()) add(HomeShelf(
-            title, cards.take(8) + HomeCard.More(section),
+            title, cards.take(if (cards.first() == HomeCard.Pairing) 9 else 8) + HomeCard.More(section),
             if (mixed) AppSection.Home else section, menu, genre,
+            if (paged) emptyList() else cards.filter { it is HomeCard.Title || it is HomeCard.Resume },
+            discover = discover,
+            paired = pair != null && cards.first() == HomeCard.Pairing,
         ))
     }
     if (discover) {
-        val choices = media.movies.ifEmpty { media.series }
-        val picks = pair?.let { choices.suggestions(it.first, it.second) } ?: choices
-        val title = when {
-            pair == null -> "À deux · Deux envies, un film"
-            picks.firstOrNull()?.item?.let { pair.first.matches(it) && pair.second.matches(it) } == true ->
-                "À deux · " + listOf(pair.first.label, pair.second.label).distinct().joinToString(" + ")
-            else -> "À deux · Les idées les plus proches"
-        }
-        if (picks.isNotEmpty()) shelf(title, listOf(HomeCard.Pairing) + picks, picks.first().section)
-        val matching = media.mixed.filter { mood.matches(it.item) }
-        shelf(if (mood == Mood.Any) "À découvrir" else mood.label, matching, matching.firstOrNull()?.section ?: AppSection.Movies, mixed = true, genre = mood)
-        for (genre in Mood.entries.filter { it != Mood.Any && it != mood }) {
-            val titles = media.mixed.filter { genre.matches(it.item) }
-            shelf(genre.label, titles, titles.firstOrNull()?.section ?: AppSection.Movies, mixed = true, genre = genre)
+        val short = media.underMinutes(MediaKind.Series, 30, previous)
+        if (mood == Mood.Short) {
+            for ((low, high) in listOf(0 to 25, 25 to 28, 28 to 30)) {
+                val episodes = short.filter { it.runtime()!! in (low * MINUTE_MS + 1)..(high * MINUTE_MS) }
+                val name = if (low == 0) "Épisodes en 25 min maxi" else "Épisodes de ${low + 1} à $high min"
+                shelf(name, episodes, AppSection.Series)
+            }
+        } else {
+            if (mood != Mood.Any) {
+                val selected = media.mixed.filter { mood.matches(it.item) }
+                shelf("${mood.label} maintenant", selected, selected.firstOrNull()?.section ?: AppSection.Movies,
+                    mixed = true, genre = mood)
+            }
+            val choices = media.movies.ifEmpty { media.series }
+            val picks = pair?.let { choices.suggestions(it.first, it.second) } ?: choices
+            val title = when {
+                pair == null && media.movies.isEmpty() -> "À deux · Deux envies, une série"
+                pair == null -> "À deux · Deux envies, un film"
+                picks.firstOrNull()?.item?.let { pair.first.matches(it) && pair.second.matches(it) } == true ->
+                    "À deux · " + listOf(pair.first.label, pair.second.label).distinct().joinToString(" + ")
+                else -> "À deux · Les idées les plus proches"
+            }
+            if (picks.isNotEmpty()) shelf(title, listOf(HomeCard.Pairing) + picks, picks.first().section)
+            shelf("Un épisode en 30 min maxi", short, AppSection.Series)
+            shelf("Des films en 90 min maxi", media.underMinutes(MediaKind.Movies, 90, previous), AppSection.Movies)
+            if (mood == Mood.Any) shelf("À découvrir", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies, mixed = true)
+            for (genre in pairMoods.filter { it != mood }) {
+                val titles = media.mixed.filter { genre.matches(it.item) }
+                shelf(genre.label, titles, titles.firstOrNull()?.section ?: AppSection.Movies, mixed = true, genre = genre)
+            }
         }
     } else {
         val resumes = previous.filterIsInstance<HomeCard.Resume>()
@@ -146,9 +178,9 @@ internal fun homeShelves(
         shelf("Reprendre", resumes, if (firstMovie) AppSection.Movies else AppSection.Series, mixed = true, menu = CatalogMenuIds.RESUME)
         shelf("À l’affiche", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies, mixed = true)
     }
-    shelf("Films à découvrir", media.movies, AppSection.Movies)
-    shelf("Séries du moment", media.series, AppSection.Series)
+    shelf("Films à découvrir", media.movies, AppSection.Movies, paged = true)
+    shelf("Séries du moment", media.series, AppSection.Series, paged = true)
     shelf("Ma liste", media.favorites, media.favorites.firstOrNull()?.section ?: AppSection.Movies, mixed = true, menu = CatalogMenuIds.FAVORITES)
     shelf("Sport à la une", previous.filterIsInstance<HomeCard.Channel>().filter { it.sport != null }, AppSection.Live)
-    add(HomeShelf("Catalogues", listOf(HomeCard.More(AppSection.Movies), HomeCard.More(AppSection.Series), HomeCard.Browse)))
+    add(HomeShelf("Catalogues", listOf(HomeCard.More(AppSection.Movies), HomeCard.More(AppSection.Series), HomeCard.Browse), discover = discover))
 }

@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w960dp-h540dp-land-mdpi")
+@Config(sdk = [28, 35], qualifiers = "w960dp-h540dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeRemoteTest {
     @Test
@@ -45,6 +45,7 @@ class HomeRemoteTest {
             HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", null, null, "Comédie", null, null, null, it))
         }
         val events = mutableListOf<String>()
+        val lookups = mutableListOf<Int>()
         val search = CatalogSearchAction(FocusRequester(), false, {}) { events += "search" }
         fun settle() = looper.idleFor(Duration.ofMillis(380))
         // Robolectric attaches newly measured rows on the first draw after each transition.
@@ -80,13 +81,18 @@ class HomeRemoteTest {
                             onOpenSettings = { events += "settings" }, onPlayChannel = { events += "live${it.streamId}" },
                             onResume = {}, onDetails = { events += "film${it.id}" },
                             onShelfSearch = { events += "shelf/${it.title}" },
+                            loadTicketRuntime = { item -> lookups += item.id; 89 * MINUTE_MS },
                         )
                     }
                 }
             }
             controller.windowFocusChanged(true)
             settle()
-            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_CENTER)
+            assertEquals(emptyList<Int>(), lookups)
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_LEFT)
+            assertEquals(emptyList<Int>(), lookups)
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals(listOf(1), lookups)
             assertEquals(listOf("live1"), events)
             press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
             assertEquals(listOf("live1", "film1", "live2"), events)
@@ -114,9 +120,45 @@ class HomeRemoteTest {
             draw()
             press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_CENTER)
             assertEquals("film5", events.last())
+            // The previous shelf and its trailing tile are restored, independently from the first shelf.
+            press(KEYCODE_DPAD_UP, KEYCODE_DPAD_CENTER)
+            draw()
+            holdUp()
+            assertEquals("shelf/Films à découvrir", events.last())
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals("Movies", events.last())
+            press(KEYCODE_DPAD_UP, KEYCODE_DPAD_CENTER)
+            assertEquals("film1", events.last())
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
             activity.onBackPressedDispatcher.onBackPressed()
             settle()
             assertEquals("live1", events.last())
+            // The inline mood picker stays in the left column. Back restores its launcher.
+            press(KEYCODE_DPAD_LEFT, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_DOWN)
+            press(KEYCODE_DPAD_CENTER)
+            settle()
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            draw()
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_CENTER)
+            assertEquals("film1", events.last())
+            assertEquals(listOf(1), lookups)
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_DOWN)
+            draw()
+            holdUp()
+            assertEquals("shelf/Rire maintenant", events.last())
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            draw()
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals("film1", events.last())
+            press(KEYCODE_DPAD_DOWN)
+            holdUp()
+            assertEquals("shelf/Des films en 90 min maxi", events.last())
         } finally {
             controller.pause().stop().destroy()
             settle()

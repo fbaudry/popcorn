@@ -58,8 +58,8 @@ class HomeMosaicTest {
         val media = HomeMedia((0..25).map { title(it, "Action") }, listOf(title(45, kind = MediaKind.Series)))
         val shelves = homeShelves(true, media, emptyList(), Mood.Any, null)
         assertEquals(HomeCard.Pairing, shelves.first().cards.first())
-        assertEquals(9, shelves.first().cards.size)
-        assertTrue(shelves.dropLast(1).all { it.cards.size <= 9 && it.cards.last() is HomeCard.More })
+        assertEquals(10, shelves.first().cards.size)
+        assertTrue(shelves.drop(1).dropLast(1).all { it.cards.size <= 9 && it.cards.last() is HomeCard.More })
         val series = shelves.single { it.title == "Séries du moment" }
         assertEquals(HomeCard.More(AppSection.Series), series.cards.last())
         val fallback = homeShelves(false, HomeMedia(), emptyList(), Mood.Any, null).single().cards
