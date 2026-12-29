@@ -27,6 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
@@ -54,6 +57,10 @@ import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.SearchFocusArea
 import com.popcorn.live.ui.components.rememberCatalogSearchFocusState
 import com.popcorn.live.ui.home.HomeScreen
+import com.popcorn.live.ui.home.HomeMedia
+import com.popcorn.live.ui.home.homeMedia
+import com.popcorn.live.ui.home.homeStations
+import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.ui.live.ChannelLogoColors
 import com.popcorn.live.ui.live.LiveChannelPreview
 import com.popcorn.live.ui.live.LivePreviewPlayback
@@ -182,6 +189,8 @@ class MainActivity : ComponentActivity() {
                                     seriesViewModelProvider = { catalog.series },
                                     playbackViewModel = catalog.playback,
                                     mediaCatalogRepository = catalog.services.mediaCatalogRepository,
+                                    library = catalog.library,
+                                    modalOpen = showSettings || (availableUpdate != null && !updateHandled),
                                     onOpenSettings = { showSettings = true },
                                     homeUpdate = {
                                         if (!showSettings && !updateHandled) {
@@ -256,6 +265,8 @@ private fun PopcornAppContent(
     seriesViewModelProvider: () -> SeriesViewModel,
     playbackViewModel: PlaybackViewModel,
     mediaCatalogRepository: MediaCatalogRepository,
+    library: UserLibraryRepository,
+    modalOpen: Boolean,
     onOpenSettings: () -> Unit,
     homeUpdate: @Composable () -> Unit,
     previewMode: LivePreviewMode,
@@ -263,6 +274,21 @@ private fun PopcornAppContent(
 ) {
     var selectedSection by rememberSaveable { mutableStateOf(AppSection.Home) }
     val catalogStates = rememberSaveableStateHolder()
+    var openGuideRequested by rememberSaveable { mutableStateOf(false) }
+    var detailsFromHome by rememberSaveable { mutableStateOf(false) }
+    var homeVisit by rememberSaveable { mutableIntStateOf(0) }
+    var recent by remember { mutableStateOf(emptyList<Int>()) }
+    LaunchedEffect(liveState.lastLiveChannel) {
+        liveState.lastLiveChannel?.streamId?.let { id ->
+            recent = (listOf(id) + recent.filterNot { it == id }).take(8)
+        }
+    }
+    val homeChannels = remember(liveState.allChannels, liveState.sourcesByStreamId, liveState.lastLiveChannel, recent) {
+        homeStations(liveState.lastLiveChannel, recent, liveState.allChannels, liveState.sourcesByStreamId)
+    }
+    val homeContent = remember(mediaCatalogRepository, library) { homeMedia(mediaCatalogRepository, library) }
+    val homeMedia by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
     val sportsPosters by liveViewModel.sportsPosters.collectAsStateWithLifecycle()
     val playback by playbackViewModel.selectedPlayback.collectAsStateWithLifecycle()
@@ -343,6 +369,9 @@ private fun PopcornAppContent(
     val onSectionSelected: (AppSection) -> Unit = selectTab@{ section ->
         if (section == selectedSection) return@selectTab
         val previousSection = selectedSection
+        if (section == AppSection.Home && !detailsFromHome) homeVisit++
+        if (section != AppSection.Live) openGuideRequested = false
+        detailsFromHome = false
         previewRequest = null
         selectedSection = section
         catalogueOpenedFromLive = false
@@ -362,8 +391,10 @@ private fun PopcornAppContent(
             searchSection == null && !profilePickerOpen && !catalogueOpenedFromLive,
     ) { onSectionSelected(AppSection.Home) }
 
-    val returnToLiveAfterDetails: () -> Unit = {
-        if (catalogueOpenedFromLive) {
+    val returnAfterDetails: () -> Unit = {
+        if (detailsFromHome) {
+            onSectionSelected(AppSection.Home)
+        } else if (catalogueOpenedFromLive) {
             catalogueOpenedFromLive = false
             selectedSection = liveOriginSection
             playbackViewModel.restoreLivePlayback()
@@ -375,13 +406,23 @@ private fun PopcornAppContent(
     val fullscreenPreview = readyPreview?.takeIf {
         selectedPlayback != null && it.fullscreenKey == selectedPlayback.content.key
     }
+    // The muted Home background and Live previews share one native player and one decoder.
+    val backgroundId = homeChannels.firstOrNull()?.streamId
+    val homePreview = if (
+        displayedSection == AppSection.Home && startup == null && !searchVisible && !profilePickerOpen &&
+        !modalOpen && previewMode != LivePreviewMode.Off && backgroundId != null && viewport.width > 0 &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && readyPreview?.fullscreenKey == null
+    ) {
+        val frame = Rect(0f, 0f, viewport.width.toFloat(), viewport.height.toFloat())
+        LivePreviewRequest(backgroundId, "", frame, frame)
+    } else null
     val activePreview = if (selectedPlayback != null) {
         fullscreenPreview?.request
     } else {
         // The click marks the player before Compose observes the new playback selection.
         readyPreview?.takeIf {
             it.fullscreenKey != null && it.fullscreenKey == playbackViewModel.selectedPlayback.value?.content?.key
-        }?.request ?: previewRequest.takeIf {
+        }?.request ?: homePreview ?: previewRequest.takeIf {
             selectedSection == AppSection.Live && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
         }
     }
@@ -392,14 +433,19 @@ private fun PopcornAppContent(
         LocalMediaCardLoader provides mediaCardLoader,
     ) {
     val catalogInput = if (startup != null) Modifier.clearAndSetSemantics { } else Modifier
-    Box(Modifier.fillMaxSize().background(Color.Black).then(catalogInput)) {
+    Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }.background(Color.Black).then(catalogInput)) {
         // Keep the video surface mounted at the same position in the composition on OK.
         if (activePreview != null) {
-            key(activePreview.streamId) {
+            key(activePreview.streamId, displayedSection == AppSection.Home) {
                 LiveChannelPreview(
                     request = activePreview,
                     urls = playbackViewModel.liveUrlsFor(activePreview.streamId),
-                    mode = fullscreenPreview?.mode ?: previewMode,
+                    mode = when {
+                        fullscreenPreview != null -> fullscreenPreview.mode
+                        homePreview != null -> LivePreviewMode.Muted
+                        readyPreview?.fullscreenKey != null -> readyPreview?.mode ?: previewMode
+                        else -> previewMode
+                    },
                     fullscreen = fullscreenPreview != null,
                     remoteInput = liveRemoteInput,
                     onReadyChanged = { preview, isReady ->
@@ -407,7 +453,11 @@ private fun PopcornAppContent(
                         else if (readyPreview === preview) readyPreview = null
                     },
                     onFullscreenReached = {},
-                    modifier = Modifier.zIndex(if (fullscreenPreview == null) 1f else 0f),
+                    modifier = Modifier.zIndex(when {
+                        fullscreenPreview != null -> 0f
+                        homePreview != null -> -2f
+                        else -> 1f
+                    }),
                 )
             }
         }
@@ -504,7 +554,10 @@ private fun PopcornAppContent(
                     content = selectedPlayback.content,
                     urls = selectedPlayback.urls,
                     playingPreview = fullscreenPreview?.player,
-                    onBack = playbackViewModel::closePlayback,
+                    onBack = {
+                        if (selectedSection == AppSection.Home && searchSection == null) homeVisit++
+                        playbackViewModel.closePlayback()
+                    },
                     liveRemoteInputState = liveRemoteInput,
                     liveChannelControls = liveChannelControls,
                     startPositionMillis = selectedPlayback.startPositionMillis,
@@ -562,30 +615,42 @@ private fun PopcornAppContent(
                         val ready = active && (startup == null || !liveState.isInitialCatalogLoading)
                         if (ready) LaunchedEffect(liveViewModel) { liveViewModel.refreshSportsWhileVisible() }
                         val resumes by playbackViewModel.homeResumes.collectAsStateWithLifecycle(initialValue = null)
-                        val last = liveState.lastLiveChannel
-                        val homeChannels = remember(liveState.visibleChannels, liveState.sourcesByStreamId, last) {
-                            val lastGroup = liveState.sourcesByStreamId[last?.streamId].orEmpty()
-                            liveState.visibleChannels.asSequence()
-                                .filterNot { it.streamId == last?.streamId }
-                                .filterNot { channel -> lastGroup.any { it.channel.streamId == channel.streamId } }
-                                .distinctBy { liveState.sourcesByStreamId[it.streamId]?.firstOrNull()?.channel?.streamId ?: it.streamId }
-                                .take(4).toList()
-                        }
-                        val streamIds = listOfNotNull(last?.streamId) + homeChannels.map { it.streamId }
+                        val streamIds = homeChannels.map { it.streamId }
                         if (ready) LaunchedEffect(streamIds) { liveViewModel.loadProgrammeWindow(streamIds) }
                         HomeScreen(
                             startup = startup,
                             resumes = resumes,
-                            lastChannel = liveState.lastLiveChannel,
+                            media = homeMedia,
+                            visit = homeVisit,
+                            videoReady = homePreview != null && readyPreview?.request == homePreview,
                             featured = sportsPosters.firstOrNull { it.channel != null },
                             channels = homeChannels,
                             sourcesByStreamId = liveState.sourcesByStreamId,
                             guides = programmeGuides,
                             now = rememberProgrammeClock(null),
-                            visible = ready && selectedPlayback == null,
+                            visible = ready && selectedPlayback == null && !modalOpen && !profilePickerOpen && !searchVisible,
+                            onOpenGuide = {
+                                openGuideRequested = true
+                                onSectionSelected(AppSection.Live)
+                            },
+                            onDetails = { item ->
+                                if (item.kind == MediaKind.Movies) {
+                                    onSectionSelected(AppSection.Movies)
+                                    movieDetailsViewModelProvider().selectMovie(item)
+                                } else {
+                                    onSectionSelected(AppSection.Series)
+                                    seriesViewModelProvider().onSeriesSelected(item)
+                                }
+                                detailsFromHome = true
+                            },
                             onSectionSelected = onSectionSelected,
                             onOpenSettings = onOpenSettings,
-                            onPlayChannel = { startLive(it) },
+                            onPlayChannel = { channel ->
+                                startLive(channel, global = true)
+                                if (homePreview?.streamId == channel.streamId) {
+                                    playbackViewModel.selectedPlayback.value?.let { readyPreview?.promote(it) }
+                                }
+                            },
                             onResume = playbackViewModel::selectResume,
                         )
                         if (active && startup == null && !profilePickerOpen && !searchVisible && selectedPlayback == null) {
@@ -652,7 +717,7 @@ private fun PopcornAppContent(
                             onBackFromDetails = {
                                 movieDetailsViewModel.clearSelection()
                                 searchInDetails = false
-                                returnToLiveAfterDetails()
+                                returnAfterDetails()
                             },
                             onRetryMovieDetails = movieDetailsViewModel::retry,
                             onEpisodeSelected = { _, _, _ -> },
@@ -683,7 +748,7 @@ private fun PopcornAppContent(
                             onBackFromDetails = {
                                 seriesViewModel.clearSeriesSelection()
                                 searchInDetails = false
-                                returnToLiveAfterDetails()
+                                returnAfterDetails()
                             },
                             onSeasonSelected = seriesViewModel::onSeasonSelected,
                             onWatchedChanged = seriesViewModel::setEpisodeWatched,
