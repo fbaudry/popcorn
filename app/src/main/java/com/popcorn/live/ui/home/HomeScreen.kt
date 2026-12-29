@@ -207,7 +207,8 @@ internal fun HomeScreen(
     val travel = rememberHomeTravel(open)
     val motion = rememberUpdatedState(onPreviewBounds)
     val preview = visible && !open && channels.isNotEmpty()
-    val canWatch = videoReady && preview
+    // Let the player prepare on return, but uncover its fixed surface only when the tile has arrived.
+    val canWatch = videoReady && preview && travel.decksAligned
     BoxWithConstraints(Modifier.fillMaxSize().catalogSearchShortcut(
         enabled = visible && startup == null && !choosing, onOpen = searchShelf,
     )) {

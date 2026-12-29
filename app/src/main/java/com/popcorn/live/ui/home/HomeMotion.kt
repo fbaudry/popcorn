@@ -52,6 +52,7 @@ private val TravelEase = CubicBezierEasing(.39f, 0f, .50f, 1f)
 internal class HomeTravel(private val elapsed: State<Float>) {
     private val decksVisible = derivedStateOf { elapsed.value < 1f }
     private val rowsVisible = derivedStateOf { elapsed.value > 0f }
+    val decksAligned get() = !rowsVisible.value
 
     fun layer(part: HomeLayer) = Modifier.drawWithContent {
         val visible = if (part == HomeLayer.Decks || part == HomeLayer.Peek) decksVisible else rowsVisible
@@ -88,11 +89,11 @@ internal fun reducedHomeMotion() = rememberCoroutineScope().coroutineContext[Mot
 @Composable
 internal fun rememberHomeTravel(open: Boolean): HomeTravel {
     val target = if (open) 1f else 0f
-    val time = remember { Animatable(target) }
     val reduced = reducedHomeMotion()
-    LaunchedEffect(open, reduced) {
-        if (reduced) time.snapTo(target)
-        else time.animateTo(target, tween((555 * abs(target - time.value)).roundToInt(), easing = LinearEasing))
+    // With animations disabled both the decks and their video mask must switch in the same frame.
+    val time = remember(if (reduced) target else null) { Animatable(target) }
+    if (!reduced) LaunchedEffect(open) {
+        time.animateTo(target, tween((555 * abs(target - time.value)).roundToInt(), easing = LinearEasing))
     }
-    return remember { HomeTravel(time.asState()) }
+    return remember(time) { HomeTravel(time.asState()) }
 }
