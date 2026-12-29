@@ -6,6 +6,21 @@ import org.junit.Test
 
 class LiveChannelOrganizationTest {
     @Test
+    fun recognizesCountryLabelsAcrossLayoutsWithoutUsingAChannelNameOrLanguage() {
+        val categories = listOf("France", "[BE] TV", "TV · Suisse", "Québec", "Luxembourg | HD", "CH / FR", "Ça tourne", "001")
+            .mapIndexed { i, name -> LiveCategory(i.toString(), name, i) }
+        val channels = categories.map { channel(it.sortOrder + 1, "France", it.id).copy(popcornLanguage = "fra") }
+        val organization = LiveChannelOrganization(categories, channels)
+
+        assertEquals(
+            listOf(LiveCountry.FR, LiveCountry.BE, LiveCountry.CH, LiveCountry.CA, LiveCountry.LU, null, null, null),
+            categories.map { organization.country(it.id) },
+        )
+        assertEquals(channels, organization.allChannels)
+        assertEquals(listOf(4), organization.channelsByCountry[LiveCountry.CA]?.map { it.streamId })
+    }
+
+    @Test
     fun keepsFirstAppearanceOrderButUsesHdAsDefaultAndPreservesEveryVariant() {
         val organization = LiveChannelOrganization(
             categories = listOf(

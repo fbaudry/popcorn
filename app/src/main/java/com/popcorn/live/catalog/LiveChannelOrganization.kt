@@ -1,25 +1,54 @@
 package com.popcorn.live.catalog
 
+// Only unambiguous geographical labels can promote a bouquet. A country says nothing about audio.
+internal enum class LiveCountry(val title: String, vararg val names: String) {
+    FR("France", "france"),
+    BE("Belgique", "belgique", "belgium", "belgie"),
+    CH("Suisse", "suisse", "switzerland", "schweiz", "svizzera", "sw"),
+    CA("Canada", "canada", "quebec"),
+    LU("Luxembourg", "luxembourg", "luxemburg");
+
+    companion object {
+        private val separator = Regex("""[^\p{L}\p{N}]+""")
+        private val labels = buildMap {
+            for (country in LiveCountry.entries) {
+                put(country.name.lowercase(), country)
+                for (name in country.names) put(name, country)
+            }
+        }
+
+        fun fromLabel(name: String): LiveCountry? {
+            val tokens = name.lowercase().split(separator)
+            val matches = tokens.mapNotNull { token ->
+                // Keep short codes literal. Accents in ordinary words such as “ça” are meaningful.
+                labels[if (token.length <= 2) token else CatalogSearchQuery.normalize(token)]
+            }
+            return matches.distinct().singleOrNull()
+        }
+    }
+}
+
 internal class LiveChannelOrganization(
     categories: List<LiveCategory>,
     channels: List<LiveChannel>,
 ) {
     private val categoryKinds = categories.associate { it.id to categoryKind(it.name) }
     private val categoryNames = categories.associate { it.id to CatalogSearchQuery.normalize(it.name) }
-    private val frenchCategoryIds = categoryNames.filterValues {
-        it == "fr" || it.startsWith("fr ") || it == "france" || it.startsWith("france ")
-    }.keys
+    private val countries = categories.filter { it.id.isNotBlank() }
+        .associate { it.id to LiveCountry.fromLabel(it.name) }
+
+    fun country(categoryId: String?): LiveCountry? = countries[categoryId]
 
     private fun organize(channel: LiveChannel): OrganizedChannel? {
         val category = categoryKinds[channel.categoryId] ?: return null
-        if ((category == Section.Provider || category == Section.Platforms) && channel.categoryId !in frenchCategoryIds) {
+        if ((category == Section.Provider || category == Section.Platforms) && country(channel.categoryId) == null) {
             return null
         }
         val name = channel.name.trim()
         val streamName = name.replace(eventNoteSuffix, "")
         val qualityMatch = qualitySuffix.find(streamName)
         val cleanName = qualityMatch?.let { streamName.substring(0, it.range.first) } ?: streamName
-        val section = if ((category == Section.France || category == Section.Sport) && isEvent(name)) {
+        val section = if ((country(channel.categoryId) != null || category == Section.Sport) && isEvent(name)) {
             Section.Events
         } else {
             category
@@ -42,20 +71,22 @@ internal class LiveChannelOrganization(
     private val sections: Map<Section, List<LiveChannelGroup>>
     val groupsByStreamId: Map<Int, LiveChannelGroup>
     val allChannels: List<LiveChannel>
+    val channelsByCountry: Map<LiveCountry, List<LiveChannel>>
 
     init {
-        // A French SD feed can be in France and its HD counterpart in cinema or sport.
-        // Never combine a timed event or a foreign namesake with a permanent French station.
+        // A station can span several quality or theme bouquets. Keep namesakes in
+        // different countries, one-off events and continuous replays independent.
         val stations = channels.mapNotNull(::organize).groupBy { entry ->
-            val french = entry.variant.channel.categoryId in frenchCategoryIds
-            val section = if (french && entry.section != Section.Events) Section.France else entry.section
-            // A live station and a continuous replay can share the same name.
-            Triple(section, entry.key, entry.variant.channel.streamType)
+            val channel = entry.variant.channel
+            val country = country(channel.categoryId)
+            val section = if (country != null && entry.section != Section.Events) Section.Provider else entry.section
+            StationKey(country, section, entry.key, channel.streamType)
         }
         val bySection = mutableMapOf<Section, MutableList<Pair<String, LiveChannelGroup>>>()
         val byStream = mutableMapOf<Int, LiveChannelGroup>()
         for (members in stations.values) {
             val first = members.first()
+            if (members.size == 1 && first.section == Section.Provider) continue
             val variants = members.sortedBy { it.priority }.map { it.variant }
             val group = LiveChannelGroup(variants.first().channel.copy(name = first.name), variants)
             if (variants.size > 1) variants.forEach { byStream[it.channel.streamId] = group }
@@ -64,26 +95,17 @@ internal class LiveChannelOrganization(
             }
         }
         groupsByStreamId = byStream
-        // Lead with national stations when available, before time-shifted and thematic feeds.
-        bySection[Section.France]?.sortBy { (name, _) ->
-            when (name) {
-                "tf1" -> 0
-                "france 2" -> 1
-                "france 3" -> 2
-                "france 4" -> 3
-                "france 5" -> 4
-                "m6" -> 5
-                "arte" -> 6
-                else -> 7
-            }
-        }
         sections = bySection.mapValues { (section, groups) ->
             if (section == Section.Events) orderNumberedEvents(groups) else groups.map { it.second }
         }
 
-        val national = groups(Section.France).asSequence().map { it.channel }
-        val (french, other) = channels.partition { it.categoryId in frenchCategoryIds }
-        allChannels = groupChannels(national + french.asSequence() + other.asSequence())
+        allChannels = groupChannels(channels.asSequence())
+        val national = mutableMapOf<LiveCountry, MutableList<LiveChannel>>()
+        for (station in allChannels) {
+            val country = country(station.categoryId) ?: continue
+            national.getOrPut(country) { mutableListOf() }.add(station)
+        }
+        channelsByCountry = national
     }
 
     // The grid, search and zap queue resolve each source to the same station.
@@ -122,6 +144,13 @@ internal fun List<LiveChannelVariant>.sourceLabels(): List<String> {
 }
 
 internal data class LiveChannelGroup(val channel: LiveChannel, val variants: List<LiveChannelVariant>)
+
+private data class StationKey(
+    val country: LiveCountry?,
+    val section: LiveChannelOrganization.Section,
+    val name: String,
+    val streamType: String,
+)
 
 private data class OrganizedChannel(
     val section: LiveChannelOrganization.Section,

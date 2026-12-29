@@ -22,6 +22,39 @@ import org.junit.Test
 
 class MediaCatalogRepositoryTest {
     @Test
+    fun categoryReadsLimitWorkAndPropagateCancellationWithoutOpeningTheCatalog() = runTest {
+        val opaque = "category:01/'?"
+        val kind = MediaKind.Series
+        val limits = mutableListOf<Int>()
+        var ids = emptyList<String>()
+        val store = object : MediaCatalogStore by FakeMediaCatalogStore() {
+            override fun items(kind: MediaKind) = error("Unexpected title scan")
+            override suspend fun categoryPreview(kind: MediaKind, categoryId: String, limit: Int): List<MediaItem> {
+                assertEquals(MediaKind.Series, kind)
+                assertEquals(opaque, categoryId)
+                limits += limit
+                if (limit == 1) throw CancellationException()
+                error("Unavailable")
+            }
+            override suspend fun categorySamples(kind: MediaKind, categoryIds: List<String>): Map<String, List<MediaItem>> {
+                ids = categoryIds
+                error("Unavailable")
+            }
+        }
+        val repository = MediaCatalogRepository(FakeMediaXtreamApi(), store)
+        assertEquals(emptyList<MediaItem>(), repository.categoryPreview(kind, opaque, 0))
+        assertEquals(emptyList<MediaItem>(), repository.categoryPreview(kind, opaque, 60))
+        assertEquals(emptyMap<String, List<MediaItem>>(), repository.categorySamples(kind, List(100) { opaque } + List(99) { "0$it" }))
+        assertEquals(listOf(opaque) + List(63) { "0$it" }, ids)
+        try {
+            repository.categoryPreview(kind, opaque, 1)
+            fail("Cancellation must escape the preview reader")
+        } catch (_: CancellationException) {
+            assertEquals(listOf(8, 1), limits)
+        }
+    }
+
+    @Test
     fun programmeMatchHydratesOnlyTheSelectedTitleAfterScanning() = runTest {
         val earlier = MediaItem(900, MediaKind.Movies, "Ciel (2025)", "1", null, null, null, null, null, "mp4", 2)
         val later = earlier.copy(id = 100, sortOrder = 20)
