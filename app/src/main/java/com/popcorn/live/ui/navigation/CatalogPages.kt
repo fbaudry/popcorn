@@ -37,7 +37,6 @@ internal class CatalogPage(
     val active: Boolean,
     val pill: State<Float>? = null,
     private val elapsed: State<Float>? = null,
-    val reveal: State<Float>? = null,
     retainVisuals: Boolean = false,
 ) {
     // Keep only the old scenery behind the new controls during a change of section.
@@ -122,8 +121,8 @@ internal fun CatalogPages(
                 val inFlight = movingShelf && (active || section == previous)
                 val grid = inFlight && section != AppSection.Home
                 val phase = if (grid) reveal.asState() else null
-                val page = remember(active, clock, reduced, phase, inFlight) {
-                    CatalogPage(active, pill.takeUnless { reduced }, clock, phase, retainVisuals = inFlight)
+                val page = remember(active, clock, reduced, inFlight) {
+                    CatalogPage(active, pill.takeUnless { reduced }, clock, retainVisuals = inFlight)
                 }
                 val layer = if (active) Modifier.zIndex(if (closingShelf) 0f else 1f) else Modifier
                     .zIndex(if (grid) 1f else 0f)

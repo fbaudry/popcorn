@@ -1,6 +1,6 @@
 # Profil ART de navigation TV
 
-[Le profil de l’application](../app/src/main/baseline-prof.txt) complète ceux des bibliothèques. Il vise la navigation entre pages, l’accueil, les rangées, les tuiles de la grille et le bandeau de tri. Les 28 règles désignent des classes précises. Les jokers absorbent les paramètres générés par Compose et les suffixes Kotlin.
+[Le profil de l’application](../app/src/main/baseline-prof.txt) complète ceux des bibliothèques. Il vise la navigation entre pages, l’accueil, les rangées, les tuiles de la grille et le bandeau de tri. Les 27 règles désignent des classes précises. Les jokers absorbent les paramètres générés par Compose et les suffixes Kotlin.
 
 Les marqueurs `H` et `P` désignent des méthodes fréquentes après démarrage selon la [syntaxe Android](https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure). Cette sélection manuelle s’appuie sur les parcours TV observés. La présence du profil dans l’APK ne démontre ni sa compilation par Fire OS ni un gain de fluidité.
 

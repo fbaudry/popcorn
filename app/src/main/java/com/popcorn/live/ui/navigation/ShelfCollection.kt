@@ -26,7 +26,6 @@ internal fun shelfCollection(
     filtered: (Set<Pair<MediaKind, Int>>?) -> Unit,
 ): MovieCollection? {
     if (shelf == null) return null
-    val phase = LocalCatalogPage.current.reveal
     val titles = remember(shelf) { shelf.collection.filterIsInstance<HomeCard.Title>() }
     val resumes = remember(shelf) { shelf.collection.filterIsInstance<HomeCard.Resume>().map { it.progress } }
     val favorites = if (titles.isNotEmpty() || resumes.isNotEmpty()) {
@@ -41,7 +40,7 @@ internal fun shelfCollection(
         val series by remember(library) { library.watchedSeriesIds() }.collectAsStateWithLifecycle(null)
         remember(movies, series) { mediaKeys(movies, series.orEmpty()) }
     } else emptySet()
-    return remember(shelf, favorites, viewed, phase, select, toggleFavorite, close, filtered) {
+    return remember(shelf, favorites, viewed, select, toggleFavorite, close, filtered) {
         MovieCollection(
             items = titles.map { it.item },
             onItemSelected = select,
@@ -54,8 +53,6 @@ internal fun shelfCollection(
             favorites = favorites,
             viewed = viewed,
             resumes = resumes,
-            origin = shelf.origin,
-            reveal = phase,
             sectionTitle = if (shelf.discover) "Découverte" else "Cinéma",
         )
     }

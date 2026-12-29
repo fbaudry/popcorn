@@ -43,8 +43,13 @@ control playback. A ready surface may outlive its window for 900 ms to finish
 the slide. Closing a collection behind the dashboard does not request another
 decoder until the preview becomes visible again. See [Home motion](home-motion.md).
 
-The collection expands from its measured source in 613 ms and folds back in
-467 ms. The grid masks the flash wherever the background is already opaque.
+The [TV design guide](../DESIGN.md) defines the visual tokens. PopcornTheme
+applies a single 85% layout scale and keeps the system font scale. In the
+mosaic, the guide and the collections, the existing targets, key bindings
+and return paths stay in place. Focus uses a silver edge immediately. Only
+artwork can zoom, up to 1.02 in 120 ms. Focus panels fade in 115 ms and
+player controls in 155 ms. The collection opens from the measured source
+in 320 ms and folds back in 155 ms. The grid masks the glow behind opaque areas.
 The first 40 titles can be read from a bounded alphabetical index range while
 the complete filters are computed. See [TV profiling](tv-profile.md).
 

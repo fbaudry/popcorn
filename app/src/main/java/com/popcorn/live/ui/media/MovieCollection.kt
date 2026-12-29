@@ -1,14 +1,12 @@
 package com.popcorn.live.ui.media
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.ui.geometry.Rect
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.user.LibraryItemKind
@@ -28,8 +26,6 @@ internal class MovieCollection(
     val viewed: Set<Pair<MediaKind, Int>> = emptySet(),
     val favorites: Set<Pair<MediaKind, Int>> = emptySet(),
     val resumes: List<PlaybackProgress> = emptyList(),
-    val origin: Rect? = null,
-    val reveal: State<Float>? = null,
     val sectionTitle: String? = null,
     val onFilteredItems: (Set<Pair<MediaKind, Int>>?) -> Unit = {},
 )
