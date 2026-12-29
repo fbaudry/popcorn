@@ -406,6 +406,8 @@ class MediaViewModelTest {
             val base = FakeMediaStore()
             base.replaceCatalog(MediaKind.Movies, emptyList(), movies, 1L)
             var slowReads = 0
+            var previews = 0
+            val finishIndex = CompletableDeferred<Unit>()
             val store = object : MediaCatalogStore by base, MoviePages {
                 override val revisions = flowOf(MovieRevision(1, ready = true, hasCache = true))
                 override suspend fun prepareMovies() = Unit
@@ -414,9 +416,16 @@ class MediaViewModelTest {
                 override suspend fun inLanguage(code: String, ids: List<Int>) = emptySet<Int>()
                 override suspend fun editions(id: Int) = emptyList<MediaItem>()
                 override fun items(kind: MediaKind) = base.items(kind).also { slowReads++ }
-                override suspend fun browseSnapshot(scope: MovieScope) = MovieBrowseSnapshot(
-                    movies, emptyMap(), movies.associate { it.id to "le titre ${78_793 - it.id}" },
-                )
+                override suspend fun initialAlphabeticalPage(revision: Long): MoviePage {
+                    previews++
+                    return MoviePage(0, movies.takeLast(40).reversed(), emptyMap(), previous = false, next = true)
+                }
+                override suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot {
+                    finishIndex.await()
+                    return MovieBrowseSnapshot(
+                        movies, emptyMap(), movies.associate { it.id to "le titre ${78_793 - it.id}" },
+                    )
+                }
                 override suspend fun open(scope: MovieScope) = object : MovieList {
                     override val total = movies.size
                     override val approximate = false
@@ -431,9 +440,25 @@ class MediaViewModelTest {
             advanceUntilIdle()
             assertEquals(40, model.uiState.value.moviePosters.size)
             model.prepareBrowseOptions()
+            advanceUntilIdle()
+            assertEquals(0, previews)
             model.setBrowseOptions(MediaBrowseOptions(order = MediaBrowseOrder.Title))
             advanceUntilIdle()
+            val early = model.uiState.value
+            assertEquals(1, previews)
+            assertEquals(78_793, early.movieNavigation?.total)
+            assertEquals(40, early.moviePosters.size)
+            assertEquals(78_792, early.moviePosters.first().id)
+            assertNull(early.browseFacets)
+            model.setBrowseOptions(MediaBrowseOptions())
+            advanceUntilIdle()
+            assertEquals(0, model.uiState.value.moviePosters.first().id)
+            model.setBrowseOptions(MediaBrowseOptions(order = MediaBrowseOrder.Title))
+            advanceUntilIdle()
+            finishIndex.complete(Unit)
+            advanceUntilIdle()
             val preview = model.uiState.value
+            assertEquals(early.moviePosters, preview.moviePosters.take(40))
             assertEquals(MediaBrowseOrder.Title, preview.browseOptions.order)
             assertEquals(78_793, preview.moviePosters.size)
             assertEquals(78_792, preview.moviePosters.first().id)

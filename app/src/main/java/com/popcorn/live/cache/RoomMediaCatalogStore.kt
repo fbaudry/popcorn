@@ -8,6 +8,7 @@ import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.MovieBrowseSnapshot
 import com.popcorn.live.catalog.MovieIndexBuilder
+import com.popcorn.live.catalog.MoviePage
 import com.popcorn.live.catalog.MoviePages
 import com.popcorn.live.catalog.MovieRevision
 import com.popcorn.live.catalog.MovieScope
@@ -78,6 +79,12 @@ internal class RoomMediaCatalogStore(
         }
         val cards = database.movieCards(ids)
         return ids.mapNotNull(cards::get)
+    }
+
+    override suspend fun initialAlphabeticalPage(revision: Long): MoviePage? {
+        val metadata = dao.currentMetadata("movies") ?: return null
+        if (!metadata.hasMovieIndex || !metadata.hasProgrammeTitles || metadata.revision != revision) return null
+        return RoomMovieList(database, MovieScope(revision, groupEditions = true)).initialAlphabeticalPage()
     }
 
     override suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot? {

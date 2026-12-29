@@ -3,6 +3,7 @@ package com.popcorn.live.ui.media
 import com.popcorn.live.catalog.CatalogSearchQuery
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.movieSortKey
 import com.popcorn.live.ui.navigation.catalogReleaseYear
 import java.time.LocalDate
 
@@ -210,13 +211,10 @@ private class MediaBrowseEntry(
     titleKey: String?,
 ) {
     val sortTitle by lazy {
-        val title = if (titleKey == null) {
-            CatalogSearchQuery.normalize(mediaTitlePresentation(item.name, item.releaseDate).title.replace(LEADING_ARTICLE, ""))
-        } else when (titleKey.substringBefore(' ')) {
-            "le", "les", "la", "l", "un", "une", "des" -> titleKey.substringAfter(' ')
-            else -> titleKey
+        if (titleKey != null) movieSortKey(titleKey) else {
+            val title = mediaTitlePresentation(item.name, item.releaseDate).title.replace(LEADING_ARTICLE, "")
+            movieSortKey(CatalogSearchQuery.normalize(title), ignoreArticle = false)
         }
-        if (title.none { it in '0'..'9' }) title else title.replace(DIGITS) { it.value.padStart(12, '0') }
     }
     private val year = catalogReleaseYear(item.releaseDate)?.toIntOrNull()
     val decade = year?.let { it - it % 10 }
@@ -228,7 +226,6 @@ private class MediaBrowseEntry(
     }
 }
 
-private val DIGITS = Regex("\\d+")
 private val LEADING_ARTICLE = Regex("^(?:(?:les?|la|une?|des)\\s+|l[’'])", RegexOption.IGNORE_CASE)
 private val GENRE_SEPARATOR = Regex("[,;/|]")
 private val ISO_DATE = Regex("""^(?:19|20)\d{2}-\d{2}-\d{2}""")

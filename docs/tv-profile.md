@@ -62,3 +62,11 @@ PY
 Le contrôle lit le format ART `010` sans caches en ligne produit ici. Il vérifie les CRC et relie les index des méthodes aux tables DEX de l’APK. Pour la variante release, remplacer le chemin par `app/build/outputs/apk/release/app-release-unsigned.apk`.
 
 Comparer les parcours à catalogue, version et conditions de compilation identiques sur un appareil de test. Pour annuler, retirer les règles de l’application et reconstruire l’APK. Les profils des bibliothèques restent présents.
+
+## Premier aperçu du tri A–Z
+
+Dans **Tous les films** sans autre filtre, au-delà de 1 000 affiches, choisir **Titre A–Z** déclenche une lecture locale de la première page en parallèle du calcul des filtres. L’index existant fournit les titres commençant par un chiffre, puis si nécessaire par A, en tenant compte des articles français. La grille ne publie la page qu’après avoir couvert toute la plage pertinente et obtenu 40 affiches distinctes, dans le même ordre numérique et avec les mêmes éditions que le tri complet.
+
+Si la lecture dépasse 4 096 candidats, si le catalogue change ou si la plage est insuffisante, la grille attend le tri complet. Les effectifs par filtre, les sauts par lettre et le défilement au-delà de la première page attendent aussi ce calcul. Le compteur global conserve le nombre réel d’affiches.
+
+Sur TV, mesurer séparément le délai entre → et les premières affiches triées, puis celui de disponibilité de **Aller à**. Tester l’annulation avant la fin et la continuité après la quarantième affiche. Le contrôle automatisé compare les 40 premiers identifiants avec le tri intégral et vérifie l’annulation pendant le calcul.

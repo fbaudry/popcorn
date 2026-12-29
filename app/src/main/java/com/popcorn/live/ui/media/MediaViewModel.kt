@@ -12,7 +12,9 @@ import com.popcorn.live.catalog.MovieAnchor
 import com.popcorn.live.catalog.MovieCursor
 import com.popcorn.live.catalog.MovieIndexBuilder
 import com.popcorn.live.catalog.MovieList
+import com.popcorn.live.catalog.MoviePage
 import com.popcorn.live.catalog.MoviePages
+import com.popcorn.live.catalog.PageNavigation
 import com.popcorn.live.catalog.MovieScope
 import com.popcorn.live.catalog.SearchCatalogResult
 import com.popcorn.live.catalog.SeriesDetails
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
@@ -355,15 +358,50 @@ open class MediaViewModel(
         }
     }
 
-    val uiState = combine(primaryState, refinedStates()) { primary, refined ->
-        if (refined == null || refined.selectedMenuItemId != primary.selectedMenuItemId ||
-            refined.selectedLanguage != primary.selectedLanguage || refined.searchQuery != primary.searchQuery
-        ) {
-            primary
-        } else if (refined.browseOptions == MediaBrowseOptions()) {
-            primary.copy(browseFacets = refined.browseFacets)
-        } else {
-            refined.copy(movieRevision = primary.movieRevision, isRefreshing = primary.isRefreshing)
+    private fun MediaUiState.titleRevision(options: MediaBrowseOptions): Long? =
+        movieRevision?.takeIf {
+            options == TITLE_ORDER && selectedMenuItemId == CatalogMenuIds.ALL && selectedLanguage == null &&
+                searchQuery.isBlank() && (movieNavigation?.total ?: 0) > 1_000
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun titlePreview(): Flow<Pair<Long, MoviePage>?> {
+        val pages = moviePages ?: return flowOf(null)
+        return combine(primaryState, browseOptions) { state, options -> state.titleRevision(options) }
+            .distinctUntilChanged().mapLatest { revision ->
+                if (revision == null) return@mapLatest null
+                try {
+                    pages.initialAlphabeticalPage(revision)?.let { revision to it }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null // The complete projection still runs and remains authoritative.
+                }
+            }
+    }
+
+    val uiState = combine(primaryState, refinedStates(), titlePreview(), browseOptions) { primary, refined, preview, options ->
+        val sameScope = refined != null && refined.selectedMenuItemId == primary.selectedMenuItemId &&
+            refined.selectedLanguage == primary.selectedLanguage && refined.searchQuery == primary.searchQuery &&
+            (refined.movieRevision == null || refined.movieRevision == primary.movieRevision)
+        when {
+            sameScope && refined.browseOptions == options -> {
+                if (options == MediaBrowseOptions()) primary.copy(browseFacets = refined.browseFacets)
+                else refined.copy(movieRevision = primary.movieRevision, isRefreshing = primary.isRefreshing)
+            }
+            preview != null && preview.first == primary.titleRevision(options) -> {
+                val page = preview.second
+                primary.copy(
+                    moviePosters = page.items, visibleItems = page.items, movieVersions = page.versions,
+                    browseOptions = options,
+                    browseFacets = refined?.takeIf { sameScope && it.browseOptions == MediaBrowseOptions() }?.browseFacets,
+                    // Navigation beyond this page remains pending until the full sorted list arrives.
+                    movieNavigation = PageNavigation(0, checkNotNull(primary.movieNavigation).total, false, true, false) { _, _ -> },
+                )
+            }
+            sameScope && options != MediaBrowseOptions() && refined.browseOptions != MediaBrowseOptions() ->
+                refined.copy(movieRevision = primary.movieRevision, isRefreshing = primary.isRefreshing)
+            else -> primary
         }
     }.flowOn(dispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, MediaUiState())
 
@@ -810,6 +848,7 @@ open class MediaViewModel(
     }
 
     private companion object {
+        val TITLE_ORDER = MediaBrowseOptions(order = MediaBrowseOrder.Title)
         const val INITIAL_CARD_COUNT = 40
         const val MAX_SEARCH_SUGGESTIONS = 6
     }

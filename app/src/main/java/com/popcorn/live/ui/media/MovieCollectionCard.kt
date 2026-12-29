@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -112,6 +113,7 @@ internal fun MovieCollectionCard(
     val first = column < 2 && row < 2
     val labelMotion = if (reveal == null || reduced) Modifier else Modifier.graphicsLayer {
         val progress = ((galleryProgress(reveal) - .45f - lag) / (.55f - lag)).coerceIn(0f, 1f)
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = progress
         translationY = 12.8.dp.toPx() * (1f - progress)
     }

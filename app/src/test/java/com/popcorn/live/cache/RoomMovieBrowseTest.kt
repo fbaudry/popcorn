@@ -23,6 +23,46 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class RoomMovieBrowseTest {
     @Test
+    fun firstAlphabeticalPageMatchesFullSortWithArticlesNumbersAndEditionMenus() = runBlocking(Dispatchers.IO) {
+        val db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext, PopcornMediaDatabase::class.java,
+        ).build()
+        try {
+            val store = RoomMediaCatalogStore(db)
+            val prefixes = listOf("Le ", "Les ", "La ", "Une ", "Un ", "Des ", "L’", "")
+            val movies = (1..80).map { id ->
+                MediaItem(
+                    id, MediaKind.Movies, "${prefixes[id % prefixes.size]}$id phares (2024) - VFF", "a",
+                    "poster", null, null, null, "2024", "mp4", 100 - id,
+                )
+            }
+            val otherEdition = movies[1].copy(id = 100, name = movies[1].name.replace("VFF", "VFQ"))
+            suspend fun verify(catalogue: List<MediaItem>, revision: Long) {
+                store.replaceCatalog(MediaKind.Movies, emptyList(), catalogue, 100L)
+                val page = checkNotNull(store.initialAlphabeticalPage(revision))
+                val snapshot = checkNotNull(store.browseSnapshot(MovieScope(revision, groupEditions = true)))
+                val full = MediaBrowseIndex(snapshot.items, snapshot.versions, snapshot.titleKeys)
+                    .select(MediaBrowseOptions(order = MediaBrowseOrder.Title), emptyMap(), null) {
+                        movieDiscoveryPosters(it, snapshot.versions)
+                    }
+                assertEquals(full.items.take(40).map { it.id }, page.items.map { it.id })
+                assertTrue(page.items.all { it.posterUrl == "poster" })
+                assertNull(store.initialAlphabeticalPage(revision - 1))
+            }
+            verify(movies + otherEdition, 1)
+            assertEquals(2, store.initialAlphabeticalPage(1)?.versions?.get(2)?.size)
+            verify(movies.map { it.copy(name = "La Aventure ${it.id}") }, 2)
+            store.replaceCatalog(MediaKind.Movies, emptyList(), movies.take(10), 100L)
+            assertNull(store.initialAlphabeticalPage(3))
+            val manyNumbers = List(4_097) { movies.first().copy(id = it, name = "$it") }
+            store.replaceCatalog(MediaKind.Movies, emptyList(), manyNumbers, 100L)
+            assertNull(store.initialAlphabeticalPage(4))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun ribbonUsesExistingKeysWithoutChangingEditionMenusOrCrossingRevisions() = runBlocking(Dispatchers.IO) {
         val db = Room.inMemoryDatabaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext, PopcornMediaDatabase::class.java,

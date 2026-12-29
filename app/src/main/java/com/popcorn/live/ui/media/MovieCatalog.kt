@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -127,6 +128,7 @@ internal fun MediaCatalog(
     val titleMotion = if (reveal == null) Modifier else Modifier.graphicsLayer {
         val t = ((galleryProgress(reveal) - .58f) / .42f).coerceIn(0f, 1f)
         translationY = 19.2.dp.toPx() * (1f - t)
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = t
     }
     var requested by remember { mutableStateOf<MediaBrowseOptions?>(null) }

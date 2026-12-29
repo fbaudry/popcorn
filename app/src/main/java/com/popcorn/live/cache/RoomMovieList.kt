@@ -10,10 +10,15 @@ import com.popcorn.live.catalog.MovieAnchor
 import com.popcorn.live.catalog.MovieList
 import com.popcorn.live.catalog.MoviePage
 import com.popcorn.live.catalog.MovieScope
+import com.popcorn.live.catalog.movieArticles
+import com.popcorn.live.catalog.movieSortKey
 import com.popcorn.live.catalog.prefixKeys
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 private const val KEY_COLUMNS = "m.id, m.position, m.groupId"
 private const val SQL_BATCH = 700
+private const val MAX_TITLE_CANDIDATES = 4096
 
 internal class RoomMovieList(
     private val database: PopcornMediaDatabase,
@@ -187,6 +192,39 @@ internal class RoomMovieList(
             previous = if (backwards) found.size > MOVIE_PAGE_SIZE else start > 0,
             next = backwards || found.size > MOVIE_PAGE_SIZE,
         )
+    }
+
+    // Only for the full, unfiltered movie catalogue. A lexical LIMIT would put 10 before 2
+    // and omit films prefixed by articles. Complete an entire range or leave it to the full sort.
+    suspend fun initialAlphabeticalPage(): MoviePage? {
+        val sql = database.openHelper.readableDatabase
+        val context = currentCoroutineContext()
+        val candidates = ArrayList<Pair<MovieKey, String>>()
+        val query = """
+            SELECT $KEY_COLUMNS, p.title FROM programme_titles p
+            CROSS JOIN movie_index m ON m.id = p.id
+            WHERE p.kind = 'movies' AND p.title >= ? AND p.title < ? LIMIT ?
+        """
+        // Normalized keys contain only letters, numbers and inner spaces. Non-ASCII
+        // characters sort after these ranges and blank titles sort last.
+        for ((lower, upper) in listOf("0" to ":", ":" to "b")) {
+            for (prefix in listOf("") + movieArticles) {
+                val remaining = MAX_TITLE_CANDIDATES - candidates.size
+                sql.query(query, arrayOf<Any>(prefix + lower, prefix + upper, remaining + 1)).use { rows ->
+                    while (rows.moveToNext()) {
+                        context.ensureActive()
+                        if (candidates.size == MAX_TITLE_CANDIDATES) return null
+                        val group = if (rows.isNull(2)) null else rows.getInt(2)
+                        candidates += MovieKey(rows.getInt(0), rows.getInt(1), group) to movieSortKey(rows.getString(3))
+                    }
+                }
+            }
+            if (candidates.size < MOVIE_PAGE_SIZE) continue
+            candidates.sortWith(compareBy<Pair<MovieKey, String>> { it.second }.thenBy { it.first.position })
+            val first = candidates.asSequence().map { it.first }.distinctBy { it.groupId ?: it.id }.take(MOVIE_PAGE_SIZE).toList()
+            if (first.size == MOVIE_PAGE_SIZE) return cards(0, first, previous = false, next = true)
+        }
+        return null
     }
 
     private suspend fun cards(start: Int, keys: List<MovieKey>, previous: Boolean, next: Boolean): MoviePage? {
