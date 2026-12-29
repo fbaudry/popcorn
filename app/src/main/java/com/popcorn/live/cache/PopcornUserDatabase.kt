@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LastPlaybackEntity::class,
         WatchedEpisodeEntity::class,
     ],
-    version = 3,
+    version = PopcornUserDatabase.VERSION,
     exportSchema = true,
 )
 abstract class PopcornUserDatabase : RoomDatabase() {
@@ -22,6 +22,9 @@ abstract class PopcornUserDatabase : RoomDatabase() {
     abstract fun legacyHistorySplitDao(): LegacyHistorySplitDao
 
     companion object {
+        internal const val VERSION = 4
+        internal val migrations get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -110,11 +113,16 @@ abstract class PopcornUserDatabase : RoomDatabase() {
             }
         }
 
+        // The per-profile series query reads existing watched episodes. No schema or row changes.
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
         fun create(context: Context, suffix: String = ""): PopcornUserDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 PopcornUserDatabase::class.java,
                 "popcorn-user$suffix.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            ).addMigrations(*migrations).build()
     }
 }

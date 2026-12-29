@@ -24,8 +24,10 @@ and artwork loading can continue in the background.
 
 `PopcornAppContent` switches between four sections:
 
-- Accueil: `HomeScreen`, with the profile's resumes and last channel.
-- Direct: `LiveViewModel`, `LiveScreen` and `LiveGuideScreen`.
+- [Accueil](home-mosaic.md) uses `HomeScreen` to combine bounded media previews,
+  the profile’s library, recently watched stations and the current programme.
+- [Direct](live-navigation.md) uses `LiveViewModel`, `LiveScreen` and `LiveGuideScreen`.
+  Back from the guide follows its entry point, either Accueil or the channel grid.
 - Movies: `MoviesViewModel`, `MovieDetailsViewModel`, and `MediaScreen`.
 - Series: `SeriesViewModel` plus `MediaScreen` with details and episodes.
 
@@ -36,8 +38,18 @@ the platform audio renderer first, then its FFmpeg audio extension. Media3 maps
 MPEG audio layers I, II and III to the FFmpeg decoder named `mp3`. This is the
 only decoder enabled in the native build. No FFmpeg video renderer is packaged.
 
-Movie and series ViewModels are created on first entering their section. This avoids
-constructing those screen ViewModels during startup.
+The Home route also hosts the full-screen shelves. The actual preview bounds
+control playback. A ready surface may outlive its window for 900 ms to finish
+the slide. Closing a collection behind the dashboard does not request another
+decoder until the preview becomes visible again. See [Home motion](home-motion.md).
+
+The collection expands from its measured source in 613 ms and folds back in
+467 ms. The grid masks the flash wherever the background is already opaque.
+The first 40 titles can be read from a bounded alphabetical index range while
+the complete filters are computed. See [TV profiling](tv-profile.md).
+
+Movie and series catalogs open on demand when entering a section or searching
+across sections. The Home mosaic reads small projections directly from Room.
 `rememberSaveableStateHolder` retains the catalog and side-menu state while
 details or playback replace it. Films and Séries restore their return target.
 Live focuses the first playable channel on entry. When opening fullscreen
@@ -184,8 +196,12 @@ Back returns to the original channel without showing the same suggestion again.
 The app intentionally uses separate Room databases:
 
 - `popcorn.db`: live catalog.
-- `popcorn-media.db`: movie and series catalog.
-- `popcorn-user.db`: user library state, version 3.
+- `popcorn-media.db`: movie and series catalog, version 5.
+- `popcorn-user.db`: user library state, version 4.
+
+`PopcornMediaDatabase.MIGRATION_4_5` and `PopcornUserDatabase.MIGRATION_3_4`
+record changes to the DAO contracts for genre projections and watched series
+per profile. Both migrations leave tables, indexes and rows unchanged.
 
 `PopcornUserDatabase.MIGRATION_1_2` adds `watched_episodes` without modifying
 favorites, playback progress, or last playback. Explicitly marking an episode
@@ -234,7 +250,12 @@ Settings opens account editing and the device-wide live preview mode.
 After navigation input, a directly focused Live tile can start one preview player
 after three seconds. The first video frame animates from that tile to a 16:9
 overlay in the upper-right of the catalog. The grid keeps its layout and focus.
-The preview plays with sound by default.
+The grid preview plays with sound by default. Accueil uses the same preview
+component in the central tile with muted sound, unless previews are disabled.
+An already prepared muted preview can survive up to two seconds inside a
+collection so that releasing the decoder does not interrupt the transition.
+Opening search or settings, losing the foreground or starting another stream
+ends this grace period. Selecting the previewed channel promotes the player.
 Settings can mute the preview or disable it. OK on a channel whose preview has
 started animates the bounds of the same video surface. The surface stays
 attached to the prepared Media3 player with its existing stream and buffer.
@@ -243,20 +264,27 @@ while the preview grows. A muted preview enables sound on entry to fullscreen
 playback. Moving focus, leaving Live, or pausing during browsing releases the
 preview. Fullscreen uses the normal pause and retry controls.
 
-Movies and series show the first three resumes above the unfiltered catalog. When no resume exists, the first title with artwork is highlighted at the top of the scrolling grid.
-Movies can resume directly. Series open details with the continuing episode
-ready so playback retains the series queue. The existing Resume menu shows the
-full list.
+[Home](home-motion.md) reads bounded previews. [Collections](catalogue-filters.md)
+use the paged catalog for full sections and an ordered snapshot for curated
+shelves. The latter uses both the media kind and ID, even in a mixed search.
+`CatalogViewModels` owns one `TvNavigation` per profile. Its bounded search
+history retains the query, focus, filter and originating detail across Activity
+recreation. Changing profiles discards that session. No catalog goes into a
+saved-state Bundle. `CatalogPages` shares a transition clock with grid cells
+and keeps the source shelf for the reverse transition.
 
-Search opens full-screen from the magnifying glass. The shared Compose keyboard
-updates results within the active category and language. The magnifying glass
-in Accueil opens Direct search. Expanding the scope preserves the typed text
-and the source catalog filters. A Direct result plays the channel and a VOD
-result opens its details. Back restores the result and scroll position, then
-the magnifying glass. Returning to the sidebar from a grid expands the rail, moves the
-catalog to the right, and focuses the selected entry, scrolling it into view
-when needed. The catalog uses the width of the collapsed layout in both states
-and is clipped at the viewport edge.
+The magnifying glass and a long Up press open [contextual search](catalogue-filters.md).
+The mosaic starts in **Partout**. A shelf searches its full section or library
+list, including both movies and series for mixed shelves. The guide starts in
+the current TV category. Each screen handles the shortcut once so a short Up
+still moves focus. During playback Up remains a playback command. The live
+player’s own search button parks playback and closing search restores it,
+unless a new channel was selected.
+
+`CatalogSearchHost` preserves the query while changing scope. A current channel result
+starts live playback. A future programme opens the [TV guide](live-navigation.md). A movie or series result opens its details. Back
+restores the search result and then the original screen. Mixed results are
+ranked by match position and deduplicated by content type and ID.
 
 `CatalogSearchQuery` applies the same local matching to items and suggestions:
 case, accents, punctuation, and query word order are ignored, and every query

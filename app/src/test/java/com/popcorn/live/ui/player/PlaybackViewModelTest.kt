@@ -162,6 +162,25 @@ class PlaybackViewModelTest {
     }
 
     @Test
+    fun returningFromSearchResumesOriginalChannelWithItsProgrammeOffer() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = playbackViewModel(RecordingUserLibraryStore(), dispatcher)
+            viewModel.selectLiveChannel(channel(streamId = 42, name = "France 24"))
+            val initial = viewModel.selectedPlayback.value!!
+
+            assertTrue(viewModel.parkLivePlayback())
+            viewModel.closePlayback()
+            assertTrue(viewModel.restoreLivePlayback())
+
+            val restored = viewModel.selectedPlayback.value!!
+            assertEquals(initial.liveChannel, restored.liveChannel)
+            assertEquals(initial.urls, restored.urls)
+            assertNull(restored.suppressedCatalogueProgrammeStart)
+            assertFalse(viewModel.restoreLivePlayback())
+        }
+    }
+
+    @Test
     fun switchLiveChannelMovesThroughVisibleChannels() = runTest {
         withMainDispatcher { dispatcher ->
             val store = RecordingUserLibraryStore()
