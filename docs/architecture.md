@@ -273,6 +273,11 @@ recreation. Changing profiles discards that session. No catalog goes into a
 saved-state Bundle. `CatalogPages` shares a transition clock with grid cells
 and keeps the source shelf for the reverse transition.
 
+The home guide and the mosaic share one reversible `HomeTravel` clock
+during the section change. `CatalogPages` retains the departing page for
+the slide. `LiveScreen` keeps the grid’s own guide local. A short Up from
+the mosaic guide filters returns home. A long Up searches the category.
+
 The magnifying glass and a long Up press open [contextual search](catalogue-filters.md).
 The mosaic starts in **Partout**. A shelf searches its full section or library
 list, including both movies and series for mixed shelves. The guide starts in

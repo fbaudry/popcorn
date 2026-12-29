@@ -128,28 +128,20 @@ internal fun LiveScreen(
     onFavoriteToggled: (LiveChannel) -> Unit,
     programmeGuides: Map<Int, LiveProgrammeGuide> = emptyMap(),
     onLoadProgrammeWindow: (List<Int>) -> Unit = {},
-    openGuideRequested: Boolean = false,
-    onGuideRequestConsumed: () -> Unit = {},
+    homeGuideOpen: Boolean = false,
     guideAnchor: LiveGuideAnchor? = null,
     onAnchorConsumed: () -> Unit = {},
     onGuideSearch: ((menuId: String, label: String) -> Unit)? = null,
 ) {
-    var guideOpen by rememberSaveable { mutableStateOf(false) }
-    var guideFromHome by rememberSaveable { mutableStateOf(false) }
-    val closeGuide: () -> Unit = {
-        guideOpen = false
-        if (guideFromHome) onSectionSelected(AppSection.Home)
-        guideFromHome = false
-    }
+    var gridGuideOpen by rememberSaveable { mutableStateOf(false) }
     val surfaces = rememberSaveableStateHolder()
-    LaunchedEffect(visible, openGuideRequested) {
-        if (visible && openGuideRequested) {
-            guideFromHome = true
-            guideOpen = true
-            onGuideRequestConsumed()
-        }
+    val closeGuide: () -> Unit = {
+        gridGuideOpen = false
+        if (homeGuideOpen) onSectionSelected(AppSection.Home)
     }
-    if (guideOpen || openGuideRequested) {
+    // Leave the guide in place until the mosaic has finished sliding back over it.
+    val guideTravel = LocalCatalogPage.current.guideTravel
+    if (homeGuideOpen || gridGuideOpen || guideTravel != null) {
         BackHandler(visible, onBack = closeGuide)
         surfaces.SaveableStateProvider("guide") {
             com.popcorn.live.ui.theme.TvCanvas {
@@ -164,6 +156,7 @@ internal fun LiveScreen(
                     onChannelSelected = onChannelSelected,
                     onFavoriteToggled = onFavoriteToggled,
                     onBack = closeGuide,
+                    upToHome = homeGuideOpen,
                     onSearch = onGuideSearch,
                 )
             }
@@ -174,7 +167,7 @@ internal fun LiveScreen(
                 state, sportsPosters, visible, selectedSection, onSectionSelected, onOpenSettings,
                 onMenuItemSelected, onSearchChanged, onSearchEverywhere, onRefresh, onChannelSelected,
                 onPreviewRequestChanged, previewMode, onFavoriteToggled,
-                programmeGuides, onLoadProgrammeWindow, onOpenGuide = { guideOpen = true },
+                programmeGuides, onLoadProgrammeWindow, onOpenGuide = { gridGuideOpen = true },
             )
         }
     }

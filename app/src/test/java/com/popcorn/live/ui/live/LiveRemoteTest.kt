@@ -107,7 +107,6 @@ class LiveRemoteTest {
         val looper = Shadows.shadowOf(Looper.getMainLooper())
         val channels = (1..3).map { id -> LiveChannel(id, "Chaîne $id", "1", null, "live", null, id) }
         var state by mutableStateOf(LiveUiState(visibleChannels = channels, allChannels = channels))
-        var openGuide by mutableStateOf(true)
         val searches = mutableListOf<String>()
         val sections = mutableListOf<AppSection>()
         val favorites = mutableListOf<Int>()
@@ -132,7 +131,7 @@ class LiveRemoteTest {
                         onRefresh = {}, onChannelSelected = { played += it.streamId },
                         onPreviewRequestChanged = {}, previewMode = LivePreviewMode.Off,
                         onFavoriteToggled = { favorites += it.streamId },
-                        openGuideRequested = openGuide, onGuideRequestConsumed = { openGuide = false },
+                        homeGuideOpen = true,
                         onGuideSearch = { id, _ -> searches += id },
                     )
                 }
