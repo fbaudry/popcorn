@@ -49,6 +49,9 @@ abstract class UserLibraryDao {
     @Query("SELECT episodeId FROM watched_episodes WHERE profileId = :profileId")
     abstract fun observeWatchedEpisodeIds(profileId: String): Flow<List<String>>
 
+    @Query("SELECT DISTINCT seriesId FROM watched_episodes WHERE profileId = :profileId")
+    abstract fun observeWatchedSeriesIds(profileId: String): Flow<List<String>>
+
     @Upsert
     abstract suspend fun upsertWatchedEpisode(episode: WatchedEpisodeEntity)
 

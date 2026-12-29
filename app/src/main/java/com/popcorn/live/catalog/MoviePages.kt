@@ -8,6 +8,18 @@ import kotlinx.coroutines.flow.update
 
 internal const val MOVIE_PAGE_SIZE = 40
 
+// These are also the disjoint index prefixes read for the first alphabetical page.
+internal val movieArticles = listOf("le ", "les ", "la ", "l ", "un ", "une ", "des ")
+private val titleDigits = Regex("""\d+""")
+
+internal fun movieSortKey(normalized: String, ignoreArticle: Boolean = true): String {
+    val title = if (ignoreArticle && movieArticles.any { normalized.startsWith(it) }) {
+        normalized.substringAfter(' ')
+    } else normalized
+    if (title.none { it in '0'..'9' }) return title
+    return title.replace(titleDigits) { it.value.padStart(12, '0') }
+}
+
 internal data class MovieRevision(val number: Long, val ready: Boolean, val hasCache: Boolean)
 
 internal data class MovieScope(
@@ -19,6 +31,13 @@ internal data class MovieScope(
     val groupEditions: Boolean = false,
 )
 
+// A compact, revision-checked projection for the sort/filter ribbon, without posters or plots.
+internal class MovieBrowseSnapshot(
+    val items: List<MediaItem>,
+    val versions: Map<Int, List<MediaItem>>,
+    val titleKeys: Map<Int, String>,
+)
+
 internal interface MoviePages {
     val revisions: Flow<MovieRevision>
     suspend fun prepareMovies()
@@ -26,6 +45,8 @@ internal interface MoviePages {
     suspend fun languages(): List<String>
     suspend fun inLanguage(code: String, ids: List<Int>): Set<Int>
     suspend fun editions(id: Int): List<MediaItem>
+    suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot? = null
+    suspend fun initialAlphabeticalPage(revision: Long): MoviePage? = null
     suspend fun open(scope: MovieScope): MovieList
 }
 
