@@ -30,8 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -51,11 +49,8 @@ import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 
-// Compatibility aliases for the shared catalog controls.
-internal val Honey = Accent
 internal val TileBase = SurfaceHigh
 internal val Shade = Brush.verticalGradient(0f to Color.Transparent, .43f to Obsidian.copy(.24f), 1f to Obsidian.copy(.96f))
-internal val Gold: Brush = SolidColor(Accent)
 
 @Composable
 internal fun Copy(
@@ -91,13 +86,11 @@ internal fun Modifier.homeFocusOutline(focused: Boolean): Modifier = drawWithCon
 internal fun HomeButton(
     modifier: Modifier,
     onClick: () -> Unit,
-    zoom: Float = PopcornMotion.ARTWORK_FOCUS_SCALE,
-    @Suppress("UNUSED_PARAMETER") pivot: TransformOrigin = TransformOrigin.Center,
     content: @Composable BoxScope.(State<Float>) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val drift = animateFloatAsState(
-        if (focused && !reducedHomeMotion()) zoom.coerceIn(1f, PopcornMotion.ARTWORK_FOCUS_SCALE) else 1f,
+        if (focused && !reducedHomeMotion()) PopcornMotion.ARTWORK_FOCUS_SCALE else 1f,
         homeTween(PopcornMotion.FOCUS_MILLIS), label = "Home artwork",
     )
     Box(
@@ -130,11 +123,10 @@ internal fun HomePoster(
     wide: Boolean,
     shelf: HomeShelf? = null,
     paired: Boolean = false,
-    pivot: TransformOrigin = TransformOrigin.Center,
     onClick: () -> Unit,
 ) {
     val rail = shelf != null
-    HomeButton(modifier, onClick, pivot = pivot) { drift ->
+    HomeButton(modifier, onClick) { drift ->
         if (card is HomeCard.More && shelf != null && shelf.doorwayCards.isNotEmpty()) {
             Doorway(shelf, drift)
             return@HomeButton

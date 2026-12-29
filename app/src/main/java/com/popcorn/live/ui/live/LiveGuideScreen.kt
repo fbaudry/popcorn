@@ -454,7 +454,7 @@ private fun LiveGuideSchedule(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        Modifier.weight(.19f).fillMaxHeight(.86f).cinemaTileFocus(focused && station, 0.dp, 1f).background(SurfaceHigh)
+                        Modifier.weight(.19f).fillMaxHeight(.86f).cinemaTileFocus(focused && station, 0.dp).background(SurfaceHigh)
                             .clearAndSetSemantics { },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
@@ -466,7 +466,7 @@ private fun LiveGuideSchedule(
                     }
                     Column(
                         Modifier.weight(.42f).fillMaxHeight(.86f)
-                            .cinemaTileFocus(focused && !station && at == now, 0.dp, 1f)
+                            .cinemaTileFocus(focused && !station && at == now, 0.dp)
                             .background(SurfaceHighest).drawWithContent {
                                 drawContent()
                                 if (current != null) drawRect(Accent, Offset(0f, size.height - 3.dp.toPx()),
@@ -482,7 +482,7 @@ private fun LiveGuideSchedule(
                     }
                     Row(
                         Modifier.weight(.3725f).fillMaxHeight(.86f)
-                            .cinemaTileFocus(focused && !station && at > now, 0.dp, 1f)
+                            .cinemaTileFocus(focused && !station && at > now, 0.dp)
                             .background(SurfaceHigh).padding(horizontal = 15.6.dp).clearAndSetSemantics { },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {

@@ -8,9 +8,10 @@ HPLcom/popcorn/live/ui/home/HomeDecksKt;->HomeHeader(**)V
 HPLcom/popcorn/live/ui/home/HomeDecksKt;->GuideDeck(**)V
 HPLcom/popcorn/live/ui/home/HomePanoramaKt;->CinemaPanorama(**)V
 HPLcom/popcorn/live/ui/home/HomeTilesKt;->Copy-*(**)V
+HPLcom/popcorn/live/ui/home/HomeTilesKt;->homeFocusOutline$lambda$*(**Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/home/HomeTilesKt;->HomeButton*(**Landroidx/compose/runtime/Composer;**)V
 HPLcom/popcorn/live/ui/home/HomeTilesKt;->HomeButton*$lambda$*(**Landroidx/compose/ui/focus/FocusState;)Lkotlin/Unit;
-HPLcom/popcorn/live/ui/home/HomeTilesKt;->HomeButton*$lambda$*(**Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;
+HPLcom/popcorn/live/ui/home/HomeTilesKt;->Artwork$lambda$*(**Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/home/HomeTilesKt;->Artwork(**)V
 HPLcom/popcorn/live/ui/home/HomeTilesKt;->HomePoster*(**Landroidx/compose/runtime/Composer;**)V
 HPLcom/popcorn/live/ui/home/HomeShelvesKt;->ShelfPeek(**)V
@@ -20,8 +21,7 @@ HPLcom/popcorn/live/ui/media/MovieCatalogKt;->MediaCatalog(**)V
 HPLcom/popcorn/live/ui/media/MovieCatalogKt;->MediaCatalog$lambda$*(**Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/media/MovieCatalogKt;->MediaCatalog$lambda$*(**Landroidx/compose/ui/focus/FocusState;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/media/MovieCollectionCardKt;->MovieCollectionCard(**)V
-HPLcom/popcorn/live/ui/media/MovieCollectionCardKt;->MovieCollectionCard$lambda$*(**Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)Lkotlin/Unit;
-HPLcom/popcorn/live/ui/media/MovieCollectionCardKt;->MovieCollectionCard$lambda$*(**Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;
+HPLcom/popcorn/live/ui/media/MovieCollectionMotionKt;->movieArtworkFocus$lambda$*(**Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/media/MovieCollectionCardKt;->MovieCollectionCard$lambda$*(**Landroidx/compose/ui/focus/FocusState;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/media/MovieCollectionToolsKt;->MovieCollectionTools(**)V
 HPLcom/popcorn/live/ui/media/MovieCollectionToolsKt;->FilterButton(**)V

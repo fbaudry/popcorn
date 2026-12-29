@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
@@ -239,13 +238,12 @@ private fun FilterButton(
     action: () -> Unit,
 ) {
     val color = if (hot || active || back) CinemaFocus else TextPrimary
-    val shape = RoundedCornerShape(8.dp)
     Row(
         Modifier.height(40.dp).focusProperties { canFocus = false }
             .semantics { selected = active }
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = action)
-            .background(if (hot || active) SurfaceHighest else SurfaceHigh, shape)
-            .border(if (hot) 2.dp else 1.dp, if (hot) CinemaFocus else OutlineGhost, shape)
+            .background(if (hot || active) SurfaceHighest else SurfaceHigh)
+            .border(if (hot) 2.dp else 1.dp, if (hot) CinemaFocus else OutlineGhost)
             .padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -25,7 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -101,7 +100,6 @@ internal fun MovieCollectionCard(
             minutes?.let { if (item?.kind == MediaKind.Series) "Ép. $it" else it } ?: details?.duration,
         ).joinToString(" · ")
     }
-    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier.onFocusChanged { focused = it.isFocused }
             // Focus only repaints. Capture the fixed target at placement, before it can receive OK.
@@ -120,8 +118,8 @@ internal fun MovieCollectionCard(
                 onLongClickLabel = if (favorite) "Retirer de ma liste" else "Ajouter à ma liste",
                 onLongClick = onFavoriteToggled,
             )
-            .then(if (focused) Modifier.border(3.dp, CinemaFocus, shape) else Modifier)
-            .clip(shape).background(SurfaceHigh),
+            .then(if (focused) Modifier.border(2.dp, CinemaFocus) else Modifier)
+            .clipToBounds().background(SurfaceHigh),
     ) {
         val artwork = if (resume) details?.resumeEpisode?.imageUrl ?: progress?.imageUrl ?: item?.posterUrl else item?.posterUrl
         if (!artwork.isNullOrBlank()) {

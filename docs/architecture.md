@@ -238,7 +238,12 @@ Runtime Xtream credentials are stored in `SharedPreferences` named `popcorn_xtre
 
 ## UI And TV Constraints
 
-Popcorn is built for TV distance and D-pad input. Catalog screens share a top bar for section selection and settings. The sidebar contains filters, while the main area shows search and catalog content. The focus state is part of the visual design, not an accessibility afterthought.
+Popcorn is built for TV distance and D-pad input. The mosaic retains the
+three entry points **À découvrir**, **Guide TV** and **Ciné & séries**.
+The guide and shelf collections keep their horizontal filters above the
+content. The full catalog retains its existing category sidebar where
+available. Styling follows [the TV guide](../DESIGN.md) on the existing
+targets. It adds no focus stops and does not remap any D-pad command.
 
 On Android, the live catalog opens on Favorites when it has a visible favorite,
 then falls back to France when present or to Toutes les chaînes. France, Sport,

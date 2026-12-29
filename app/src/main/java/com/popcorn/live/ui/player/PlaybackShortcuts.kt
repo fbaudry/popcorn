@@ -130,7 +130,7 @@ internal fun FavoriteStrip(controls: LiveChannelControls) {
                             focused = it.isFocused
                             if (focused) focusedIndex = index else if (focusedIndex == index) focusedIndex = -1
                         }
-                        .cinemaTileFocus(focused, 0.dp, 1f)
+                        .cinemaTileFocus(focused, 0.dp)
                         .background(SurfaceHigh).clickable { controls.onFavoriteSelected(item.streamId) },
                 ) {
                     ChannelLogo(item.title, item.logoUrl, Modifier.align(Alignment.TopCenter).width(92.dp).height(62.dp),

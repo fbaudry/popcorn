@@ -184,7 +184,7 @@ internal fun ChannelCard(
                 }
             }
             .padding(3.dp)
-            .cinemaTileFocus(focused, 0.dp, 1f)
+            .cinemaTileFocus(focused, 0.dp)
             .background(SurfaceHigh)
             .border(1.dp, if (focused) FocusSurface else OutlineGhost),
     ) {
