@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateMap
@@ -107,7 +108,6 @@ import kotlinx.coroutines.flow.first
 // The TV pivot scrolls even fully visible cards, leaving two clipped rows and an extra EPG request.
 private object WholeChannelRows : BringIntoViewSpec
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LiveScreen(
     state: LiveUiState,
@@ -126,6 +126,65 @@ internal fun LiveScreen(
     onFavoriteToggled: (LiveChannel) -> Unit,
     programmeGuides: Map<Int, LiveProgrammeGuide> = emptyMap(),
     onLoadProgrammeWindow: (List<Int>) -> Unit = {},
+    openGuideRequested: Boolean = false,
+    onGuideRequestConsumed: () -> Unit = {},
+    onGuideSearch: ((menuId: String, label: String) -> Unit)? = null,
+) {
+    var guideOpen by rememberSaveable { mutableStateOf(false) }
+    val surfaces = rememberSaveableStateHolder()
+    LaunchedEffect(visible, openGuideRequested) {
+        if (visible && openGuideRequested) {
+            guideOpen = true
+            onGuideRequestConsumed()
+        }
+    }
+    if (guideOpen) {
+        BackHandler(visible) { guideOpen = false }
+        surfaces.SaveableStateProvider("guide") {
+            LiveGuideScreen(
+                state = state,
+                guides = programmeGuides,
+                visible = visible,
+                onMenuItemSelected = onMenuItemSelected,
+                onLoadWindow = onLoadProgrammeWindow,
+                onChannelSelected = onChannelSelected,
+                onFavoriteToggled = onFavoriteToggled,
+                onBack = { guideOpen = false },
+                onSearch = onGuideSearch,
+            )
+        }
+    } else {
+        surfaces.SaveableStateProvider("grid") {
+            LiveChannelGrid(
+                state, sportsPosters, visible, selectedSection, onSectionSelected, onOpenSettings,
+                onMenuItemSelected, onSearchChanged, onSearchEverywhere, onRefresh, onChannelSelected,
+                onPreviewRequestChanged, previewMode, onFavoriteToggled,
+                programmeGuides, onLoadProgrammeWindow, onOpenGuide = { guideOpen = true },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LiveChannelGrid(
+    state: LiveUiState,
+    sportsPosters: List<SportsPoster>,
+    visible: Boolean,
+    selectedSection: AppSection,
+    onSectionSelected: (AppSection) -> Unit,
+    onOpenSettings: () -> Unit,
+    onMenuItemSelected: (String) -> Unit,
+    onSearchChanged: (String) -> Unit,
+    onSearchEverywhere: () -> Unit,
+    onRefresh: () -> Unit,
+    onChannelSelected: (LiveChannel) -> Unit,
+    onPreviewRequestChanged: (LivePreviewRequest?) -> Unit,
+    previewMode: LivePreviewMode,
+    onFavoriteToggled: (LiveChannel) -> Unit,
+    programmeGuides: Map<Int, LiveProgrammeGuide>,
+    onLoadProgrammeWindow: (List<Int>) -> Unit,
+    onOpenGuide: () -> Unit,
 ) = Box(Modifier.fillMaxSize()) {
     val page = LocalCatalogPage.current
     val channels = state.visibleChannels
@@ -133,6 +192,7 @@ internal fun LiveScreen(
     val favorites = filterId == CatalogMenuIds.FAVORITES
     val filters = rememberLazyListState()
     val activeTab = remember { FocusRequester() }
+    val guideButton = remember { FocusRequester() }
     val activeFilter = remember { FocusRequester() }
     // Keep one live grid and save just the scroll offset for each visited filter.
     val scrollPositions = rememberSaveable { mutableMapOf<String, Pair<Int, Int>>() }
@@ -294,7 +354,17 @@ internal fun LiveScreen(
                 } else false
             },
         )
-        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().then(page.controls), horizontalArrangement = Arrangement.Start) {
+            LiveGuideAction(
+                "Guide TV", onOpenGuide,
+                Modifier.focusRequester(guideButton).focusProperties { up = activeTab }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                        if (channel != null) enterSelection() else activeFilter.requestFocus()
+                        true
+                    },
+            )
+        }
         Column(Modifier.weight(1f).then(page.controls)) {
             val status = when {
                 state.isRefreshing -> "Mise à jour…"
@@ -342,6 +412,7 @@ internal fun LiveScreen(
                             Modifier.then(if (selected) Modifier.focusRequester(activeFilter) else Modifier)
                                 .focusProperties {
                                     if (index == 0) up = activeTab
+                                    left = guideButton
                                     if (index == state.menuItems.lastIndex) down = FocusRequester.Cancel
                                 },
                             onFocus = { requestedFilter = item.id },
@@ -477,7 +548,7 @@ internal fun LiveScreen(
                                                         right = FocusRequester.Cancel
                                                     }
                                                     if (index < LIVE_COLUMNS && firstSportsPoster == null) {
-                                                        up = activeTab
+                                                        up = guideButton
                                                     }
                                                 }.onFocusChanged {
                                                     if (it.isFocused) {
