@@ -389,6 +389,44 @@ class MovieRemoteTest {
     }
 
     @Test
+    fun scopeCountsCanArriveWhileBrowsingTabsOrResultsWithoutMovingFocus() {
+        val focus = CatalogSearchFocusState()
+        var section by mutableStateOf(ContextualSearchTab(ContextualSearchScope.Section, null, loading = true))
+        var everywhere by mutableStateOf(ContextualSearchTab(ContextualSearchScope.Everywhere, null, loading = true))
+        var selected by mutableStateOf(ContextualSearchScope.Filtered)
+        val opened = mutableListOf<Int>()
+        controller.get().setContent {
+            CatalogSearchScreen(
+                kind = CatalogSearchKind.Movies, query = "voy", scopeLabel = "Nouveautés",
+                results = listOf(1, 2), resultKey = { it.toString() },
+                resultRow = { CatalogSearchResult(it.toString(), "Voyage $it") }, cardRevision = null,
+                onQueryChange = {}, onResultSelected = { opened += it },
+                onKindSelected = {}, onRetry = {}, onBack = {}, focusState = focus,
+                contextualTabs = listOf(ContextualSearchTab(ContextualSearchScope.Filtered, 0), section, everywhere),
+                selectedScope = selected, onScopeSelected = { selected = it },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Rubrique · …", section.label)
+        section = ContextualSearchTab(ContextualSearchScope.Section, 2)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(ContextualSearchScope.Section, selected)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(9) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        everywhere = ContextualSearchTab(ContextualSearchScope.Everywhere, 11042)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(2), opened)
+        assertEquals("Partout · 11042", everywhere.label)
+        assertEquals("Filtrés · 0", ContextualSearchTab(ContextualSearchScope.Filtered, 0).label)
+        assertEquals("Rubrique", ContextualSearchTab(ContextualSearchScope.Section, null).label)
+    }
+
+    @Test
     fun partialSearchKeepsResultsAndOffersRetryFromThePoster() {
         var opened: Int? = null
         var retries = 0

@@ -2,7 +2,6 @@ package com.popcorn.live.ui.media
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -23,8 +22,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +39,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -60,13 +56,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
@@ -75,11 +69,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.SeriesEpisode
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.theme.CinemaFocus
+import com.popcorn.live.ui.components.CinemaGold
+import com.popcorn.live.ui.components.cinemaTileFocus
 import com.popcorn.live.ui.theme.CinemaStyle
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.Obsidian
-import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
@@ -120,7 +114,7 @@ internal fun SeriesDetailsScreen(
     val ready = !state.isLoadingDetails && state.detailsError == null && details != null && episodes.isNotEmpty()
     val metadata = listOfNotNull(
         catalogMetadataLabel(releaseDate, details?.rating ?: series.rating).takeIf(String::isNotBlank),
-        seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 saison" else "$it saisons" },
+        viewing.episodes.size.takeIf { it > 0 }?.let { if (it == 1) "1 épisode" else "$it épisodes" },
         presentation.versionLabels.takeIf { it.isNotEmpty() }?.joinToString("  "),
         (details?.genre ?: series.genre)?.takeIf(String::isNotBlank),
     ).joinToString("   ·   ")
@@ -150,27 +144,22 @@ internal fun SeriesDetailsScreen(
                 playFocus.requestFocus()
             }
         }
-        Box(Modifier.matchParentSize().background(
-            Brush.verticalGradient(.28f to Color.Transparent, .61f to Obsidian, 1f to Obsidian),
-        ))
         Column(Modifier.fillMaxSize().padding(horizontal = 62.dp, vertical = 32.dp)) {
-            MovieAction(
-                "Retour", Icons.AutoMirrored.Rounded.KeyboardArrowLeft, onBack,
-                Modifier.focusRequester(backFocus).focusProperties { down = playFocus },
-            )
+            val category = when (seasons.size) {
+                0 -> "SÉRIE"
+                1 -> "SÉRIE   /   1 SAISON"
+                else -> "SÉRIE   /   ${seasons.size} SAISONS"
+            }
+            DetailHeader(category, onBack, Modifier.focusRequester(backFocus).focusProperties { down = playFocus })
             Column(
                 Modifier.fillMaxWidth(.62f).weight(1f),
-                verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterVertically),
             ) {
-                if (metadata.isNotBlank()) {
-                    Text(metadata, color = TextSecondary, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(presentation.title, color = TextPrimary, style = MaterialTheme.typography.displayLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DetailTitle(presentation.title, metadata, compact = resume != null)
                 if (plot != null) {
-                    Text(plot, color = TextPrimary, style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 18.sp, lineHeight = 24.sp, maxLines = if (resume != null) 1 else 2,
+                    Text(plot, Modifier.weight(1f, fill = false).fillMaxWidth(.86f),
+                        color = TextPrimary, style = MaterialTheme.typography.bodyLarge,
+                        fontSize = 23.sp, lineHeight = 31.sp, maxLines = if (resume != null) 2 else 3,
                         overflow = TextOverflow.Ellipsis)
                 }
                 if (resume != null) {
@@ -187,7 +176,7 @@ internal fun SeriesDetailsScreen(
             }
             val favorite = series.id in state.favoriteItemIds
             Row(
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth().focusProperties {
                     up = backFocus
                     if (ready) down = seasonFocus
@@ -204,7 +193,7 @@ internal fun SeriesDetailsScreen(
                         if (ready && primary != null) onEpisodeSelected(series, primary, false)
                         else if (!state.isLoadingDetails) onRetry()
                     },
-                    Modifier.focusRequester(playFocus),
+                    Modifier.focusRequester(playFocus), primary = ready,
                 )
                 if (resume != null) {
                     MovieAction("Depuis le début", Icons.Rounded.Refresh, { onEpisodeSelected(series, primary, true) })
@@ -226,7 +215,7 @@ internal fun SeriesDetailsScreen(
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(state = seasonList, modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         items(seasons, key = { it }) { number ->
                             val current = number == season
                             var focused by remember { mutableStateOf(false) }
@@ -240,17 +229,22 @@ internal fun SeriesDetailsScreen(
                                             onSeasonSelected(number)
                                         }
                                     }
-                                    .border(2.dp, if (focused) CinemaFocus else Color.Transparent, RoundedCornerShape(10.dp))
+                                    .cinemaTileFocus(focused)
+                                    .background(when {
+                                        focused -> CinemaGold
+                                        current -> Color(0xFF353D4B)
+                                        else -> Color(0xED1C202B)
+                                    })
                                     .clickable(interactionSource = null, indication = null, role = Role.Tab) {
                                         episodeFocus.requestFocus()
                                     }
                                     .semantics { selected = current }
-                                    .padding(horizontal = 9.dp, vertical = 8.dp),
+                                    .padding(horizontal = 17.dp, vertical = 8.dp),
                             ) {
                                 Text(seasonLabel(number), style = CinemaStyle.ActionLabel,
-                                    color = if (current) CinemaFocus else TextSecondary,
+                                    color = if (focused) FocusText else if (current) TextPrimary else TextSecondary,
                                     fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
-                                    textDecoration = if (current) TextDecoration.Underline else null)
+                                )
                             }
                         }
                     }
@@ -368,6 +362,8 @@ private fun SeriesEpisodes(
                         Row(
                             Modifier.width(width).height(50.dp).focusRequester(watchedFocus)
                                 .onFocusChanged { actionFocused = it.isFocused }
+                                .cinemaTileFocus(actionFocused, inset = 7.dp, zoom = 1.014f)
+                                .background(if (actionFocused) CinemaGold else Color.Transparent)
                                 .focusProperties { up = episodeFocus }
                                 .clickable(interactionSource = null, indication = null, role = Role.Button) {
                                     onWatchedChanged(focused.id, !watched)
@@ -376,11 +372,11 @@ private fun SeriesEpisodes(
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
                             if (actionFocused) {
-                                Box(Modifier.size(38.dp).background(CinemaFocus, CircleShape),
+                                Box(Modifier.size(34.dp),
                                     contentAlignment = Alignment.Center) {
                                     Text("✓", Modifier.clearAndSetSemantics { }, color = FocusText, fontSize = 23.sp)
                                 }
-                                Text(label, Modifier.clearAndSetSemantics { }, color = CinemaFocus,
+                                Text(label, Modifier.clearAndSetSemantics { }, color = FocusText,
                                     style = MaterialTheme.typography.titleLarge)
                             } else {
                                 Text("OK  Lire    ↓  $label", Modifier.clearAndSetSemantics { },
@@ -409,33 +405,34 @@ private fun SeriesEpisodeCard(
     var focused by remember { mutableStateOf(false) }
     val number = "E%02d".format(episode.episodeNumber)
     val duration = episode.durationSeconds?.takeIf { it > 0 }?.let { movieTimeLabel(it * 1_000L) }
-    Column(
+    Box(
         modifier.onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onPlay)
-            .semantics { contentDescription = "Lire ${episodeLabel(episode)}" },
+            .semantics { contentDescription = "Lire ${episodeLabel(episode)}" }
+            .height(176.dp).cinemaTileFocus(focused, inset = 8.dp)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF252F42), Color(0xFF151B29)))),
     ) {
-        Box(
-            Modifier.fillMaxWidth().height(139.dp)
-                .border(3.dp, if (focused) CinemaFocus else Color.Transparent, RoundedCornerShape(14.dp))
-                .padding(5.dp).clip(RoundedCornerShape(9.dp)).background(SurfaceHigh),
-        ) {
-            Text(number, Modifier.align(Alignment.Center).clearAndSetSemantics { }, style = MaterialTheme.typography.headlineMedium, color = TextSecondary)
-            if (!episode.imageUrl.isNullOrBlank()) {
-                AsyncImage(episode.imageUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize())
-            }
-            if (watched) {
-                Text("✓  Vu", Modifier.padding(7.dp).background(Obsidian.copy(.86f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-            }
-            if (progress != null) MovieProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+        Text(
+            number, Modifier.align(Alignment.TopEnd).padding(horizontal = 14.dp).clearAndSetSemantics { },
+            style = MaterialTheme.typography.displayLarge, fontSize = 60.sp, color = Color.White.copy(.1f),
+        )
+        if (!episode.imageUrl.isNullOrBlank()) {
+            AsyncImage(episode.imageUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize())
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(number, Modifier.clearAndSetSemantics { }, color = TextSecondary, style = MaterialTheme.typography.titleMedium)
-            Text(title, Modifier.weight(1f, fill = false), color = if (focused) CinemaFocus else TextPrimary,
-                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (duration != null) Text("·  $duration", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
+        Box(Modifier.matchParentSize().background(
+            Brush.verticalGradient(.18f to Color.Transparent, .84f to Color(0xE8080C14)),
+        ))
+        if (watched) {
+            Text("✓  Vu", Modifier.padding(9.dp).background(Obsidian.copy(.86f))
+                .padding(horizontal = 10.dp, vertical = 4.dp), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
         }
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 13.dp, vertical = 12.dp)) {
+            Text("${episode.episodeNumber}. $title", color = if (focused) CinemaGold else TextPrimary,
+                style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(episodeLabel(episode), duration).joinToString("  ·  "),
+                style = MaterialTheme.typography.titleMedium, color = TextSecondary)
+        }
+        if (progress != null) MovieProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
     }
 }

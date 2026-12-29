@@ -27,7 +27,17 @@ internal enum class ContextualSearchScope(val label: String) {
     Everywhere("Partout"),
 }
 
-internal data class ContextualSearchTab(val scope: ContextualSearchScope, val count: Int?)
+internal data class ContextualSearchTab(
+    val scope: ContextualSearchScope,
+    val count: Int?,
+    val loading: Boolean = false,
+) {
+    val label: String get() = when {
+        loading -> "${scope.label} · …"
+        count != null -> "${scope.label} · $count"
+        else -> scope.label
+    }
+}
 
 internal sealed interface ContextualSearchMatch {
     val key: String
@@ -135,7 +145,7 @@ internal fun ContextualCatalogSearchRoute(
     preview: @Composable (ContextualSearchMatch) -> MoviePreview? = { null },
 ) {
     val snapshots = sources.mapValues { (id, source) ->
-        key(id, source) { source.collectAsStateWithLifecycle(initialValue = null).value }
+        key(query, id, source) { source.collectAsStateWithLifecycle(initialValue = null).value }
     }
     val activeScope = scope.takeIf(sources::containsKey) ?: ContextualSearchScope.Everywhere
     val snapshot = snapshots[activeScope]
@@ -143,7 +153,11 @@ internal fun ContextualCatalogSearchRoute(
         ?: snapshots.keys.firstOrNull { it > activeScope }
     val hasQuery = !CatalogSearchQuery(query).isBlank
     val tabs = snapshots.map { (id, result) ->
-        ContextualSearchTab(id, result?.items?.size?.takeIf { hasQuery && !result.readFailed })
+        ContextualSearchTab(
+            scope = id,
+            count = result?.items?.size?.takeIf { hasQuery && !result.readFailed },
+            loading = hasQuery && result == null,
+        )
     }
     CatalogSearchScreen(
         kind = originKind,

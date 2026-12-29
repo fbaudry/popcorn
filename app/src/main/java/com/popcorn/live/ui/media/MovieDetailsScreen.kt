@@ -11,16 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -65,7 +62,8 @@ import androidx.compose.ui.unit.sp
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MovieDetails
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.theme.CinemaFocus
+import com.popcorn.live.ui.components.CinemaGold
+import com.popcorn.live.ui.components.cinemaTileFocus
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextPrimary
@@ -182,7 +180,7 @@ internal fun MovieDetailsScreen(
                 }
             }
         }) {
-            MovieArtwork(enriched?.backdropUrl, display.posterUrl ?: movie.posterUrl)
+            MediaBackdrop(enriched?.backdropUrl, display.posterUrl ?: movie.posterUrl)
         }
         if (showSynopsis) {
             MediaSynopsis(title, plot, ::closeSynopsis, enriched?.director, enriched?.cast)
@@ -204,25 +202,12 @@ internal fun MovieDetailsScreen(
             alpha = ((opening.value - .4f) / .6f).coerceIn(0f, 1f)
             translationY = (1f - alpha) * 10.dp.toPx()
         }) {
-            MovieAction(
-                "Retour", Icons.AutoMirrored.Rounded.KeyboardArrowLeft, onBack,
-                Modifier.focusRequester(backFocus).focusProperties { down = playFocus },
-            )
+            DetailHeader("FILM", onBack, Modifier.focusRequester(backFocus).focusProperties { down = playFocus })
             Column(
-                Modifier.weight(1f).fillMaxWidth(.54f),
-                verticalArrangement = Arrangement.spacedBy(15.dp, Alignment.CenterVertically),
+                Modifier.weight(1f).fillMaxWidth(.61f),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
             ) {
-                if (metadata.isNotBlank()) {
-                    Text(
-                        metadata, color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Normal,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    title, color = TextPrimary, style = MaterialTheme.typography.displayMedium,
-                    fontSize = if (title.length > 32) 32.sp else 36.sp, lineHeight = 40.sp,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
+                DetailTitle(title, metadata)
                 val description = when {
                     error != null -> error
                     plot != null -> plot
@@ -232,12 +217,12 @@ internal fun MovieDetailsScreen(
                 if (description != null) {
                     Text(
                         description, color = TextPrimary, style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 18.sp, lineHeight = 25.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(.7f),
+                        fontSize = 23.sp, lineHeight = 31.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(.85f),
                     )
                 }
                 Text(
-                    version, color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Normal,
+                    version, color = TextSecondary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (description == null && resume == null) {
@@ -259,7 +244,7 @@ internal fun MovieDetailsScreen(
             }
 
             // Reserve the secondary row even while the full synopsis is still loading.
-            val firstColumn = if (LocalDensity.current.fontScale > 1.1f) 344.dp else 286.dp
+            val firstColumn = if (LocalDensity.current.fontScale > 1.1f) 380.dp else 330.dp
             val lowerLeft = if (hasVersions) versionsFocus else listFocus
             Row {
                 MovieAction(
@@ -273,6 +258,7 @@ internal fun MovieDetailsScreen(
                         up = backFocus
                         down = lowerLeft
                     },
+                    primary = true,
                 )
                 if (resume != null) {
                     MovieAction(
@@ -288,7 +274,6 @@ internal fun MovieDetailsScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
             Row {
                 if (hasVersions) {
                     MovieAction(
@@ -309,7 +294,7 @@ internal fun MovieDetailsScreen(
                     },
                 )
             }
-            Row(Modifier.height(54.dp)) {
+            Row(Modifier.height(62.dp)) {
                 if (hasSynopsis) {
                     MovieAction(
                         "Synopsis et équipe", Icons.Rounded.Info, { showSynopsis = true },
@@ -338,25 +323,28 @@ internal fun MovieAction(
     modifier: Modifier = Modifier,
     description: String = label,
     iconModifier: Modifier = Modifier,
+    primary: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val ink = if (focused || primary) FocusText else TextPrimary
+    val surface = when {
+        focused -> CinemaGold
+        primary -> Color(0xFFE0E6EF)
+        else -> Color(0xF229303E)
+    }
     Row(
-        modifier.height(50.dp).onFocusChanged { focused = it.isFocused }
+        modifier.height(62.dp).onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, interactionSource = null, indication = null, onClick = onClick)
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = description }
+            .cinemaTileFocus(focused, inset = 7.dp, zoom = 1.015f)
+            .background(surface).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
     ) {
-        Box(
-            Modifier.size(38.dp).background(if (focused) CinemaFocus else Color.Transparent, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, iconModifier.size(24.dp), tint = if (focused) FocusText else TextPrimary)
-        }
+        Icon(icon, null, iconModifier.size(24.dp), tint = ink)
         Text(
-            label, Modifier.clearAndSetSemantics { }, color = TextPrimary,
-            style = MaterialTheme.typography.titleLarge, fontSize = 18.sp,
-            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            label, Modifier.clearAndSetSemantics { }, color = ink,
+            style = MaterialTheme.typography.headlineSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
