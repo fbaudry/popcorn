@@ -1,8 +1,6 @@
 package com.popcorn.live.ui.media
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,19 +15,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -37,7 +40,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -48,14 +50,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.popcorn.live.ui.home.Copy
-import com.popcorn.live.ui.home.Gold
-import com.popcorn.live.ui.home.Honey
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
-import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.CinemaFocus
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.SurfaceHighest
 import com.popcorn.live.ui.theme.TextPrimary
+import com.popcorn.live.ui.theme.TextSecondary
 
 private data class ChoicePanel(
     val page: MovieFilterPage,
@@ -166,23 +170,22 @@ internal fun MovieCollectionTools(
     BackHandler(focused && opened != null) { close(false) }
     val scroll = rememberLazyListState()
     val hot = if (opened == null) selected else selected + 1
-    val entrance = remember { Animatable(1f) }
-    LaunchedEffect(opened?.page) {
-        if (!focused) return@LaunchedEffect
-        entrance.snapTo(0f)
-        entrance.animateTo(1f, tween(208))
-    }
+    val reduced = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     LaunchedEffect(hot, opened?.page, controls.size, focused) {
         if (!focused) return@LaunchedEffect
         val info = scroll.layoutInfo
         val width = info.viewportSize.width
         val itemWidth = info.visibleItemsInfo.firstOrNull { it.index == hot }?.size ?: width / 7
         val offset = -(width - itemWidth).coerceAtLeast(0) / 2
-        if (hot == 0) scroll.scrollToItem(0) else scroll.animateScrollToItem(hot, offset)
+        when {
+            hot == 0 -> scroll.scrollToItem(0)
+            reduced -> scroll.scrollToItem(hot, offset)
+            else -> scroll.animateScrollToItem(hot, offset)
+        }
     }
     LazyRow(
         state = scroll,
-        modifier = modifier.height(58.dp).onPreviewKeyEvent { event ->
+        modifier = modifier.onPreviewKeyEvent { event ->
             val down = event.type == KeyEventType.KeyDown
             when (event.key) {
                 Key.DirectionLeft, Key.DirectionRight -> if (down) {
@@ -201,11 +204,8 @@ internal fun MovieCollectionTools(
                 else -> return@onPreviewKeyEvent false
             }
             true
-        }.focusable().graphicsLayer {
-            alpha = .42f + .58f * entrance.value
-            translationY = 8.32.dp.toPx() * (1f - entrance.value)
-        },
-        horizontalArrangement = Arrangement.spacedBy(10.624.dp),
+        }.focusable(),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically,
         contentPadding = PaddingValues(horizontal = 8.192.dp),
     ) {
@@ -238,33 +238,27 @@ private fun FilterButton(
     page: MovieFilterPage? = null,
     action: () -> Unit,
 ) {
-    val color = when {
-        hot -> FocusText
-        active || back -> Honey
-        else -> TextPrimary
-    }
+    val color = if (hot || active || back) CinemaFocus else TextPrimary
+    val shape = RoundedCornerShape(8.dp)
     Row(
-        Modifier.height(42.75.dp).focusProperties { canFocus = false }
+        Modifier.height(40.dp).focusProperties { canFocus = false }
             .semantics { selected = active }
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = action)
-            .graphicsLayer { scaleX = if (hot) 1.039f else 1f; scaleY = scaleX }
-            .then(when {
-                hot -> Modifier.background(Gold)
-                active -> Modifier.background(Color(0x1BFBC376)).border(1.dp, Honey)
-                back -> Modifier
-                else -> Modifier.background(Color(0x0BFFFFFF)).border(1.dp, Color(0x29FFFFFF))
-            })
-            .padding(horizontal = 15.87.dp),
+            .background(if (hot || active) SurfaceHighest else SurfaceHigh, shape)
+            .border(if (hot) 2.dp else 1.dp, if (hot) CinemaFocus else OutlineGhost, shape)
+            .padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterGlyph(page, back, active, color)
-        Copy(label, 19, Modifier.widthIn(max = 320.dp), color, weight = if (hot) FontWeight.SemiBold else FontWeight.Medium)
-        if (count != null) Copy(
-            count.toString(), 16, Modifier.background(color.copy(.1f)).padding(horizontal = 6.dp, vertical = 4.dp),
-            color.copy(alpha = .84f),
+        Text(
+            label, Modifier.widthIn(max = 320.dp), color = color, style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        if (expands) Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(21.dp), tint = color)
+        if (count != null) Text(
+            count.toString(), color = TextSecondary, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+        )
+        if (expands) Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(19.dp), tint = color)
     }
 }
 
@@ -282,7 +276,7 @@ private fun FilterGlyph(page: MovieFilterPage?, back: Boolean, chosen: Boolean, 
         else -> return
     }
     val path = remember(data) { PathParser().parsePathString(data).toPath() }
-    Canvas(Modifier.size(21.6.dp)) {
+    Canvas(Modifier.size(18.dp)) {
         scale(size.width / 24f, pivot = Offset.Zero) {
             drawPath(path, color, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }

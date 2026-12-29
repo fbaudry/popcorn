@@ -4,6 +4,8 @@
 
 **Tout voir** ouvre quatre titres par rangée sur trois rangées. Une sélection de découverte conserve les titres du rail dans leur ordre d’origine. Si elle mélange films et séries, **Format** permet de les séparer. Les catalogues complets conservent leurs catégories, langues, listes et rubriques.
 
+La grille et le bandeau utilisent la police et la densité de l’application. Le contour argenté apparaît dès la prise de focus. Seule l’image peut s’agrandir dans le cadre de l’affiche. Les commandes de tri et le choix des versions gardent leurs dimensions.
+
 - ↑ depuis la première rangée ou ← depuis la première colonne rejoint le bandeau. ← et → parcourent ses commandes. ↑ revient au rail d’origine, ↓ rejoint la grille.
 - OK ouvre les choix de tri ou de filtre. ← et → prévisualisent le résultat. Les effectifs tiennent compte des autres filtres et comptent une seule fois les éditions regroupées. OK valide et garde le bandeau actif, ↓ valide et rejoint les titres. ↑ ou **Retour** annule et restaure la position précédente.
 - **Titre A–Z** active **Aller à** pour rejoindre la première affiche d’une lettre. **Sorties récentes** place les titres sans date à la fin. **Effacer** rétablit l’ordre initial et enlève les filtres et la langue, en gardant la catégorie active.
@@ -34,4 +36,4 @@ Sur un appareil de développement, vérifie avec la télécommande uniquement.
 3. Depuis une grille, utilise ↑ brièvement, puis maintiens ↑. Vérifie que le second geste ouvre la recherche sans déplacement préalable. Recherche un titre présent en dehors de la catégorie, élargis la portée et ouvre une fiche. Vérifie la conservation de la requête et du résultat au retour.
 4. Depuis l’Accueil, cherche un titre ou une chaîne en **Partout**. Depuis le guide, vérifie la portée active et cherche une émission dont la fenêtre est déjà chargée.
 5. Depuis un rail mixte, prévisualise **Format** puis annule. Valide ensuite **Séries**, ouvre la recherche et contrôle le périmètre **Filtrés**. Efface le filtre et vérifie le retour au rail via ↑ depuis le bandeau.
-6. Maintiens ↓, inverse le sens puis ouvre une fiche. Vérifie le titre au retour, avec et sans animations système. À 1 280 × 720, les tuiles non sélectionnées mesurent environ 127 px de haut avec un pas de 143 à 144 px.
+6. Maintiens ↓, inverse le sens puis ouvre une fiche. Vérifie le titre au retour, avec et sans animations système. Vérifie que le contour suit immédiatement la télécommande, sans déplacer le texte. À 1 280 × 720, les tuiles non sélectionnées mesurent environ 127 px de haut avec un pas de 143 à 144 px.

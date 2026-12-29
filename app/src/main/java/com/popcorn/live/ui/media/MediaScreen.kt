@@ -31,7 +31,6 @@ import com.popcorn.live.ui.components.TvActionButton
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.theme.TextPrimary
-import com.popcorn.live.ui.theme.TvCanvas
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
 
@@ -130,43 +129,41 @@ internal fun MediaScreen(
     movieDetailsState.movie?.let { movie ->
         key(movie.id) {
             var showVersions by rememberSaveable { mutableStateOf(false) }
-            TvCanvas {
-                MovieDetailsScreen(
-                    movie = movie,
-                    posterOrigin = posterOrigin,
-                    onOpened = { posterOrigin = null },
-                    isFavorite = movie.id in state.favoriteItemIds,
-                    progress = state.progressByItemId[movie.id.toString()],
-                    details = movieDetailsState.details,
-                    isLoading = movieDetailsState.isLoading,
-                    error = movieDetailsState.error,
-                    watched = movieDetailsState.watched,
-                    onPlay = { fromBeginning ->
-                        val playable = movieDetailsState.details?.movie?.takeIf { it.id == movie.id }
-                        onMoviePlay(playable?.copy(name = movie.name) ?: movie, fromBeginning)
-                    },
-                    onFavoriteToggled = { onFavoriteToggled(movie) },
-                    onRetry = onRetryMovieDetails,
-                    onBack = {
-                        posterOrigin = null
-                        onBackFromDetails()
-                    },
-                    versions = movieDetailsState.versions.ifEmpty { versions[movie.id].orEmpty() },
-                    versionProgress = state.progressByItemId,
-                    onChangeVersion = { edition ->
-                        showVersions = false
-                        if (versionsFromPoster != null) lastVersionId = edition.id
-                        if (edition.id != movie.id) onItemSelected(edition)
-                    },
-                    onOpenVersions = { showVersions = true },
-                    showVersions = showVersions,
-                    onCloseVersions = { showVersions = false },
-                    loadFocusDetails = loadFocusDetails,
-                    related = movieDetailsState.related,
-                    onRelated = onItemSelected,
-                    returningToRelatedId = movieDetailsState.returningToRelatedId,
-                )
-            }
+            MovieDetailsScreen(
+                movie = movie,
+                posterOrigin = posterOrigin,
+                onOpened = { posterOrigin = null },
+                isFavorite = movie.id in state.favoriteItemIds,
+                progress = state.progressByItemId[movie.id.toString()],
+                details = movieDetailsState.details,
+                isLoading = movieDetailsState.isLoading,
+                error = movieDetailsState.error,
+                watched = movieDetailsState.watched,
+                onPlay = { fromBeginning ->
+                    val playable = movieDetailsState.details?.movie?.takeIf { it.id == movie.id }
+                    onMoviePlay(playable?.copy(name = movie.name) ?: movie, fromBeginning)
+                },
+                onFavoriteToggled = { onFavoriteToggled(movie) },
+                onRetry = onRetryMovieDetails,
+                onBack = {
+                    posterOrigin = null
+                    onBackFromDetails()
+                },
+                versions = movieDetailsState.versions.ifEmpty { versions[movie.id].orEmpty() },
+                versionProgress = state.progressByItemId,
+                onChangeVersion = { edition ->
+                    showVersions = false
+                    if (versionsFromPoster != null) lastVersionId = edition.id
+                    if (edition.id != movie.id) onItemSelected(edition)
+                },
+                onOpenVersions = { showVersions = true },
+                showVersions = showVersions,
+                onCloseVersions = { showVersions = false },
+                loadFocusDetails = loadFocusDetails,
+                related = movieDetailsState.related,
+                onRelated = onItemSelected,
+                returningToRelatedId = movieDetailsState.returningToRelatedId,
+            )
         }
         return
     }
@@ -196,19 +193,17 @@ internal fun MediaScreen(
     }
     if (openSeries != null) {
         screenStates.SaveableStateProvider(openSeries.id) {
-            TvCanvas {
-                SeriesDetailsScreen(
-                    series = openSeries,
-                    state = if (state.selectedSeries?.id == openSeries.id) state else MediaUiState(isLoadingDetails = true),
-                    onBack = {
-                        screenStates.removeState(openSeries.id)
-                        onBackFromDetails()
-                    },
-                    onEpisodeSelected = onEpisodeSelected, onSeasonSelected = onSeasonSelected,
-                    onWatchedChanged = onWatchedChanged, onFavoriteToggled = onFavoriteToggled,
-                    onRetry = onRetryDetails,
-                )
-            }
+            SeriesDetailsScreen(
+                series = openSeries,
+                state = if (state.selectedSeries?.id == openSeries.id) state else MediaUiState(isLoadingDetails = true),
+                onBack = {
+                    screenStates.removeState(openSeries.id)
+                    onBackFromDetails()
+                },
+                onEpisodeSelected = onEpisodeSelected, onSeasonSelected = onSeasonSelected,
+                onWatchedChanged = onWatchedChanged, onFavoriteToggled = onFavoriteToggled,
+                onRetry = onRetryDetails,
+            )
         }
     }
 }

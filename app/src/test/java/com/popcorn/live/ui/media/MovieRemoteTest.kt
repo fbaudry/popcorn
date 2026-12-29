@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -46,6 +48,7 @@ import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.CatalogMenuItem
 import com.popcorn.live.ui.navigation.CatalogMenuItemType
+import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.PlaybackProgress
 import java.time.Duration
@@ -791,5 +794,44 @@ class MovieRemoteTest {
         assertTrue(tile != bitmap.getPixel(1230, 221))
         bitmap.recycle()
         assertEquals(0, loaded)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land-tvdpi")
+    fun tvDensityKeepsTheFourByThreeGridAndFocusInsideThePosterBounds() {
+        val titles = (1..13).map { MediaItem(it, MediaKind.Movies, "Film $it", "", null, null, null, null, null, null, it) }
+        val opened = mutableListOf<Pair<Int, Rect>>()
+        controller.get().setContent {
+            com.popcorn.live.ui.theme.PopcornTheme {
+                MediaCatalog(
+                    MediaKind.Movies, MediaUiState(visibleItems = titles), false, {}, AppSection.Movies,
+                    {}, {}, {}, {}, {}, {}, {},
+                    onItemSelected = { item, bounds -> opened += item.id to checkNotNull(bounds) },
+                    onListItemSelected = { _, _ -> }, loadFocusDetails = { null }, onFavoriteToggled = {}, onResumeSelected = {},
+                )
+            }
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(1, 12), opened.map { it.first })
+        val first = opened.first().second
+        val last = opened.last().second
+        val root = controller.get().window.decorView
+        val scale = root.width / 1280f
+        assertEquals(280.32f * scale, first.width, 1f)
+        assertEquals(126.976f * scale, first.height, 1f)
+        assertEquals(first.width, last.width, 1f)
+        assertEquals(first.height, last.height, 1f)
+        assertEquals(3 * 296.704f * scale, last.left - first.left, 1f)
+        assertEquals(2 * 143.36f * scale, last.top - first.top, 1f)
+        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bitmap))
+        assertEquals(CinemaFocus.toArgb(), bitmap.getPixel(last.center.x.toInt(), last.top.toInt() + 1))
+        assertTrue(CinemaFocus.toArgb() != bitmap.getPixel(first.center.x.toInt(), first.top.toInt() + 1))
+        bitmap.recycle()
     }
 }
