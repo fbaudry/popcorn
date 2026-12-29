@@ -43,9 +43,17 @@ MPEG audio layers I, II and III to the FFmpeg decoder named `mp3`. This is the
 only decoder enabled in the native build. No FFmpeg video renderer is packaged.
 
 The Home route also hosts the full-screen shelves. The actual preview bounds
-control playback. A ready surface may outlive its window for 900 ms to finish
-the slide. Closing a collection behind the dashboard does not request another
-decoder until the preview becomes visible again. See [Home motion](home-motion.md).
+control playback. `rememberHomePreviewFrame` holds an already playing surface
+for up to 900 ms during the slide. It exposes only changes to effective bounds
+so a disappearing window does not invalidate the entire catalog. Returning
+from a collection to hidden rows cannot start a decoder.
+
+After startup, the idle dashboard prepares each side preview and its first
+two rows in stages. Only the active row can take focus. Mounted posters are
+limited to the visible window and its neighbors. Search action updates invalidate
+only readers of `LocalCatalogSearch`. Programme updates reach the TV column
+and its preview through a deferred lookup. The guide keeps a snapshot while
+hidden and reads the latest programmes on entry. See [Home motion](home-motion.md).
 
 [Catalog categories](home-mosaic.md#rubriques-du-catalogue) use a directory
 scoped to the current account and a separate selection for the active viewer.

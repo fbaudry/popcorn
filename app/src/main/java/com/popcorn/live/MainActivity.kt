@@ -69,6 +69,7 @@ import com.popcorn.live.ui.home.HomeCard
 import com.popcorn.live.ui.home.Mood
 import com.popcorn.live.ui.media.MediaBrowseOptions
 import com.popcorn.live.ui.home.homeMedia
+import com.popcorn.live.ui.home.rememberHomePreviewFrame
 import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.ui.live.ChannelLogoColors
 import com.popcorn.live.ui.live.LiveChannelPreview
@@ -133,7 +134,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val configViewModel by viewModels<ConfigViewModel> {
@@ -341,7 +341,7 @@ private fun PopcornAppContent(
     val categoryRows = rememberCategoryShelves(mediaCatalogRepository, directory, viewer)
     val categoryVisits = remember(mediaCatalogRepository, premiere) { CategoryVisits() }
     val homeMedia = rememberPersonalMedia(sample, viewer, categories)
-    var homeWindow by remember { mutableStateOf<Rect?>(null) }
+    val homeWindow = remember { mutableStateOf<Rect?>(null) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
     val sportsPosters by liveViewModel.sportsPosters.collectAsStateWithLifecycle()
     val playback by playbackViewModel.selectedPlayback.collectAsStateWithLifecycle()
@@ -557,15 +557,9 @@ private fun PopcornAppContent(
     // The rails and dashboard share the Home route. Only the dashboard exposes the video
     // window. Leave an existing surface attached until the slide has finished, but never
     // start a decoder behind the rails when returning from a movie collection.
-    val visibleWindow = homeWindow?.takeIf { atHome }
-    var retainedWindow by remember(backgroundId) { mutableStateOf<Rect?>(null) }
-    LaunchedEffect(visibleWindow, backgroundId) {
-        if (visibleWindow == null && retainedWindow != null) delay(900)
-        retainedWindow = visibleWindow
-    }
-    val frame = visibleWindow ?: retainedWindow?.takeIf {
-        (atHome || inCollection) && readyPreview?.request?.streamId == backgroundId
-    }
+    val frame = rememberHomePreviewFrame(
+        homeWindow, backgroundId, readyPreview?.request?.streamId, atHome, inCollection,
+    )
     val homePreview = if (
         frame != null && startup == null && !searchVisible && !profilePickerOpen &&
         !modalOpen && previewMode != LivePreviewMode.Off && backgroundId != null &&
@@ -848,10 +842,10 @@ private fun PopcornAppContent(
                                 featured = remember(sportsPosters, viewer) { premiereSport(sportsPosters, viewer) },
                                 channels = homeChannels,
                                 sourcesByStreamId = liveState.sourcesByStreamId,
-                                guides = programmeGuides,
+                                guideFor = { programmeGuides[it] },
                                 now = rememberProgrammeClock(null),
                                 visible = ready && selectedPlayback == null && !modalOpen && !profilePickerOpen && !searchVisible,
-                                onPreviewBounds = { homeWindow = it },
+                                onPreviewBounds = { homeWindow.value = it },
                                 onShelfSearch = { shelf ->
                                     beginSearch(true, shelf.section, shelf.menu, shelf.title, shelf)
                                     navigation.search.mood = shelf.mood
@@ -919,7 +913,11 @@ private fun PopcornAppContent(
                                 onPreviewRequestChanged = { previewRequest = it },
                                 previewMode = previewMode,
                                 onFavoriteToggled = liveViewModel::toggleFavorite,
-                                programmeGuides = programmeGuides,
+                                // Retain a snapshot during the return animation. The hidden guide
+                                // should not rebuild its rows for every channel loaded by Home.
+                                programmeGuides = if (active) programmeGuides else remember(liveViewModel) {
+                                    liveViewModel.programmeGuides.value
+                                },
                                 onLoadProgrammeWindow = liveViewModel::loadProgrammeWindow,
                                 homeGuideOpen = homeGuideOpen,
                                 guideAnchor = guideAnchor,

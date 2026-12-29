@@ -12,9 +12,16 @@ import android.view.KeyEvent.KEYCODE_DPAD_UP
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.core.view.allViews
 import androidx.test.platform.app.InstrumentationRegistry
 import com.popcorn.live.catalog.LiveChannel
+import com.popcorn.live.catalog.LiveProgramme
+import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.components.CatalogSearchAction
@@ -22,6 +29,7 @@ import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.theme.PopcornTheme
 import java.time.Duration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -45,7 +53,8 @@ class HomeRemoteTest {
             HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", null, null, "Comédie", null, null, null, it))
         }
         val events = mutableListOf<String>()
-        val premiere = androidx.compose.runtime.mutableStateOf(false)
+        val premiere = mutableStateOf(false)
+        val guide = mutableStateOf<LiveProgrammeGuide?>(null)
         val lookups = mutableListOf<Int>()
         val search = CatalogSearchAction(FocusRequester(), false, {}) { events += "search" }
         fun settle() = looper.idleFor(Duration.ofMillis(380))
@@ -76,7 +85,7 @@ class HomeRemoteTest {
                     CompositionLocalProvider(LocalCatalogSearch provides search) {
                         HomeScreen(
                             startup = null, resumes = emptyList(), featured = null, channels = channels,
-                            sourcesByStreamId = emptyMap(), guides = emptyMap(), now = 0L,
+                            sourcesByStreamId = emptyMap(), guideFor = { guide.value?.takeIf { programme -> programme.streamId == it } }, now = 0L,
                             visible = !premiere.value, premiereOpen = premiere.value, media = HomeMedia(movies), visit = 0, videoReady = false,
                             onOpenGuide = { events += "guide" }, onSectionSelected = { events += it.name },
                             onOpenSettings = { events += "settings" }, onPlayChannel = { events += "live${it.streamId}" },
@@ -91,6 +100,14 @@ class HomeRemoteTest {
             controller.windowFocusChanged(true)
             settle()
             assertEquals(emptyList<Int>(), lookups)
+            // The first programme can arrive after focus has landed on the live tile.
+            guide.value = LiveProgrammeGuide(1, listOf(LiveProgramme("1", "Émission en cours", null, 0, 60_000)))
+            settle()
+            val root = activity.window.decorView.allViews.filterIsInstance<RootForTest>().single()
+            assertTrue(root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).any { node ->
+                SemanticsProperties.Text in node.config &&
+                    node.config[SemanticsProperties.Text].any { it.text == "Émission en cours" }
+            })
             // Closing the wizard must land on the live tile even when a heading held focus.
             press(KEYCODE_DPAD_UP, KEYCODE_DPAD_LEFT)
             premiere.value = true

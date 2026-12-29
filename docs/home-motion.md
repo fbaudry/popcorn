@@ -19,7 +19,7 @@ La fenêtre vidéo reste fixe. Dès la descente dans les rangées, la mosaïque 
 
 Au retour, la mosaïque redemande immédiatement le même cadrage pour réutiliser l’aperçu ou le préparer. Le masque reste fermé jusqu’à l’arrivée de la tuile, même en cas d’inversion rapide. Une fois la tuile en place et la vidéo prête, le visuel de substitution disparaît en 115 ms. Sans animations, la tuile et le masque basculent ensemble, sans fondu.
 
-Le gabarit suit la largeur de l’écran, avec 1 280 × 720 comme référence. Le focus est lu localement. Le guide et l’aperçu de la dernière colonne latérale restent prêts. Un passage rapide ne déclenche pas la préparation des rangées complètes. Les déplacements de la mosaïque, de l’aperçu et des rangées utilisent des couches distinctes et un temps commun réversible de 555 ms. Le profil de rendu jusqu’à Android 10 réduit les couches imbriquées en conservant le zoom externe et le contour. Le flou matériel du billet exige Android 12. Les versions antérieures utilisent le zoom et un fondu. Le réglage système qui désactive les animations désactive également la pulsation du direct.
+Le gabarit suit la largeur de l’écran, avec 1 280 × 720 comme référence. Le focus est lu localement. Quand l’accueil reste au repos sur le direct après le démarrage, il prépare successivement les aperçus et les deux premières rangées de « Ciné & séries » et « À découvrir ». Chaque étape laisse du temps aux commandes de la télécommande. Une ouverture anticipée affiche les deux rangées sans attendre la fin de la préparation. Les panneaux masqués ne dessinent rien et ne prennent pas le focus. Les déplacements de la mosaïque, de l’aperçu et des rangées utilisent des couches distinctes et un temps commun réversible de 555 ms. Le profil de rendu jusqu’à Android 10 réduit les couches imbriquées en conservant le zoom externe et le contour. Le flou matériel du billet exige Android 12. Les versions antérieures utilisent le zoom et un fondu. Le réglage système qui désactive les animations désactive également la pulsation du direct.
 
 Depuis la racine du dépôt, exécuter les tests de l’accueil.
 
@@ -38,3 +38,16 @@ Depuis la première carte d’une rangée de huit titres, aller jusqu’à « To
 ```bash
 ./gradlew :app:testDebugUnitTest --tests '*ShelfFocusTest'
 ```
+
+## Premier passage
+
+Une rangée ne compose que les affiches visibles et leurs voisines immédiates. La translation tient compte de l’arrondi de chaque emplacement supprimé. La colonne sélectionnée, le point de départ de « Tout voir » et les durées des animations restent identiques. Sur les appareils jusqu’à Android 10, une tuile initialise son animation de zoom à sa première prise de focus.
+
+Pour comparer les passages sur une installation de test déjà configurée, redémarrer uniquement le processus de test, en conservant les caches sur disque. Partir de la tuile du direct. À délai constant après le démarrage, mesurer séparément les quatre étapes avec `adb shell dumpsys gfxinfo PAQUET reset` avant chacune et `adb shell dumpsys gfxinfo PAQUET framestats` après.
+
+1. Appuyer sur Droite puis Haut pour atteindre le titre « Ciné & séries ».
+2. Appuyer sur OK et laisser finir la transition.
+3. Sur une rangée pleine, faire six pas vers la droite puis six vers la gauche.
+4. Descendre deux fois puis remonter deux fois.
+
+Revenir au direct par Retour, Gauche, Bas et répéter sans redémarrage. Comparer les images en retard et le 95ᵉ percentile par étape. Refaire le parcours côté « À découvrir » en inversant les directions entre les espaces. Vérifier aussi une ouverture immédiate et le retour depuis « Tout voir ». Séparer les captures vidéo des mesures de temps de rendu.

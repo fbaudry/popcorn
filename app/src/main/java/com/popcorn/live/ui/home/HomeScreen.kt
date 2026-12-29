@@ -31,6 +31,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
@@ -73,7 +74,7 @@ internal fun HomeScreen(
     featured: SportsPoster?,
     channels: List<LiveChannel>,
     sourcesByStreamId: Map<Int, List<LiveChannelVariant>>,
-    guides: Map<Int, LiveProgrammeGuide>,
+    guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
     visible: Boolean,
     media: HomeMedia,
@@ -300,7 +301,7 @@ internal fun HomeScreen(
                                         },
                                     )
                                     1 -> GuideDeck(
-                                        channels, sourcesByStreamId, guides, now, target, canWatch, visible && !open,
+                                        channels, sourcesByStreamId, guideFor, now, target, canWatch, visible && !open,
                                         startup, targetModifier, onPlayChannel,
                                     ) { onSectionSelected(AppSection.Live) }
                                     2 -> navigation.columns[2].forEachIndexed { y, cells ->
@@ -329,8 +330,9 @@ internal fun HomeScreen(
                         }
                     }
                     HomeSections(
-                        column, open, visible && !choosing, travel, discoverShelves, cinemaShelves,
-                        discover, cinema, channels, guides, now, ::close,
+                        column, open, visible && !choosing, startup == null && !premiereOpen,
+                        travel, discoverShelves, cinemaShelves,
+                        discover, cinema, channels, guideFor, now, ::close,
                         if (directory.choices.isEmpty()) null else ({ browsing = true }),
                     ) { shelf, card ->
                         when (card) {
@@ -418,58 +420,78 @@ private fun HomeSections(
     column: MutableIntState,
     open: Boolean,
     visible: Boolean,
+    ready: Boolean,
     travel: HomeTravel,
     discoverShelves: List<HomeShelf>,
     cinemaShelves: List<HomeShelf>,
     discover: HomePlaces,
     cinema: HomePlaces,
     channels: List<LiveChannel>,
-    guides: Map<Int, LiveProgrammeGuide>,
+    guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
     onBack: () -> Unit,
     onCategories: (() -> Unit)?,
     onClick: (HomeShelf, HomeCard) -> Unit,
 ) {
     val side = column.intValue
-    // Keep the guide and one side preview attached. A horizontal return then swaps only
-    // drawing, without disposing the image painters or laying out both programmes again.
-    var lastSide by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(side, visible, discoverShelves.size > 1) {
-        if (!visible) return@LaunchedEffect
-        if (side != 1) lastSide = side
-        else if (lastSide < 0 && discoverShelves.size > 1) {
-            delay(600)
-            lastSide = 0
-        }
-    }
-    val peek = if (side == 1) lastSide else side
+    val idle = visible && ready
+    // Preview and guide updates must not rebuild each poster's click handler.
+    val latestClick = rememberUpdatedState(onClick)
+    val latestBack = rememberUpdatedState(onBack)
+    val select: (HomeShelf, HomeCard) -> Unit = { shelf, card -> latestClick.value(shelf, card) }
+    val back: () -> Unit = { latestBack.value() }
+    val cinemaDepth = rememberShelfDepth(2, side, open, idle, cinemaShelves.size > 1)
+    val discoverDepth = rememberShelfDepth(0, side, open, idle, discoverShelves.size > 1)
     Box(
         Modifier.offset(y = PeekTop).fillMaxWidth().height(134.dp).padding(horizontal = HomeInset)
             .then(travel.layer(HomeLayer.Peek)),
     ) {
-        GuidePeek(channels, guides, now, shown = side == 1)
-        if (peek >= 0) ShelfPeek(
-            if (peek == 0) discoverShelves else cinemaShelves,
-            if (peek == 0) discover else cinema,
-            shown = side != 1,
-            open = open,
-        )
+        GuidePeek(channels, guideFor, now, shown = side == 1)
+        if (side == 0 || discoverDepth > 0) ShelfPeek(discoverShelves, discover, side == 0, open)
+        if (side == 2 || cinemaDepth > 0) ShelfPeek(cinemaShelves, cinema, side == 2, open)
     }
-    // Keep the last strip attached for the return. A quick pass over a column loads no new row.
-    var prepared by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(side, open, visible) {
-        if (!visible || side == 1) return@LaunchedEffect
-        if (!open) delay(240)
-        prepared = side
-    }
-    val mounted = if (open) side else prepared
-    if (mounted >= 0) {
-        Box(Modifier.fillMaxSize().then(inactiveHomeLayer(!open))) {
-            HomeShelves(
-                if (mounted == 0) discoverShelves else cinemaShelves,
-                if (mounted == 0) discover else cinema,
-                visible && open, travel, onBack, onClick, if (mounted == 2) onCategories else null,
-            )
+    fun panel(index: Int) = Modifier.fillMaxSize()
+        .then(inactiveHomeLayer(!open || side != index))
+        .drawWithContent { if (side == index) drawContent() }
+
+    if (discoverDepth >= 2) {
+        Box(panel(0)) {
+            HomeShelves(discoverShelves, discover, visible && open && side == 0, travel, back, select,
+                rowLimit = discoverDepth - 1)
         }
     }
+    if (cinemaDepth >= 2) {
+        Box(panel(2)) {
+            HomeShelves(cinemaShelves, cinema, visible && open && side == 2, travel, back, select,
+                onCategories, rowLimit = cinemaDepth - 1)
+        }
+    }
+}
+
+// Stagger the preview and the two visible rows while the dashboard is idle.
+// An early visit always opens both rows immediately. Once prepared, they survive a
+// trip through the middle column without remounting painters or requesting focus.
+@Composable
+private fun rememberShelfDepth(index: Int, side: Int, open: Boolean, idle: Boolean, hasContent: Boolean): Int {
+    var depth by remember { mutableIntStateOf(0) }
+    LaunchedEffect(side, open, idle, hasContent) {
+        if (open) {
+            if (side == index) depth = 3
+            return@LaunchedEffect
+        }
+        if (!idle || !hasContent || depth == 3) return@LaunchedEffect
+        if (side == index) {
+            depth = maxOf(1, depth)
+            delay(240)
+        } else {
+            if (side != 1) return@LaunchedEffect
+            delay(if (index == 2) 400 else 1_200)
+        }
+        while (depth < 3) {
+            withFrameNanos { }
+            depth++
+            if (depth < 3) delay(180)
+        }
+    }
+    return if (open && side == index) 3 else depth
 }

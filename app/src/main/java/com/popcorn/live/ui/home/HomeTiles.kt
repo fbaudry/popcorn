@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.home
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +78,8 @@ internal fun Copy(
 private val StillArtwork = object : State<Float> { override val value = 1f }
 private val Rise = CubicBezierEasing(.24f, .62f, .22f, 1f)
 private val Glide = CubicBezierEasing(.2f, .8f, .23f, 1f)
+private fun focusTween(focused: Boolean) =
+    tween<Float>(if (focused) 385 else 308, easing = if (focused) Rise else Glide)
 
 @Composable
 internal fun HomeButton(
@@ -94,14 +98,21 @@ internal fun HomeButton(
             .combinedClickable(role = Role.Button, onClick = onClick,
                 onLongClickLabel = "Pourquoi ce titre ? Donner mon avis", onLongClick = onLongClick)
     } else Modifier.clickable(role = Role.Button, onClick = onClick)
-    val reduced = reducedHomeMotion()
-    val scale = animateFloatAsState(
-        if (focused && !reduced) zoom else 1f,
-        tween(if (focused) 385 else 308, easing = if (focused) Rise else Glide), label = "Home focus",
-    )
     if (compactHomeLayers) {
+        // Most posters never receive focus. Start their animation from rest only on first use.
+        var visited by remember { mutableStateOf(false) }
+        val scale = if (visited && !reducedHomeMotion()) {
+            val motion = remember { Animatable(1f) }
+            LaunchedEffect(focused, zoom) {
+                motion.animateTo(if (focused) zoom else 1f, focusTween(focused))
+            }
+            motion.asState()
+        } else StillArtwork
         Box(
-            modifier.onFocusChanged { focused = it.isFocused }
+            modifier.onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) visited = true
+            }
                 .graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = pivot }
                 .drawWithContent {
                     drawContent()
@@ -119,6 +130,10 @@ internal fun HomeButton(
         ) { content(StillArtwork) }
         return
     }
+    val reduced = reducedHomeMotion()
+    val scale = animateFloatAsState(
+        if (focused && !reduced) zoom else 1f, focusTween(focused), label = "Home focus",
+    )
     val glow = animateFloatAsState(if (focused) 1f else 0f, tween(170), label = "Home outline")
     val drift = animateFloatAsState(
         if (focused && !reduced) 1.023f else 1f, tween(520, easing = Glide), label = "Home artwork",
@@ -146,18 +161,19 @@ internal fun HomeButton(
 
 @Composable
 internal fun Artwork(image: String?, modifier: Modifier = Modifier, drift: State<Float>? = null) {
-    Box(modifier.fillMaxSize().background(TileBase)) {
-        if (!image.isNullOrBlank()) {
-            AsyncImage(
-                image, null, Modifier.fillMaxSize().then(if (drift == null || drift === StillArtwork) Modifier else Modifier.graphicsLayer {
-                    scaleX = drift.value
-                    scaleY = scaleX
-                }),
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Box(Modifier.fillMaxSize().background(Shade))
+    // Keep the shade fixed over the moving image without measuring two extra boxes.
+    val surface = modifier.fillMaxSize().background(TileBase).drawWithContent {
+        drawContent()
+        drawRect(Shade)
     }
+    if (image.isNullOrBlank()) Box(surface)
+    else AsyncImage(
+        image, null, surface.then(if (drift == null || drift === StillArtwork) Modifier else Modifier.graphicsLayer {
+            scaleX = drift.value
+            scaleY = scaleX
+        }),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 @Composable

@@ -43,7 +43,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgrammeGuide
@@ -97,14 +99,14 @@ private fun PeekFrame(
 @Composable
 internal fun GuidePeek(
     channels: List<LiveChannel>,
-    guides: Map<Int, LiveProgrammeGuide>,
+    guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
     shown: Boolean,
 ) {
     PeekFrame("Grille des programmes", "↓  Voir le guide", shown) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             channels.take(2).forEach { channel ->
-                val guide = guides[channel.streamId]
+                val guide = guideFor(channel.streamId)
                 Row(Modifier.fillMaxWidth().height(35.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(.24f).fillMaxHeight().background(TileBase).padding(horizontal = 12.dp),
                         contentAlignment = Alignment.CenterStart,
@@ -172,16 +174,13 @@ internal fun HomeShelves(
     onBack: () -> Unit,
     onClick: (HomeShelf, HomeCard) -> Unit,
     onCategories: (() -> Unit)? = null,
+    rowLimit: Int = 2,
 ) {
     val row = places.row(shelves)
     val shelf = shelves[row]
     val current = places.position(shelf)
     val first = firstVisibleShelf(row, shelves.size)
     val scroll = animateFloatAsState(first.toFloat(), tween(290, easing = HomeScroll), label = "Shelf row")
-    val targets = remember(shelves) { shelves.map { row -> row.cards.map { FocusRequester() } } }
-    LaunchedEffect(visible, targets, row, current.column) {
-        if (visible) targets[row][current.column].requestFocus()
-    }
     Row(
         Modifier.offset(y = 129.28.dp).fillMaxWidth().height(49.66.dp).padding(horizontal = HomeInset)
             .then(travel.layer(HomeLayer.Banner)),
@@ -209,9 +208,17 @@ internal fun HomeShelves(
                 true
             },
     ) {
-        for (index in (first - 1).coerceAtLeast(0)..minOf(first + 1, shelves.lastIndex)) {
+        // Only a hidden, stationary panel may prepare a single row. During travel we also
+        // retain the outgoing row until it clears the viewport.
+        val rows = if (!visible && rowLimit == 1) first..first
+        else (first - 1).coerceAtLeast(0)..minOf(first + 1, shelves.lastIndex)
+        for (index in rows) {
             val item = shelves[index]
             key(item.id) {
+                val targets = remember(item.cards.size) { List(item.cards.size) { FocusRequester() } }
+                if (visible && index == row) {
+                    LaunchedEffect(targets, current.column) { targets[current.column].requestFocus() }
+                }
                 val opacity = animateFloatAsState(if (row == index) 1f else .72f, tween(190), label = "Active shelf")
                 Column(
                     Modifier.fillMaxWidth().height(RowStep).graphicsLayer {
@@ -230,7 +237,7 @@ internal fun HomeShelves(
                         Copy(item.title, 24, Modifier.weight(1f, fill = false))
                         if (item.collection.isNotEmpty()) Copy(quantity(item.collection.size), 17, color = TextSecondary)
                     }
-                    ShelfStrip(item, targets[index], places, onClick)
+                    ShelfStrip(item, targets, places, onClick)
                 }
             }
         }
@@ -250,32 +257,34 @@ private fun ShelfStrip(
 ) {
     val left by remember(shelf, places) { derivedStateOf { places.position(shelf).left } }
     val scroll = animateFloatAsState(left.toFloat(), tween(290, easing = HomeScroll), label = "Shelf strip")
+    // Keep the outgoing and partially visible cards. Match Row's pixel rounding for the
+    // omitted slots so moving the window neither remeasures blanks nor shifts any poster.
+    val start = (left - 1).coerceAtLeast(0)
+    val end = minOf(left + SHELF_CAPACITY, shelf.cards.lastIndex)
+    val skipped = if (LocalLayoutDirection.current == LayoutDirection.Ltr) start else -start
     Row(
         Modifier.fillMaxWidth().height(CardHeight).wrapContentWidth(Alignment.Start, unbounded = true)
-            .graphicsLayer { translationX = HomeInset.toPx() - scroll.value * (CardWidth + CardGap).toPx() },
+            .graphicsLayer {
+                val prefix = skipped * (CardWidth.roundToPx() + CardGap.roundToPx())
+                translationX = prefix + HomeInset.toPx() - scroll.value * (CardWidth + CardGap).toPx()
+            },
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
-        for (x in shelf.cards.indices) {
+        for (x in start..end) key(x) {
             val card = shelf.cards[x]
-            if (x !in (left - 1)..(left + SHELF_CAPACITY)) {
-                Box(Modifier.width(CardWidth).fillMaxHeight())
-                continue
-            }
-            key(x) {
-                // The position is sampled only on OK, including any interrupted translation.
-                val door = if (card is HomeCard.More) remember { DoorCoordinates() } else null
-                HomePoster(
-                    card,
-                    Modifier.width(CardWidth).fillMaxHeight().focusRequester(targets[x])
-                        .onFocusChanged { if (it.isFocused) places.select(shelf, x) }
-                        .then(if (door == null) Modifier else Modifier.onGloballyPositioned { door.layout = it }),
-                    wide = true,
-                    shelf = shelf,
-                    paired = shelf.paired && x == 1,
-                ) {
-                    val bounds = door?.layout?.takeIf { it.isAttached }?.boundsInWindow()
-                    onClick(if (bounds == null) shelf else shelf.copy(origin = bounds), card)
-                }
+            // The position is sampled only on OK, including any interrupted translation.
+            val door = if (card is HomeCard.More) remember { DoorCoordinates() } else null
+            HomePoster(
+                card,
+                Modifier.width(CardWidth).fillMaxHeight().focusRequester(targets[x])
+                    .onFocusChanged { if (it.isFocused) places.select(shelf, x) }
+                    .then(if (door == null) Modifier else Modifier.onGloballyPositioned { door.layout = it }),
+                wide = true,
+                shelf = shelf,
+                paired = shelf.paired && x == 1,
+            ) {
+                val bounds = door?.layout?.takeIf { it.isAttached }?.boundsInWindow()
+                onClick(if (bounds == null) shelf else shelf.copy(origin = bounds), card)
             }
         }
     }

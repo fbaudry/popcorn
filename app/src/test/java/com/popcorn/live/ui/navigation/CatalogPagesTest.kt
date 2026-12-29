@@ -147,7 +147,7 @@ class CatalogPagesTest {
                         if (section == AppSection.Home) {
                             HomeScreen(
                                 startup = null, resumes = emptyList(), featured = null, channels = channels,
-                                sourcesByStreamId = emptyMap(), guides = emptyMap(), now = 0L,
+                                sourcesByStreamId = emptyMap(), guideFor = { null }, now = 0L,
                                 visible = active, media = HomeMedia(), visit = 0, videoReady = false,
                                 onOpenGuide = { selected = AppSection.Live }, onSectionSelected = { selected = it },
                                 onOpenSettings = {}, onPlayChannel = { played += it.streamId },

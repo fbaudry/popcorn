@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -17,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.ui.theme.PopcornTheme
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -32,6 +35,56 @@ import org.robolectric.shadows.ShadowChoreographer
 @Config(sdk = [28, 35], qualifiers = "w960dp-h540dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomePreviewTest {
+    @Test
+    fun hiddenPreviewDoesNotInvalidateCatalogDuringTravelOrRestartBehindRows() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        fun advance(ms: Int) = repeat(ms / 16) { looper.idleFor(Duration.ofMillis(16)) }
+        val bounds = Rect(10f, 20f, 300f, 210f)
+        val window = mutableStateOf<Rect?>(bounds)
+        val ready = mutableStateOf<Int?>(1)
+        val frames = mutableListOf<Rect?>()
+        val holds = mutableListOf<CompletableDeferred<Unit>>()
+        // The Compose delay clock is independent of Robolectric's main looper.
+        val hold: suspend () -> Unit = { CompletableDeferred<Unit>().also(holds::add).await() }
+        try {
+            controller.get().setContent {
+                val frame = rememberHomePreviewFrame(window, 1, ready.value, atHome = true, inCollection = false, awaitRelease = hold)
+                SideEffect { frames.add(frame) }
+            }
+            advance(180)
+            assertEquals(bounds, frames.last())
+            val before = frames.size
+            window.value = null
+            advance(600)
+            assertEquals(before, frames.size)
+            // A quick return cancels the pending release without touching the parent.
+            window.value = bounds
+            advance(100)
+            holds.single().complete(Unit)
+            advance(100)
+            assertEquals(before, frames.size)
+            window.value = null
+            advance(540)
+            assertEquals(before, frames.size)
+            assertEquals(2, holds.size)
+            holds.last().complete(Unit)
+            advance(100)
+            assertNull(frames.last())
+
+            window.value = bounds
+            ready.value = 2
+            advance(150)
+            assertEquals(bounds, frames.last())
+            window.value = null
+            advance(100)
+            assertNull(frames.last())
+        } finally {
+            controller.pause().stop().destroy()
+            advance(100)
+        }
+    }
+
     @Test
     fun readyVideoStaysMaskedUntilTheTileReturnsEvenAfterAQuickReversal() = checkReturn(animated = true)
 
@@ -64,7 +117,7 @@ class HomePreviewTest {
                         HomeScreen(
                             startup = null, resumes = emptyList(), featured = null,
                             channels = listOf(LiveChannel(1, "Station", "1", null, "live", null, 1)),
-                            sourcesByStreamId = emptyMap(), guides = emptyMap(), now = 0L,
+                            sourcesByStreamId = emptyMap(), guideFor = { null }, now = 0L,
                             visible = true, media = HomeMedia(), visit = 0, videoReady = true,
                             onOpenGuide = {}, onSectionSelected = {}, onOpenSettings = {},
                             onPlayChannel = {}, onResume = {}, onDetails = {}, onPreviewBounds = { window = it },

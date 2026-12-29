@@ -97,7 +97,7 @@ internal fun HomeHeader(
 internal fun ColumnScope.GuideDeck(
     channels: List<LiveChannel>,
     sources: Map<Int, List<LiveChannelVariant>>,
-    guides: Map<Int, LiveProgrammeGuide>,
+    guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
     selected: State<HomeTarget>,
     videoReady: Boolean,
@@ -108,7 +108,7 @@ internal fun ColumnScope.GuideDeck(
     onBrowse: () -> Unit,
 ) {
     val current = channels.firstOrNull()
-    val programme = guides[current?.streamId]?.now(now)
+    val programme = current?.let { guideFor(it.streamId) }?.now(now)
     val title = current?.let { catalogDisplayTitle(it.name) }
     HomeButton(
         target(HomeTarget.Broadcast).fillMaxWidth().weight(1f).then(startup?.firstCard ?: Modifier),
@@ -151,7 +151,7 @@ internal fun ColumnScope.GuideDeck(
         }
     }
     if (channels.isNotEmpty()) {
-        ProgrammeLine(channels, selected, guides, now)
+        ProgrammeLine(channels, selected, guideFor, now)
         Row(Modifier.fillMaxWidth().height(90.5.dp), horizontalArrangement = Arrangement.spacedBy(HomeGap)) {
             channels.forEachIndexed { index, channel ->
                 HomeButton(
@@ -186,12 +186,12 @@ private fun PreviewFallback(videoReady: Boolean, content: @Composable () -> Unit
 private fun ProgrammeLine(
     channels: List<LiveChannel>,
     selected: State<HomeTarget>,
-    guides: Map<Int, LiveProgrammeGuide>,
+    guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
 ) {
     val current = channels.first()
     val hovered = channels.getOrNull(stations.indexOf(selected.value)) ?: channels.first()
-    val guide = guides[hovered.streamId]
+    val guide = guideFor(hovered.streamId)
     val next = hovered == current
     val show = if (next) guide?.next(now) else guide?.now(now)
     Row(Modifier.fillMaxWidth().height(51.2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {

@@ -59,7 +59,7 @@ class HomeAlignmentTest {
                         key(pixels, visit.intValue) {
                             HomeScreen(
                                 startup = null, resumes = emptyList(), featured = null, channels = channels,
-                                sourcesByStreamId = emptyMap(), guides = emptyMap(), now = 0L,
+                                sourcesByStreamId = emptyMap(), guideFor = { null }, now = 0L,
                                 visible = true, media = media, visit = visit.intValue, videoReady = false,
                                 onOpenGuide = {}, onSectionSelected = {}, onOpenSettings = {},
                                 onPlayChannel = {}, onResume = {}, onDetails = {},

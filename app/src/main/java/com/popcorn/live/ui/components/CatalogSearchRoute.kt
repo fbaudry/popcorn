@@ -1,8 +1,8 @@
 package com.popcorn.live.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.popcorn.live.catalog.SearchCatalogResult
@@ -17,7 +17,8 @@ internal data class CatalogSearchAction(
     val open: () -> Unit,
 )
 
-internal val LocalCatalogSearch = staticCompositionLocalOf<CatalogSearchAction?> { null }
+// Changing a search callback should invalidate only readers, not every retained catalog page.
+internal val LocalCatalogSearch = compositionLocalOf<CatalogSearchAction?> { null }
 
 @Composable
 internal fun <T> CatalogSearchRoute(
