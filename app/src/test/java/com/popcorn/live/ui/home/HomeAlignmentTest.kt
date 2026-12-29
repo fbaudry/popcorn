@@ -99,7 +99,9 @@ class HomeAlignmentTest {
                 }
             }
         } finally {
+            controller.windowFocusChanged(false)
             controller.pause().stop().destroy()
+            looper.idleFor(Duration.ofMillis(200))
         }
     }
 }
