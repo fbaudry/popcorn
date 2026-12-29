@@ -40,6 +40,7 @@ class PremiereMotionTest {
 
     private fun runScene(reduced: Boolean) {
         val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val originalScale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, if (reduced) 0f else 1f)
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
@@ -107,7 +108,9 @@ class PremiereMotionTest {
             assertEquals(1, finished)
         } finally {
             ShadowChoreographer.setPaused(false)
+            controller.windowFocusChanged(false)
             controller.pause().stop().destroy()
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, originalScale)
             advance(400)
         }
     }

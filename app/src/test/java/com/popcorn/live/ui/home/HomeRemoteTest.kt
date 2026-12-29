@@ -176,6 +176,7 @@ class HomeRemoteTest {
             holdUp()
             assertEquals("shelf/Des films en 90 min maxi", events.last())
         } finally {
+            controller.windowFocusChanged(false)
             controller.pause().stop().destroy()
             settle()
         }
