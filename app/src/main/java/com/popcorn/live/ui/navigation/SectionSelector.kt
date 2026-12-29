@@ -1,5 +1,8 @@
 package com.popcorn.live.ui.navigation
 
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.SurfaceLow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +31,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -36,15 +38,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.FocusSurface
-import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import kotlin.math.abs
-
-private val Glass = Brush.linearGradient(listOf(Color(0xDB363A46), Color(0xCA181A23), Color(0xD22A2C38)))
-private val Rim = Brush.verticalGradient(listOf(Color(0x60FFFFFF), Color(0x18FFFFFF), Color(0x34FFFFFF)))
 
 @Composable
 fun SectionSelector(
@@ -57,13 +54,13 @@ fun SectionSelector(
     val gap = 3.dp
     Row(
         horizontalArrangement = Arrangement.spacedBy(gap),
-        modifier = modifier.background(Glass, CircleShape).border(1.dp, Rim, CircleShape)
+        modifier = modifier.background(SurfaceLow, CircleShape).border(1.dp, OutlineGhost, CircleShape)
             .padding(4.dp).width(IntrinsicSize.Max).drawBehind {
                 val step = (size.width + gap.toPx()) / AppSection.entries.size
                 val position = pill?.value ?: selectedSection.ordinal.toFloat()
                 val inset = 4.dp.toPx()
                 drawRoundRect(
-                    CinemaFocus,
+                    SurfaceHighest,
                     topLeft = Offset(position * step + inset, inset),
                     size = Size(step - gap.toPx() - 2 * inset, size.height - 2 * inset),
                     cornerRadius = CornerRadius(size.height / 2f),
@@ -100,7 +97,7 @@ internal fun TvTab(
         modifier = modifier
             .heightIn(min = 42.dp)
             .onFocusChanged { focused = it.isFocused }
-            .background(if (focused) Color(0x28FFFFFF) else Color.Transparent, CircleShape)
+            .background(if (focused) SurfaceHighest else Color.Transparent, CircleShape)
             .border(2.5.dp, if (focused) FocusSurface else Color.Transparent, CircleShape)
             .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
@@ -110,7 +107,7 @@ internal fun TvTab(
             text = label,
             color = {
                 when {
-                    underPill?.invoke() == true -> FocusText
+                    underPill?.invoke() == true -> TextPrimary
                     focused || selected -> TextPrimary
                     else -> TextSecondary
                 }

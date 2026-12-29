@@ -18,7 +18,6 @@ HPLcom/popcorn/live/ui/home/HomeShelvesKt;->HomeShelves(**)V
 HPLcom/popcorn/live/ui/media/MediaScreenKt;->MediaScreen(**)V
 HPLcom/popcorn/live/ui/media/MovieCatalogKt;->MediaCatalog(**)V
 HPLcom/popcorn/live/ui/media/MovieCatalogKt;->MediaCatalog$lambda$*(**Landroidx/compose/ui/graphics/GraphicsLayerScope;)Lkotlin/Unit;
-HPLcom/popcorn/live/ui/media/MovieCatalogKt;->galleryProgress(**)F
 HPLcom/popcorn/live/ui/media/MovieCatalogKt;->MediaCatalog$lambda$*(**Landroidx/compose/ui/focus/FocusState;)Lkotlin/Unit;
 HPLcom/popcorn/live/ui/media/MovieCollectionCardKt;->MovieCollectionCard(**)V
 HPLcom/popcorn/live/ui/media/MovieCollectionCardKt;->MovieCollectionCard$lambda$*(**Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)Lkotlin/Unit;

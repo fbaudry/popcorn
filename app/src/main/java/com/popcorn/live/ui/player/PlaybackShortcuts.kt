@@ -1,5 +1,10 @@
 package com.popcorn.live.ui.player
 
+import com.popcorn.live.ui.theme.FocusText
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.OutlineGhost
+import com.popcorn.live.ui.theme.SurfaceHigh
+import com.popcorn.live.ui.theme.SurfaceLow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -33,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,25 +47,24 @@ import com.popcorn.live.ui.components.cinemaTileFocus
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
-import com.popcorn.live.ui.theme.TvCanvas
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal const val SHORTCUT_GUIDE_MILLIS = 3_000L
 
 @Composable
-internal fun PlayerShortcutGuide(isLive: Boolean, canZap: Boolean) = TvCanvas {
+internal fun PlayerShortcutGuide(isLive: Boolean, canZap: Boolean) {
     val countdown = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         countdown.animateTo(0f, tween(SHORTCUT_GUIDE_MILLIS.toInt(), easing = LinearEasing))
     }
     Row(
-        Modifier.padding(top = 54.72.dp).background(Color(0xF50A0D16)).border(1.dp, Color(0x32FFFFFF))
+        Modifier.padding(top = 32.dp).background(SurfaceLow.copy(alpha = .96f)).border(1.dp, OutlineGhost)
             .drawWithContent {
                 drawContent()
                 val y = size.height - 1.4.dp.toPx()
-                drawLine(Color(0x99F3F7FF), Offset(size.width * .02f, y),
+                drawLine(Accent, Offset(size.width * .02f, y),
                     Offset(size.width * (.02f + .96f * countdown.value), y), 2.8.dp.toPx())
-            }.padding(horizontal = 28.dp, vertical = 17.dp),
+            }.padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -79,18 +82,18 @@ internal fun PlayerShortcutGuide(isLive: Boolean, canZap: Boolean) = TvCanvas {
 }
 
 @Composable
-private fun Divider() = Spacer(Modifier.width(1.dp).height(38.dp).background(Color(0x36FFFFFF)))
+private fun Divider() = Spacer(Modifier.width(1.dp).height(38.dp).background(OutlineGhost))
 
 @Composable
 private fun Hint(first: String, description: String, second: String? = null) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         listOfNotNull(first, second).forEach { key ->
-            Box(Modifier.widthIn(min = 38.dp).height(38.dp).background(Color(0xFFEAF1FA)), contentAlignment = Alignment.Center) {
-                Text(key, color = Color(0xFF0C1320), fontSize = if (key == "OK") 19.sp else 26.sp,
+            Box(Modifier.widthIn(min = 38.dp).height(38.dp).background(Accent), contentAlignment = Alignment.Center) {
+                Text(key, color = FocusText, fontSize = if (key == "OK") 16.sp else 21.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
-        Text(description, color = TextPrimary, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(description, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -107,13 +110,13 @@ internal fun FavoriteStrip(controls: LiveChannelControls) {
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Mes favoris", Modifier.weight(1f), color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text("Mes favoris", Modifier.weight(1f), color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         val count = if (focusedIndex in channels.indices) "${focusedIndex + 1} / ${channels.size}"
             else "${channels.size} chaîne" + if (channels.size == 1) "" else "s"
-        Text(count, color = TextSecondary, fontSize = 18.sp)
+        Text(count, color = TextSecondary, fontSize = 15.sp)
     }
     if (channels.isEmpty()) {
-        Text("Aucune chaîne favorite. Choisis l’étoile pour en ajouter une.", color = TextSecondary, fontSize = 20.sp)
+        Text("Aucune chaîne favorite. Choisis l’étoile pour en ajouter une.", color = TextSecondary, fontSize = 15.sp)
         return
     }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -127,14 +130,14 @@ internal fun FavoriteStrip(controls: LiveChannelControls) {
                             focused = it.isFocused
                             if (focused) focusedIndex = index else if (focusedIndex == index) focusedIndex = -1
                         }
-                        .cinemaTileFocus(focused, 0.dp, 1.025f)
-                        .background(Color(0xFF161923)).clickable { controls.onFavoriteSelected(item.streamId) },
+                        .cinemaTileFocus(focused, 0.dp, 1f)
+                        .background(SurfaceHigh).clickable { controls.onFavoriteSelected(item.streamId) },
                 ) {
                     ChannelLogo(item.title, item.logoUrl, Modifier.align(Alignment.TopCenter).width(92.dp).height(62.dp),
                         framed = false)
-                    Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(SurfaceLow).padding(horizontal = 10.dp, vertical = 8.dp)) {
                         Text(catalogDisplayTitle(item.title), color = TextPrimary, fontWeight = FontWeight.SemiBold,
-                            fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.programme ?: "En direct", color = TextSecondary, fontSize = 15.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

@@ -1,6 +1,9 @@
 package com.popcorn.live.ui.live
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.theme.SurfaceHigh
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,7 +57,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -217,7 +219,7 @@ internal fun LiveGuideScreen(
             rail.animateScrollToItem(filterIndex)
         } else {
             val middle = rail.layoutInfo.viewportSize.width * .47f
-            rail.animateScrollBy(selected.offset + selected.size / 2f - middle, tween(320, easing = PopcornMotion.Easing))
+            rail.animateScrollBy(selected.offset + selected.size / 2f - middle, tween(PopcornMotion.CONTROLS_MILLIS, easing = PopcornMotion.Easing))
         }
     }
     LaunchedEffect(visible, search?.restoreFocus) {
@@ -246,7 +248,7 @@ internal fun LiveGuideScreen(
                 onShortPress = { focusManager.moveFocus(FocusDirection.Up) },
                 onLongPress = { openSearch(shortcut = true) },
             )
-            .padding(horizontal = 55.68.dp, vertical = 22.dp),
+            .padding(horizontal = 56.dp, vertical = 32.dp),
     ) {
         Row(
             Modifier.fillMaxWidth().height(54.dp),
@@ -264,17 +266,17 @@ internal fun LiveGuideScreen(
                         .focusProperties { down = activeFilter },
                 )
             }
-            Text(programmeClockLabel(now), color = TextPrimary, fontSize = 21.sp)
+            Text(programmeClockLabel(now), color = TextPrimary, fontSize = 17.sp)
         }
-        Spacer(Modifier.height(53.dp))
-        Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Guide TV", color = TextPrimary, style = MaterialTheme.typography.displayMedium,
-                fontSize = 46.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(24.dp))
+        Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Guide TV", color = TextPrimary, style = MaterialTheme.typography.displaySmall,
+                fontSize = 30.sp, letterSpacing = (-.6).sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(27.dp))
             Text(if (channels.isEmpty()) "0 chaîne" else "${row + 1} / ${channels.size}",
-                color = TextSecondary, fontSize = 18.sp)
+                color = TextSecondary, fontSize = 15.sp)
         }
-        Spacer(Modifier.height(19.dp))
+        Spacer(Modifier.height(12.dp))
         LazyRow(
             state = rail,
             modifier = Modifier.fillMaxWidth().focusGroup().onPreviewKeyEvent { event ->
@@ -390,16 +392,16 @@ private fun LiveGuideSchedule(
         returnToRow = false
         onFocusRestored()
     }
-    Column(modifier.padding(top = 21.dp)) {
-        Row(Modifier.fillMaxWidth().height(34.dp), horizontalArrangement = Arrangement.spacedBy(10.24.dp)) {
+    Column(modifier.padding(top = 14.dp)) {
+        Row(Modifier.fillMaxWidth().height(29.dp), horizontalArrangement = Arrangement.spacedBy(10.24.dp)) {
             listOf("Chaînes" to .19f, "En ce moment" to .42f, "À suivre" to .3725f).forEach { (text, weight) ->
                 Text(text, Modifier.weight(weight), color = if (text == "En ce moment") TextPrimary else TextSecondary,
-                    fontSize = 17.8.sp, maxLines = 1)
+                    fontSize = 15.sp, maxLines = 1)
             }
         }
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxWidth().height(280.58.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(bottom = 10.dp),
         ) {
             itemsIndexed(channels, key = { _, item -> item.streamId }) { index, item ->
                 val name = remember(item.name) { catalogDisplayTitle(item.name) }
@@ -419,7 +421,7 @@ private fun LiveGuideSchedule(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().height(70.145.dp)
+                    Modifier.fillMaxWidth().fillParentMaxHeight(.25f)
                         .then(if (index == row) Modifier.focusRequester(rowFocus) else Modifier)
                         .focusProperties { if (index == 0) up = activeFilter }
                         .onFocusChanged {
@@ -452,41 +454,41 @@ private fun LiveGuideSchedule(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
-                        Modifier.weight(.19f).height(60.54.dp).cinemaTileFocus(focused && station, 0.dp, 1f)
+                        Modifier.weight(.19f).fillMaxHeight(.86f).cinemaTileFocus(focused && station, 0.dp, 1f).background(SurfaceHigh)
                             .clearAndSetSemantics { },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
                         Text(if (favorite) "★" else "☆", color = if (favorite) LiveFavoriteColor else TextSecondary,
-                            fontSize = 24.sp)
+                            fontSize = 19.sp)
                         ChannelLogo(name, item.streamIcon, Modifier.width(55.dp).height(40.dp), contentPadding = 3.dp)
-                        Text(name, Modifier.weight(1f), color = TextPrimary, fontSize = 18.5.sp, lineHeight = 19.5.sp,
+                        Text(name, Modifier.weight(1f), color = TextPrimary, fontSize = 16.sp, lineHeight = 19.5.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Column(
-                        Modifier.weight(.42f).height(60.54.dp)
+                        Modifier.weight(.42f).fillMaxHeight(.86f)
                             .cinemaTileFocus(focused && !station && at == now, 0.dp, 1f)
-                            .background(Color(0xFF282F39)).drawWithContent {
+                            .background(SurfaceHighest).drawWithContent {
                                 drawContent()
-                                if (current != null) drawRect(Color(0xFFACBCCF), Offset(0f, size.height - 3.dp.toPx()),
+                                if (current != null) drawRect(Accent, Offset(0f, size.height - 3.dp.toPx()),
                                     androidx.compose.ui.geometry.Size(size.width * current.progressAt(now), 3.dp.toPx()))
                             }.padding(horizontal = 15.6.dp).clearAndSetSemantics { },
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(current?.title ?: if (guide?.isLoading == true) "Chargement…" else "Programme indisponible",
                             color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontSize = 19.5.sp, lineHeight = 22.sp)
-                        if (current != null) Text(programmeTimeRange(current), color = TextSecondary, fontSize = 15.sp,
-                            lineHeight = 18.sp, maxLines = 1)
+                            fontSize = 16.sp, lineHeight = 19.sp)
+                        if (current != null) Text(programmeTimeRange(current), color = TextSecondary, fontSize = 14.sp,
+                            lineHeight = 17.sp, maxLines = 1)
                     }
                     Row(
-                        Modifier.weight(.3725f).height(60.54.dp)
+                        Modifier.weight(.3725f).fillMaxHeight(.86f)
                             .cinemaTileFocus(focused && !station && at > now, 0.dp, 1f)
-                            .background(Color(0xFF1C2028)).padding(horizontal = 15.6.dp).clearAndSetSemantics { },
+                            .background(SurfaceHigh).padding(horizontal = 15.6.dp).clearAndSetSemantics { },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (following != null) Text(programmeClockLabel(following.startAtMillis), color = TextSecondary,
-                            fontSize = 18.sp)
-                        Text(following?.title ?: "—", color = Color(0xFFD8DFE8), fontSize = 19.sp, maxLines = 1,
+                            fontSize = 15.sp)
+                        Text(following?.title ?: "—", color = TextPrimary, fontSize = 16.sp, maxLines = 1,
                             fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -571,32 +573,23 @@ internal fun LiveGuideAction(
     foreground: Color = TextPrimary,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale = animateFloatAsState(
-        if (focused) 1f else .97f,
-        tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing),
-        label = "Commande du guide",
-    )
     Box(
-        modifier.widthIn(min = 40.dp, max = 235.dp).heightIn(min = 46.dp)
+        modifier.widthIn(min = 40.dp, max = 235.dp).heightIn(min = 40.dp)
             .onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
             .semantics {
                 contentDescription = description
                 this.selected = selected
             }
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }
             .border(1.dp, if (focused) FocusSurface.copy(alpha = .35f) else Color.Transparent)
             .padding(1.dp)
-            .background(if (selected) Color(0xFFD3DCE4) else Color(0x15FFFFFF))
-            .border(1.dp, if (focused || selected) FocusSurface else OutlineGhost)
-            .padding(horizontal = 19.dp, vertical = 7.dp),
+            .background(if (selected) SurfaceHighest else SurfaceLow)
+            .border(1.dp, if (focused) FocusSurface else OutlineGhost)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(21.dp), tint = foreground)
-        else Text(label, modifier = Modifier.clearAndSetSemantics { }, color = if (selected) Color(0xFF0D0E11) else foreground, fontSize = 19.sp, style = MaterialTheme.typography.titleMedium,
+        else Text(label, modifier = Modifier.clearAndSetSemantics { }, color = if (selected) TextPrimary else foreground, fontSize = 16.sp, style = MaterialTheme.typography.titleMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

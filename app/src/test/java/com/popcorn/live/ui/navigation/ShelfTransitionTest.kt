@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.navigation
 
+import com.popcorn.live.ui.theme.PopcornMotion
 import androidx.compose.ui.geometry.Rect
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.home.HomeShelf
@@ -33,8 +34,8 @@ class ShelfTransitionTest {
         val expected = shelfTransform(null, 1280f, 720f)
         assertEquals(expected, shelfTransform(Rect.Zero, 1280f, 720f))
         assertEquals(expected, shelfTransform(Rect(-100f, 0f, -5f, 10f), 1280f, 720f))
-        assertEquals(613, SHELF_OPEN_MILLIS)
-        assertEquals(467, SHELF_CLOSE_MILLIS)
+        assertEquals(PopcornMotion.MOVIE_OPEN_MILLIS, SHELF_OPEN_MILLIS)
+        assertEquals(PopcornMotion.CONTROLS_MILLIS, SHELF_CLOSE_MILLIS)
     }
 
     @Test

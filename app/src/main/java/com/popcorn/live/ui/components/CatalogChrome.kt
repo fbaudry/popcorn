@@ -1,5 +1,6 @@
 package com.popcorn.live.ui.components
 
+import com.popcorn.live.ui.theme.PopcornMotion
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -165,7 +166,7 @@ fun CatalogTopBar(
                             .border(if (focused) 2.5.dp else 1.dp, if (focused) FocusSurface else TextSecondary.copy(alpha = .48f), CircleShape)
                             .clip(CircleShape)
                             .clickable(role = Role.Button, onClickLabel = stringResource(R.string.profile_switch_title), onClick = profile.open)
-                            .padding(if (focused) 4.dp else 1.dp)
+                            .padding(3.dp)
                             .clip(CircleShape),
                     )
                 }
@@ -214,7 +215,7 @@ internal fun CatalogSidebar(
     var expanded by remember { mutableStateOf(false) }
     val panelWidth by animateDpAsState(
         targetValue = if (expanded) ExpandedSidebarWidth else CollapsedSidebarWidth,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing),
         label = "Catalog sidebar width",
     )
     val showLabels = expanded && panelWidth >= ExpandedSidebarWidth - 8.dp
@@ -335,7 +336,7 @@ private fun CatalogSidebarItem(
             .heightIn(min = 36.dp)
             .background(when {
                 focused -> SurfaceHighest
-                selected -> SurfaceHighest.copy(alpha = 0.64f)
+                selected -> SurfaceHighest
                 else -> Color.Transparent
             }, shape)
             .border(1.5.dp, if (focused) FocusSurface else Color.Transparent, shape)

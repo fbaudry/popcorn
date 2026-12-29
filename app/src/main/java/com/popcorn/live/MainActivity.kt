@@ -69,7 +69,6 @@ import com.popcorn.live.ui.media.MediaBrowseOptions
 import com.popcorn.live.ui.home.homeMedia
 import com.popcorn.live.ui.home.homeStations
 import com.popcorn.live.user.UserLibraryRepository
-import com.popcorn.live.ui.live.ChannelLogoColors
 import com.popcorn.live.ui.live.LiveChannelPreview
 import com.popcorn.live.ui.live.LivePreviewPlayback
 import com.popcorn.live.ui.live.LivePreviewRequest
@@ -77,7 +76,6 @@ import com.popcorn.live.ui.live.LiveScreen
 import com.popcorn.live.ui.live.LiveGuideAnchor
 import com.popcorn.live.ui.live.LiveUiState
 import com.popcorn.live.ui.live.LiveViewModel
-import com.popcorn.live.ui.live.LocalChannelLogoColors
 import com.popcorn.live.ui.live.rememberProgrammeClock
 import com.popcorn.live.ui.live.programmeTimeRange
 import com.popcorn.live.ui.player.PlayerProgramInfo
@@ -538,7 +536,6 @@ private fun PopcornAppContent(
     val mediaCardLoader = remember(mediaCatalogRepository) { mediaCatalogRepository::item }
     CompositionLocalProvider(
         LocalCatalogSearch provides openSearch,
-        LocalChannelLogoColors provides remember(liveViewModel) { ChannelLogoColors() },
         LocalMediaCardLoader provides mediaCardLoader,
     ) {
     val catalogInput = if (startup != null) Modifier.clearAndSetSemantics { } else Modifier

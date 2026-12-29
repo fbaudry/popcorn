@@ -143,7 +143,7 @@ internal fun Modifier.playerScrim() = fillMaxWidth()
 @Composable
 internal fun PlayerHeading(label: String, title: String) {
     Column {
-        Text(label, color = TextSecondary, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp,
+        Text(label, color = TextSecondary, style = MaterialTheme.typography.titleLarge, fontSize = 15.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(title, color = TextPrimary, style = MaterialTheme.typography.displayMedium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

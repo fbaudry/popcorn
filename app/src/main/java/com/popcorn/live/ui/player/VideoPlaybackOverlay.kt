@@ -1,8 +1,6 @@
 package com.popcorn.live.ui.player
 
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,7 +63,6 @@ import androidx.media3.common.util.Util
 import com.popcorn.live.R
 import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.FocusSurface
-import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.SurfaceHigh
 import com.popcorn.live.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
@@ -214,7 +211,7 @@ internal fun TracksCommand(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = "Audio et sous-titres"
     Text(
         label, Modifier.widthIn(max = 190.dp).graphicsLayer { alpha = if (showLabel) 1f else 0f }.clearAndSetSemantics { },
-        color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp,
+        color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontSize = 15.sp,
         maxLines = 2, overflow = TextOverflow.Ellipsis,
     )
     PlayerCommand(label, onClick, modifier.onFocusChanged { showLabel = it.isFocused }) {
@@ -251,11 +248,6 @@ internal fun PlayerCommand(
     icon: @Composable (Color) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        if (focused) 1f else .94f,
-        tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing),
-        label = "Commande du lecteur",
-    )
     Row(
         modifier.onFocusChanged { focused = it.isFocused }
             .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
@@ -264,10 +256,7 @@ internal fun PlayerCommand(
     ) {
         Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.size(40.dp).graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }.background(if (focused) SurfaceHigh else Color.Transparent)
+                Modifier.size(40.dp).background(if (focused) SurfaceHigh else Color.Transparent)
                     .border(1.dp, if (focused) FocusSurface.copy(alpha = .4f) else Color.Transparent)
                     .padding(1.dp).border(1.dp, if (focused) FocusSurface else Color.Transparent),
                 contentAlignment = Alignment.Center,
@@ -277,7 +266,7 @@ internal fun PlayerCommand(
         }
         if (showText) {
             Text(description, modifier = Modifier.clearAndSetSemantics { }, color = TextPrimary,
-                style = MaterialTheme.typography.titleLarge, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = MaterialTheme.typography.titleLarge, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

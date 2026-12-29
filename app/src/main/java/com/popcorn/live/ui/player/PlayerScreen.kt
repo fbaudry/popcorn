@@ -493,39 +493,37 @@ fun PlayerScreen(
         if (isLive) {
             val controls = checkNotNull(liveChannelControls)
             PlayerLayer(showLiveOverlay, Modifier.align(Alignment.BottomCenter)) {
-                com.popcorn.live.ui.theme.TvCanvas {
-                    LivePlaybackOverlay(
-                        content = content,
-                        controls = controls.copy(
-                            onPreviousChannel = {
-                                remoteInput.controlsFocus = PlayerControlsFocus.Previous
-                                controls.onPreviousChannel()
-                            },
-                            onNextChannel = {
-                                remoteInput.controlsFocus = PlayerControlsFocus.Next
-                                controls.onNextChannel()
-                            },
-                        ),
-                        isPlaying = wantsToPlay,
-                        onBack = onBack,
-                        canPause = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
-                        onTogglePlay = { player.playWhenReady = !player.playWhenReady },
-                        onTrackSelection = if (trackSelection.hasAvailableTracks) {
-                            { remoteInput.panel = PlayerPanel.Tracks }
-                        } else null,
-                        onOpenZapper = if (controls.zapChannels.size > 1) {
-                            { remoteInput.panel = PlayerPanel.Zapper }
-                        } else null,
-                        onOpenSources = if (controls.sources.size > 1) {
-                            { remoteInput.panel = PlayerPanel.Source }
-                        } else null,
-                        playFocus = livePlayFocus,
-                        initialFocus = remoteInput.controlsFocus,
-                        showOffer = showCatalogueTile,
-                        onOfferFocusChanged = { catalogueFocused = it },
-                        modifier = controlsSize,
-                    )
-                }
+                LivePlaybackOverlay(
+                    content = content,
+                    controls = controls.copy(
+                        onPreviousChannel = {
+                            remoteInput.controlsFocus = PlayerControlsFocus.Previous
+                            controls.onPreviousChannel()
+                        },
+                        onNextChannel = {
+                            remoteInput.controlsFocus = PlayerControlsFocus.Next
+                            controls.onNextChannel()
+                        },
+                    ),
+                    isPlaying = wantsToPlay,
+                    onBack = onBack,
+                    canPause = player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
+                    onTogglePlay = { player.playWhenReady = !player.playWhenReady },
+                    onTrackSelection = if (trackSelection.hasAvailableTracks) {
+                        { remoteInput.panel = PlayerPanel.Tracks }
+                    } else null,
+                    onOpenZapper = if (controls.zapChannels.size > 1) {
+                        { remoteInput.panel = PlayerPanel.Zapper }
+                    } else null,
+                    onOpenSources = if (controls.sources.size > 1) {
+                        { remoteInput.panel = PlayerPanel.Source }
+                    } else null,
+                    playFocus = livePlayFocus,
+                    initialFocus = remoteInput.controlsFocus,
+                    showOffer = showCatalogueTile,
+                    onOfferFocusChanged = { catalogueFocused = it },
+                    modifier = controlsSize,
+                )
             }
             if (controls.sources.size > 1) {
                 PlayerLayer(showSources, Modifier.align(Alignment.CenterEnd), edge = 1) {

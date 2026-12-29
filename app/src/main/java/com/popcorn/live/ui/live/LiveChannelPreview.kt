@@ -190,7 +190,7 @@ internal fun LiveChannelPreview(
         val bounds = animateValueAsState(
             targetValue = target,
             typeConverter = Rect.VectorConverter,
-            animationSpec = if (fullscreen) tween(PopcornMotion.PLAYER_OPEN_MILLIS, easing = PopcornMotion.Easing) else tween(360),
+            animationSpec = tween(PopcornMotion.PLAYER_OPEN_MILLIS, easing = PopcornMotion.Easing),
             label = "Live video bounds",
             finishedListener = { if (fullscreen && it == viewport) onFullscreenReached() },
         )
@@ -242,7 +242,7 @@ internal fun LiveChannelPreview(
         AnimatedVisibility(
             visible = showVideo && !fullscreen && request.title.isNotEmpty(),
             enter = EnterTransition.None,
-            exit = fadeOut(tween(120)),
+            exit = fadeOut(tween(PopcornMotion.CONTROLS_MILLIS, easing = PopcornMotion.Easing)),
             modifier = Modifier.width(labelWidth).graphicsLayer {
                 val frame = bounds.value
                 transformOrigin = TransformOrigin(0f, 1f)

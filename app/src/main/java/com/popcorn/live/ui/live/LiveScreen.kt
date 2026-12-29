@@ -1,5 +1,12 @@
 package com.popcorn.live.ui.live
 
+import com.popcorn.live.ui.theme.FocusSurface
+import com.popcorn.live.ui.theme.SurfaceHighest
+import com.popcorn.live.ui.navigation.catalogCategoryEmoji
+import com.popcorn.live.ui.navigation.catalogMenuLabel
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -31,7 +38,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -152,21 +158,19 @@ internal fun LiveScreen(
     if (guideOpen || openGuideRequested) {
         BackHandler(visible, onBack = closeGuide)
         surfaces.SaveableStateProvider("guide") {
-            com.popcorn.live.ui.theme.TvCanvas {
-                LiveGuideScreen(
-                    requestedAnchor = guideAnchor,
-                    onAnchorConsumed = onAnchorConsumed,
-                    state = state,
-                    guides = programmeGuides,
-                    visible = visible,
-                    onMenuItemSelected = onMenuItemSelected,
-                    onLoadWindow = onLoadProgrammeWindow,
-                    onChannelSelected = onChannelSelected,
-                    onFavoriteToggled = onFavoriteToggled,
-                    onBack = closeGuide,
-                    onSearch = onGuideSearch,
-                )
-            }
+            LiveGuideScreen(
+                requestedAnchor = guideAnchor,
+                onAnchorConsumed = onAnchorConsumed,
+                state = state,
+                guides = programmeGuides,
+                visible = visible,
+                onMenuItemSelected = onMenuItemSelected,
+                onLoadWindow = onLoadProgrammeWindow,
+                onChannelSelected = onChannelSelected,
+                onFavoriteToggled = onFavoriteToggled,
+                onBack = closeGuide,
+                onSearch = onGuideSearch,
+            )
         }
     } else {
         surfaces.SaveableStateProvider("grid") {
@@ -600,6 +604,9 @@ private fun LiveFilter(
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().heightIn(min = 49.dp)
+            .background(if (selected || focused) SurfaceHighest else Color.Transparent)
+            .border(1.5.dp, if (focused) FocusSurface else Color.Transparent)
+            .padding(horizontal = 8.dp)
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocus()
@@ -609,13 +616,19 @@ private fun LiveFilter(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Spacer(Modifier.size(3.dp, 26.dp).background(if (focused) CinemaFocus else Color.Transparent, CircleShape))
+        val category = remember(label) { catalogMenuLabel(label) }
+        Text(remember(category) { catalogCategoryEmoji(category.title) }, fontSize = 16.sp,
+            modifier = Modifier.clearAndSetSemantics { })
         Text(
-            label, Modifier.weight(1f), color = if (selected || focused) CinemaFocus else TextSecondary,
+            category.title, Modifier.weight(1f), color = if (selected || focused) TextPrimary else TextSecondary,
             style = CinemaStyle.ActionLabel, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Box(Modifier.size(22.dp)) {
+        category.qualifier?.let {
+            Text(it, color = TextSecondary, fontSize = 14.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 50.dp))
+        }
+        Box(Modifier.size(18.dp)) {
             if (selected) Icon(painterResource(R.drawable.ic_check), null, tint = CinemaFocus)
         }
     }

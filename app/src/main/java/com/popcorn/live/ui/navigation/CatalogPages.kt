@@ -100,7 +100,7 @@ internal fun CatalogPages(
     LaunchedEffect(selected, reduced) {
         if (movingShelf) {
             val duration = if (openingShelf) SHELF_OPEN_MILLIS else SHELF_CLOSE_MILLIS
-            reveal.animateTo(if (openingShelf) 1f else 0f, tween(duration, easing = LinearEasing))
+            reveal.animateTo(if (openingShelf) 1f else 0f, tween(duration, easing = PopcornMotion.Easing))
         } else {
             reveal.snapTo(if (inShelf) 1f else 0f)
             if (elapsed != null && !reduced) {
@@ -143,8 +143,8 @@ internal fun CatalogPages(
                     }
                 CompositionLocalProvider(LocalCatalogPage provides page) {
                     val entrance = when {
-                        phase != null -> Modifier.shelfTransition(shelfOrigin, phase, openingShelf)
-                        inFlight && section == AppSection.Home -> Modifier.behindShelf(reveal.asState(), openingShelf)
+                        phase != null -> Modifier.shelfTransition(shelfOrigin, phase)
+                        inFlight && section == AppSection.Home -> Modifier.behindShelf(reveal.asState())
                         else -> Modifier
                     }
                     Box(layer.fillMaxSize().then(entrance)) {

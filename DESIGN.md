@@ -26,14 +26,7 @@ and are decorative for screen readers.
 
 ## Motion
 
-- The TV mosaic, its shelves, the guide and the film and series screens
-  use a 1280 × 720 reference canvas. Scale it by window width and preserve
-  the user’s font scaling. Focused tiles stay inside the gutter, with
-  square corners and a fine luminous border. Entry and exit use 385 and
-  308 ms respectively. The home-to-shelf transition is reversible over
-  555 ms. See [home motion](docs/home-motion.md) for Fire TV fallbacks.
-
-- On legacy screens, Doux is the default. Focus appears immediately. A tile can animate a halo
+- Doux is the default. Focus appears immediately. A tile can animate a halo
   or scale its artwork to 1.02 in 120 ms. The focused panel uses a 115 ms
   fade. The player control background and programme information transition
   in 155 ms.

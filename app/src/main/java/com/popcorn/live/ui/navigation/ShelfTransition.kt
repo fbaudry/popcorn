@@ -1,6 +1,8 @@
 package com.popcorn.live.ui.navigation
 
-import androidx.compose.animation.core.CubicBezierEasing
+import com.popcorn.live.ui.theme.Obsidian
+import com.popcorn.live.ui.theme.Accent
+import com.popcorn.live.ui.theme.PopcornMotion
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -13,10 +15,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 
-internal const val SHELF_OPEN_MILLIS = 613
-internal const val SHELF_CLOSE_MILLIS = 467
-private val Unfold = CubicBezierEasing(.36f, .1f, .23f, 1f)
-private val Fold = CubicBezierEasing(.35f, .03f, .35f, 1f)
+internal const val SHELF_OPEN_MILLIS = PopcornMotion.MOVIE_OPEN_MILLIS
+internal const val SHELF_CLOSE_MILLIS = PopcornMotion.CONTROLS_MILLIS
 
 // At zero, the first two columns fit inside the four miniatures on the source card.
 // All positions are in window pixels, independent of the Fire TV density setting.
@@ -47,24 +47,22 @@ internal fun ShelfTransform.opaqueArea(t: Float, width: Float, height: Float): R
 }
 
 // Once the opaque lining covers Home, stop issuing the previous page's draw calls.
-internal fun Modifier.behindShelf(clock: State<Float>, opening: Boolean): Modifier {
-    val easing = if (opening) Unfold else Fold
+internal fun Modifier.behindShelf(clock: State<Float>): Modifier {
     return graphicsLayer {
-        alpha = if (easing.transform(clock.value.coerceIn(0f, 1f)) < .46f) 1f else 0f
+        alpha = if (clock.value.coerceIn(0f, 1f) < .46f) 1f else 0f
     }
 }
 
-internal fun Modifier.shelfTransition(origin: Rect?, clock: State<Float>, opening: Boolean): Modifier {
-    val easing = if (opening) Unfold else Fold
+internal fun Modifier.shelfTransition(origin: Rect?, clock: State<Float>): Modifier {
     return drawWithContent {
-        val t = easing.transform(clock.value.coerceIn(0f, 1f))
+        val t = clock.value.coerceIn(0f, 1f)
         if (t > .001f && t < .999f) {
-            val shade = Color(0xFF090B13).copy(alpha = (t / .46f).coerceAtMost(1f))
+            val shade = Obsidian.copy(alpha = (t / .46f).coerceAtMost(1f))
             val light = if (origin != null && t < .92f) {
                 val intensity = .66f * (if (t <= .22f) t / .22f else (.92f - t) / .70f)
                 fun tint(color: Color) = color.copy(alpha = color.alpha * intensity).compositeOver(shade)
                 Brush.radialGradient(
-                    0f to tint(Color(0xA3FFEBAE)), .32f to tint(Color(0x5CFFB657)), 1f to shade,
+                    0f to tint(Accent.copy(alpha = .45f)), .32f to tint(Accent.copy(alpha = .21f)), 1f to shade,
                     center = origin.center, radius = size.width * .41f * (.38f + 1.22f * t),
                 )
             } else null
@@ -88,7 +86,7 @@ internal fun Modifier.shelfTransition(origin: Rect?, clock: State<Float>, openin
         }
         drawContent()
     }.graphicsLayer {
-        val t = easing.transform(clock.value.coerceIn(0f, 1f))
+        val t = clock.value.coerceIn(0f, 1f)
         val remaining = 1f - (t / .965f).coerceAtMost(1f)
         val start = shelfTransform(origin, size.width, size.height)
         transformOrigin = TransformOrigin(0f, 0f)
