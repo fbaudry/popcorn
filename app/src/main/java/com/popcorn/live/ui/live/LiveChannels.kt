@@ -77,7 +77,7 @@ import kotlinx.coroutines.flow.first
 
 internal const val LIVE_COLUMNS = 4
 
-// Up on the first row belongs to the sports shelf or the TV tab.
+// Up on the first row belongs to the sports shelf or Guide TV.
 internal fun liveGridVerticalTarget(index: Int, size: Int, key: Key): Int? = when (key) {
     Key.DirectionUp -> (index - LIVE_COLUMNS).takeIf { it >= 0 }
     Key.DirectionDown -> {
