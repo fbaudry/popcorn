@@ -58,6 +58,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
@@ -88,6 +89,7 @@ import java.util.Locale
 
 private val CollapsedSidebarWidth = 46.dp
 private val ExpandedSidebarWidth = 206.dp
+private val SidebarHeadingHeight = 28.dp
 
 @Composable
 fun CatalogTopBar(
@@ -216,6 +218,21 @@ internal fun CatalogSidebar(
             null
         }
     }
+    val selectedCategoryIndex = remember(categories, selectedMenuItemId) {
+        categories.indexOfFirst { it.id == selectedMenuItemId }
+    }
+    val selectedCategoryHeadingSize = if (selectedMenuItemId == providerGroupStart) {
+        with(LocalDensity.current) { SidebarHeadingHeight.roundToPx() }
+    } else {
+        0
+    }
+    KeepSelectedCatalogCategoryVisible(
+        listState = menuListState,
+        selectedId = selectedMenuItemId,
+        selectedIndex = selectedCategoryIndex,
+        railHasFocus = expanded,
+        leadingContentSize = selectedCategoryHeadingSize,
+    )
     fun itemFocusModifier(item: CatalogMenuItem): Modifier =
         if (item.id == selectedMenuItemId && selectedItemFocusRequester != null) {
             Modifier.focusRequester(selectedItemFocusRequester)
@@ -290,7 +307,7 @@ internal fun CatalogSidebar(
 private fun CatalogSidebarHeading(title: String, showLabel: Boolean) {
     Box(
         contentAlignment = Alignment.CenterStart,
-        modifier = Modifier.fillMaxWidth().height(28.dp).padding(start = 9.dp),
+        modifier = Modifier.fillMaxWidth().height(SidebarHeadingHeight).padding(start = 9.dp),
     ) {
         if (showLabel) {
             Text(title, color = TextSecondary, style = MaterialTheme.typography.titleSmall, fontSize = 15.sp, maxLines = 1)
