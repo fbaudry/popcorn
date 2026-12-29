@@ -114,6 +114,9 @@ internal data class HomeShelf(
     val paired: Boolean = false,
 ) {
     val id = if (cards.firstOrNull() == HomeCard.Pairing) "duo" else title
+    // A paged catalog has no in-memory collection. Its visible cards still supply artwork.
+    val doorwayCards = collection.ifEmpty { cards.filterIsInstance<HomeCard.Title>() }
+    val doorwayCaption = if (collection.isNotEmpty()) quantity(collection.size) else section.title
 }
 
 internal fun homeShelves(

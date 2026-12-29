@@ -163,8 +163,8 @@ internal fun HomePoster(
         else -> 1.071f
     }
     HomeButton(modifier, onClick, zoom, pivot) { drift ->
-        if (card is HomeCard.More && shelf != null && shelf.collection.isNotEmpty()) {
-            Doorway(shelf.collection, drift)
+        if (card is HomeCard.More && shelf != null && shelf.doorwayCards.isNotEmpty()) {
+            Doorway(shelf, drift)
             return@HomeButton
         }
         val door = card == HomeCard.Pairing || card is HomeCard.More || card == HomeCard.Browse
@@ -189,7 +189,8 @@ internal fun miniatures(cards: List<HomeCard>): List<HomeCard> =
     if (cards.size >= 6) listOf(cards[0], cards[1], cards[4], cards[5]) else cards.take(4)
 
 @Composable
-internal fun Doorway(cards: List<HomeCard>, focus: State<Float>? = null) {
+internal fun Doorway(shelf: HomeShelf, focus: State<Float>? = null) {
+    val cards = shelf.doorwayCards
     val tiles = remember(cards) { miniatures(cards) }
     Row(Modifier.fillMaxSize().background(Gold).padding(horizontal = 18.dp, vertical = 19.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -214,7 +215,7 @@ internal fun Doorway(cards: List<HomeCard>, focus: State<Float>? = null) {
             Copy("→", 30, color = FocusText)
             Column {
                 Copy("Tout voir", 23, color = FocusText)
-                Copy(quantity(cards.size), 17, color = Color(0xFF594024), weight = FontWeight.Medium)
+                Copy(shelf.doorwayCaption, 17, color = Color(0xFF594024), weight = FontWeight.Medium)
             }
         }
     }

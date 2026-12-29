@@ -151,7 +151,7 @@ internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Bool
             first.cards.drop(left).take(5).forEach { card ->
                 Box(Modifier.width(CardWidth).fillMaxHeight()) {
                     when {
-                        card is HomeCard.More && first.collection.isNotEmpty() -> Doorway(first.collection)
+                        card is HomeCard.More && first.doorwayCards.isNotEmpty() -> Doorway(first)
                         card == HomeCard.Pairing || card is HomeCard.More ->
                             Copy(card.title, 17, Modifier.fillMaxSize().background(Gold).padding(10.dp), FocusText, 2)
                         card.image != null -> Artwork(card.image)
