@@ -109,9 +109,11 @@ class PlaybackViewModel(
     internal fun programmeMatch(title: String): Flow<MediaItem?> =
         mediaCatalogRepository?.programmeMatch(title)?.flowOn(dispatcher) ?: flowOf(null)
 
-    fun parkLivePlayback(programmeStartAtMillis: Long): Boolean {
+    fun parkLivePlayback(programmeStartAtMillis: Long? = null): Boolean {
         val current = _selectedPlayback.value?.takeIf { it.liveChannelId != null } ?: return false
-        parkedLivePlayback = current.copy(suppressedCatalogueProgrammeStart = programmeStartAtMillis)
+        parkedLivePlayback = if (programmeStartAtMillis == null) current else {
+            current.copy(suppressedCatalogueProgrammeStart = programmeStartAtMillis)
+        }
         return true
     }
 

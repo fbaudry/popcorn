@@ -55,6 +55,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.BehindLiveWindowException
 import androidx.media3.ui.PlayerView
 import com.popcorn.live.R
+import com.popcorn.live.ui.live.onRemoteHold
 import com.popcorn.live.ui.theme.PopcornMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -74,6 +75,7 @@ class LiveRemoteInputState {
     var consumedKey by mutableStateOf<Key?>(null)
     internal var panel by mutableStateOf(PlayerPanel.Hidden)
     internal var controlsFocus = PlayerControlsFocus.Play
+    internal var hasShownShortcutGuide = false
 
     internal var confirmedStreamId by mutableStateOf<Int?>(null)
     internal var controlsHeight by mutableIntStateOf(0)
@@ -118,6 +120,16 @@ class LiveRemoteInputState {
 }
 
 internal enum class PlayerPanel { Hidden, Controls, Zapper, Source, Tracks }
+
+internal enum class HiddenPlayerCommand { PreviousChannel, NextChannel, OpenMenu, ToggleVideo }
+
+internal fun hiddenPlayerCommand(key: Key, isLive: Boolean, canZap: Boolean): HiddenPlayerCommand? = when (key) {
+    Key.DirectionLeft, Key.DirectionRight -> HiddenPlayerCommand.OpenMenu
+    Key.DirectionUp -> if (!isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.PreviousChannel.takeIf { canZap }
+    Key.DirectionDown -> if (!isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.NextChannel.takeIf { canZap }
+    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (isLive) HiddenPlayerCommand.OpenMenu else HiddenPlayerCommand.ToggleVideo
+    else -> null
+}
 
 @Composable
 @OptIn(UnstableApi::class)
@@ -324,12 +336,35 @@ fun PlayerScreen(
         }
     }
     val videoOnly = remoteInput.panel == PlayerPanel.Hidden && errorMessage == null && !showingEpisodeEnd
+    val canShowShortcutGuide = videoOnly && (firstVideoFrame || playbackState == Player.STATE_READY) &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && (!isLive || allowLiveControls)
+    var showShortcutGuide by remember { mutableStateOf(false) }
+    LaunchedEffect(canShowShortcutGuide) {
+        if (canShowShortcutGuide && !remoteInput.hasShownShortcutGuide) {
+            remoteInput.hasShownShortcutGuide = true
+            showShortcutGuide = true
+            delay(SHORTCUT_GUIDE_MILLIS)
+            showShortcutGuide = false
+        } else {
+            showShortcutGuide = false
+        }
+    }
     LaunchedEffect(videoOnly) {
         if (videoOnly) videoFocus.requestFocus()
     }
 
     Box(
         modifier = Modifier.fillMaxSize().background(if (playingPreview == null) Color.Black else Color.Transparent)
+            .onRemoteHold(
+                key = Key.DirectionCenter,
+                enabled = videoOnly && liveChannelControls?.onFavoriteToggled != null && allowLiveControls,
+                onShortPress = { remoteInput.showControls() },
+                onLongPress = {
+                    remoteInput.consumedKey = Key.DirectionCenter
+                    liveChannelControls?.onFavoriteToggled?.invoke()
+                    remoteInput.showControls(PlayerControlsFocus.Favorite)
+                },
+            )
             .onPreviewKeyEvent { event ->
                 if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                     if (event.type == KeyEventType.KeyUp) handleBack()
@@ -371,26 +406,22 @@ fun PlayerScreen(
                         true
                     }
                     else -> {
-                        val confirm = event.key == Key.DirectionCenter || event.key == Key.Enter ||
-                            event.key == Key.NumPadEnter
                         if (remoteInput.panel != PlayerPanel.Hidden) return@onPreviewKeyEvent false
-                        val previous = event.key == Key.DirectionUp
-                        val next = event.key == Key.DirectionDown
-                        val wake = previous || next || confirm || event.key == Key.DirectionLeft ||
-                            event.key == Key.DirectionRight
-                        if (wake) {
-                            remoteInput.consumedKey = event.key
-                            if (nativeKey.repeatCount == 0) {
-                                when {
-                                    liveChannelControls?.canChangeChannel == true && previous -> liveChannelControls.onPreviousChannel()
-                                    liveChannelControls?.canChangeChannel == true && next -> liveChannelControls.onNextChannel()
-                                    !isLive && player.isCurrentMediaItemSeekable && player.duration > 0 && event.key == Key.DirectionLeft -> player.seekBack()
-                                    !isLive && player.isCurrentMediaItemSeekable && player.duration > 0 && event.key == Key.DirectionRight -> player.seekForward()
-                                    else -> remoteInput.showControls()
+                        val command = hiddenPlayerCommand(event.key, isLive, liveChannelControls?.canChangeChannel == true)
+                            ?: return@onPreviewKeyEvent false
+                        remoteInput.consumedKey = event.key
+                        if (nativeKey.repeatCount == 0) {
+                            when (command) {
+                                HiddenPlayerCommand.PreviousChannel -> liveChannelControls?.onPreviousChannel?.invoke()
+                                HiddenPlayerCommand.NextChannel -> liveChannelControls?.onNextChannel?.invoke()
+                                HiddenPlayerCommand.OpenMenu -> remoteInput.showControls()
+                                HiddenPlayerCommand.ToggleVideo -> {
+                                    Util.handlePlayPauseButtonAction(player)
+                                    remoteInput.showControls()
                                 }
                             }
                         }
-                        wake
+                        true
                     }
                 }
             }
@@ -444,6 +475,13 @@ fun PlayerScreen(
         }
         if (waiting) {
             PlaybackLoadingOverlay(content, liveChannelControls, lineOnly = firstVideoFrame || !videoOnly)
+        }
+        PlayerLayer(showShortcutGuide && canShowShortcutGuide, Modifier.align(Alignment.BottomCenter)) {
+            PlayerShortcutGuide(
+                isLive = isLive,
+                canZap = liveChannelControls?.canChangeChannel == true,
+                canFavorite = liveChannelControls?.onFavoriteToggled != null,
+            )
         }
         val controlsSize = Modifier.onSizeChanged {
             // The transparent lead-in of the gradient is free for captions.
@@ -569,6 +607,7 @@ fun PlayerScreen(
     }
 }
 
+private const val SHORTCUT_GUIDE_MILLIS = 2_800L
 private const val LIVE_STOPPED_MESSAGE = "Direct interrompu"
 
 private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
