@@ -283,7 +283,7 @@ private fun PopcornAppContent(
     var selectedSection by navigation::selectedSection
     val catalogStates = rememberSaveableStateHolder()
     var guideAnchor by remember { mutableStateOf<LiveGuideAnchor?>(null) }
-    var openGuideRequested by rememberSaveable { mutableStateOf(false) }
+    var homeGuideOpen by rememberSaveable { mutableStateOf(false) }
     var detailsFromHome by navigation::detailsFromHome
     var homeVisit by rememberSaveable { mutableIntStateOf(0) }
     var recent by remember { mutableStateOf(emptyList<Int>()) }
@@ -444,7 +444,7 @@ private fun PopcornAppContent(
             shelfMood = Mood.Any
             shelfMenu = CatalogMenuIds.ALL
         }
-        if (section != AppSection.Live) openGuideRequested = false
+        if (section != AppSection.Live) homeGuideOpen = false
         detailsFromHome = false
         previewRequest = null
         selectedSection = section
@@ -748,6 +748,7 @@ private fun PopcornAppContent(
             CatalogPages(
                 displayedSection,
                 catalogStates,
+                homeGuideOpen = homeGuideOpen,
                 fromShelf = shelfTitle != null && !navigation.search.inDetails && mixedDetails == null,
                 shelfOrigin = shelfSnapshot?.origin,
                 prepareLive = startup?.preparingNavigation == true && liveState.visibleChannels.isNotEmpty(),
@@ -807,7 +808,7 @@ private fun PopcornAppContent(
                                     openShelfSection(destination)
                                 },
                                 onOpenGuide = {
-                                    openGuideRequested = true
+                                    homeGuideOpen = true
                                     onSectionSelected(AppSection.Live)
                                 },
                                 onDetails = { item ->
@@ -859,8 +860,7 @@ private fun PopcornAppContent(
                                 onFavoriteToggled = liveViewModel::toggleFavorite,
                                 programmeGuides = programmeGuides,
                                 onLoadProgrammeWindow = liveViewModel::loadProgrammeWindow,
-                                openGuideRequested = openGuideRequested,
-                                onGuideRequestConsumed = { openGuideRequested = false },
+                                homeGuideOpen = homeGuideOpen,
                                 guideAnchor = guideAnchor,
                                 onAnchorConsumed = { guideAnchor = null },
                                 onGuideSearch = { menu, label ->
@@ -1018,7 +1018,7 @@ private fun PopcornAppContent(
                                 if (start != null && start > System.currentTimeMillis()) {
                                     navigation.clearSearch()
                                     guideAnchor = LiveGuideAnchor(entry.channel.streamId, start)
-                                    openGuideRequested = true
+                                    homeGuideOpen = true
                                     liveViewModel.onSearchChanged("")
                                     onSectionSelected(AppSection.Live)
                                 } else {

@@ -204,7 +204,9 @@ internal fun HomeScreen(
             onShelfSearch(shelves[(if (left) discover else cinema).row(shelves)])
         }
     } else null
-    val travel = rememberHomeTravel(open)
+    val shelvesTravel = rememberHomeTravel(open)
+    val travel = page.guideTravel ?: shelvesTravel
+    val chrome = page.guideTravel?.layer(HomeLayer.Chrome) ?: Modifier
     val motion = rememberUpdatedState(onPreviewBounds)
     val preview = visible && !open && channels.isNotEmpty()
     // Let the player prepare on return, but uncover its fixed surface only when the tile has arrived.
@@ -236,7 +238,7 @@ internal fun HomeScreen(
             Box(Modifier.fillMaxSize().then(page.controls)) {
                 HomeHeader(
                     now, startup, targetModifier, onOpenSettings, searchShelf,
-                    Modifier.offset(y = 18.14.dp).padding(horizontal = HomeInset).fillMaxWidth().height(52.5.dp)
+                    Modifier.then(chrome).offset(y = 18.14.dp).padding(horizontal = HomeInset).fillMaxWidth().height(52.5.dp)
                         .focusProperties { canFocus = !open }.onArrow(::move),
                 )
                 Box(Modifier.fillMaxSize().then(page.cards).then(startup?.cards ?: Modifier)) {
@@ -329,7 +331,7 @@ internal fun HomeScreen(
                     }
                 }
                 Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = HomeInset)
+                    Modifier.align(Alignment.BottomCenter).then(chrome).fillMaxWidth().padding(horizontal = HomeInset)
                         .padding(bottom = 15.dp).then(startup?.information ?: Modifier),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {

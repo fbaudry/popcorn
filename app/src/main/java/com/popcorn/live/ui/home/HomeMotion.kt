@@ -2,21 +2,24 @@ package com.popcorn.live.ui.home
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -44,22 +47,38 @@ internal fun homePreviewBounds(widthPx: Int, heightPx: Int): Rect {
     return Rect((widthPx - width) / 2f, top, (widthPx + width) / 2f, bottom)
 }
 
-internal enum class HomeLayer { Decks, Peek, Rows, Banner, Labels }
+internal enum class HomeLayer { Decks, Peek, Rows, Banner, Labels, Chrome }
 
 private val TravelEase = CubicBezierEasing(.39f, 0f, .50f, 1f)
 
 // Read progress in the render layer. Reversing midway traverses only the distance already covered.
-internal class HomeTravel(private val elapsed: State<Float>) {
+internal class HomeTravel(
+    private val elapsed: State<Float>,
+    private val travelDistance: Dp = PeekTop + 58.62.dp - ShelfTop - StripTop,
+) {
     private val decksVisible = derivedStateOf { elapsed.value < 1f }
     private val rowsVisible = derivedStateOf { elapsed.value > 0f }
     val decksAligned get() = !rowsVisible.value
 
+    val guideShade: Float
+        get() = ((TravelEase.transform(elapsed.value) - .62f) / .38f).coerceIn(0f, 1f)
+
     fun layer(part: HomeLayer) = Modifier.drawWithContent {
-        val visible = if (part == HomeLayer.Decks || part == HomeLayer.Peek) decksVisible else rowsVisible
-        if (visible.value) drawContent()
+        val visible = when (part) {
+            HomeLayer.Decks, HomeLayer.Peek, HomeLayer.Chrome -> decksVisible
+            else -> rowsVisible
+        }
+        if (!visible.value) return@drawWithContent
+        if (part == HomeLayer.Decks && rowsVisible.value) {
+            // Moving headings must not cross the fixed logo and search actions.
+            val bleed = HomeGap.toPx()
+            clipRect(-bleed, -bleed, size.width + bleed, size.height + bleed) {
+                this@drawWithContent.drawContent()
+            }
+        } else drawContent()
     }.graphicsLayer {
         val t = TravelEase.transform(elapsed.value)
-        val distance = (PeekTop + 58.62.dp - ShelfTop - StripTop).toPx()
+        val distance = travelDistance.toPx()
         compositingStrategy = CompositingStrategy.ModulateAlpha
         when (part) {
             HomeLayer.Decks -> {
@@ -74,6 +93,7 @@ internal class HomeTravel(private val elapsed: State<Float>) {
                 translationY = distance * (1f - t)
                 alpha = (t / .73f).coerceAtMost(1f)
             }
+            HomeLayer.Chrome -> alpha = (1f - t / .43f).coerceAtLeast(0f)
             HomeLayer.Labels -> alpha = ((t - .16f) / .23f).coerceIn(0f, 1f)
             HomeLayer.Banner -> {
                 alpha = ((t - .54f) / .46f).coerceIn(0f, 1f)
@@ -93,7 +113,13 @@ internal fun rememberHomeTravel(open: Boolean): HomeTravel {
     // With animations disabled both the decks and their video mask must switch in the same frame.
     val time = remember(if (reduced) target else null) { Animatable(target) }
     if (!reduced) LaunchedEffect(open) {
-        time.animateTo(target, tween((555 * abs(target - time.value)).roundToInt(), easing = LinearEasing))
+        time.moveHomePanel(target, reduced = false)
     }
     return remember(time) { HomeTravel(time.asState()) }
+}
+
+// The guide is a separate catalog page. Share the shelf clock, including partial reversals.
+internal suspend fun Animatable<Float, AnimationVector1D>.moveHomePanel(target: Float, reduced: Boolean) {
+    if (reduced || value == target) snapTo(target)
+    else animateTo(target, tween((555 * abs(target - value)).roundToInt(), easing = LinearEasing))
 }

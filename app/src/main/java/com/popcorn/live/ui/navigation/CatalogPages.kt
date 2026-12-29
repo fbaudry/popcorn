@@ -21,14 +21,18 @@ import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
+import com.popcorn.live.ui.home.HomeTravel
+import com.popcorn.live.ui.home.PeekTop
+import com.popcorn.live.ui.home.moveHomePanel
+import com.popcorn.live.ui.live.GuideHeadingTop
 import com.popcorn.live.ui.theme.PopcornMotion
 
 internal val LocalCatalogPage = compositionLocalOf { CatalogPage(active = true) }
@@ -39,6 +43,7 @@ internal class CatalogPage(
     private val elapsed: State<Float>? = null,
     val reveal: State<Float>? = null,
     retainVisuals: Boolean = false,
+    val guideTravel: HomeTravel? = null,
 ) {
     // Keep only the old scenery behind the new controls during a change of section.
     val controls = if (active || retainVisuals) Modifier else Modifier.drawWithContent { }
@@ -65,6 +70,7 @@ internal fun CatalogPages(
     selected: AppSection,
     states: SaveableStateHolder,
     prepareLive: Boolean,
+    homeGuideOpen: Boolean = false,
     fromShelf: Boolean = false,
     shelfOrigin: Rect? = null,
     content: @Composable (section: AppSection, active: Boolean) -> Unit,
@@ -96,8 +102,20 @@ internal fun CatalogPages(
             (fromShelf || reveal.value > 0f)
     }
     val movingShelf = !reduced && (openingShelf || closingShelf)
-    val elapsed = remember(selected) { if (previous == null || movingShelf) null else Animatable(0f) }
-    LaunchedEffect(selected, reduced) {
+    val guideSelected = selected == AppSection.Live && homeGuideOpen
+    val guideClock = remember { Animatable(if (guideSelected) 1f else 0f) }
+    // Align the guide heading with the home preview throughout the shared slide.
+    val guideTravel = remember { HomeTravel(guideClock.asState(), PeekTop - GuideHeadingTop) }
+    // A guide opened inside the Live grid has no mosaic journey to reverse.
+    val movingGuide = remember(selected) {
+        (guideSelected && previous == AppSection.Home) ||
+            (selected == AppSection.Home && previous == AppSection.Live && guideClock.value > 0f)
+    }
+    val elapsed = remember(selected) {
+        if (previous == null || movingShelf || movingGuide) null else Animatable(0f)
+    }
+    LaunchedEffect(selected, reduced, guideSelected) {
+        guideClock.moveHomePanel(if (guideSelected) 1f else 0f, reduced || !movingGuide)
         if (movingShelf) {
             val duration = if (openingShelf) SHELF_OPEN_MILLIS else SHELF_CLOSE_MILLIS
             reveal.animateTo(if (openingShelf) 1f else 0f, tween(duration, easing = LinearEasing))
@@ -122,11 +140,20 @@ internal fun CatalogPages(
                 val inFlight = movingShelf && (active || section == previous)
                 val grid = inFlight && section != AppSection.Home
                 val phase = if (grid) reveal.asState() else null
-                val page = remember(active, clock, reduced, phase, inFlight) {
-                    CatalogPage(active, pill.takeUnless { reduced }, clock, phase, retainVisuals = inFlight)
+                val guide = guideTravel.takeIf {
+                    movingGuide && !reduced && outgoing != null && (active || section == previous)
                 }
-                val layer = if (active) Modifier.zIndex(if (closingShelf) 0f else 1f) else Modifier
-                    .zIndex(if (grid) 1f else 0f)
+                val page = remember(active, clock, reduced, phase, inFlight, guide) {
+                    CatalogPage(active, pill.takeUnless { reduced }, clock, phase,
+                        retainVisuals = inFlight || guide != null, guideTravel = guide)
+                }
+                val above = when {
+                    guide != null -> section == AppSection.Live
+                    active -> !closingShelf
+                    else -> grid
+                }
+                val zOrder = Modifier.zIndex(if (above) 1f else 0f)
+                val layer = if (active) zOrder else zOrder
                     .focusProperties { canFocus = false }
                     .clearAndSetSemantics { }
                     .layout { measurable, constraints ->

@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -46,6 +46,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -65,8 +66,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,10 +77,10 @@ import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.ui.components.ChannelLogo
-import com.popcorn.live.ui.components.cinemaTileFocus
-import com.popcorn.live.ui.components.PopcornBrand
-import androidx.compose.ui.text.font.FontWeight
 import com.popcorn.live.ui.components.LocalCatalogSearch
+import com.popcorn.live.ui.components.PopcornBrand
+import com.popcorn.live.ui.components.cinemaTileFocus
+import com.popcorn.live.ui.home.HomeLayer
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
@@ -140,6 +142,11 @@ internal fun adjacentGuideTime(
     return if (slot.contains(now)) now else slot.start
 }
 
+private val GuideInset = 22.dp
+private val GuideHeaderHeight = 54.dp
+private val GuideHeadingGap = 53.dp
+internal val GuideHeadingTop = GuideInset + GuideHeaderHeight + GuideHeadingGap
+
 @Composable
 internal fun LiveGuideScreen(
     state: LiveUiState,
@@ -150,6 +157,7 @@ internal fun LiveGuideScreen(
     onChannelSelected: (LiveChannel) -> Unit,
     onFavoriteToggled: (LiveChannel) -> Unit,
     onBack: () -> Unit,
+    upToHome: Boolean,
     onSearch: ((menuId: String, label: String) -> Unit)?,
     requestedAnchor: LiveGuideAnchor? = null,
     onAnchorConsumed: () -> Unit = {},
@@ -166,6 +174,7 @@ internal fun LiveGuideScreen(
     val activeFilter = remember { FocusRequester() }
     val rowFocus = remember { FocusRequester() }
     val todayFocus = remember { FocusRequester() }
+    val filtersFocused = remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val search = LocalCatalogSearch.current
     var restoreRow by remember(visible) { mutableStateOf(visible && search?.restoreFocus != true) }
@@ -238,18 +247,30 @@ internal fun LiveGuideScreen(
         }
     }
     val page = LocalCatalogPage.current
+    val transition = page.guideTravel
+    val chrome = transition?.layer(HomeLayer.Banner) ?: Modifier
+    val rows = transition?.layer(HomeLayer.Rows) ?: Modifier
     Column(
-        Modifier.fillMaxSize().background(Obsidian).then(page.controls)
+        Modifier.fillMaxSize().drawBehind {
+            drawRect(Obsidian, alpha = transition?.guideShade ?: 1f)
+        }
+            .then(page.controls)
             .onRemoteHold(
                 key = Key.DirectionUp,
-                enabled = visible && canSearch,
-                onShortPress = { focusManager.moveFocus(FocusDirection.Up) },
-                onLongPress = { openSearch(shortcut = true) },
+                enabled = visible && (canSearch || upToHome),
+                onShortPress = {
+                    if (upToHome && filtersFocused.value) onBack()
+                    else focusManager.moveFocus(FocusDirection.Up)
+                },
+                onLongPress = {
+                    if (canSearch) openSearch(shortcut = true)
+                    else focusManager.moveFocus(FocusDirection.Up)
+                },
             )
-            .padding(horizontal = 55.68.dp, vertical = 22.dp),
+            .padding(horizontal = 55.68.dp, vertical = GuideInset),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(54.dp),
+            Modifier.fillMaxWidth().height(GuideHeaderHeight).then(chrome),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -266,8 +287,8 @@ internal fun LiveGuideScreen(
             }
             Text(programmeClockLabel(now), color = TextPrimary, fontSize = 21.sp)
         }
-        Spacer(Modifier.height(53.dp))
-        Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(GuideHeadingGap))
+        Row(Modifier.fillMaxWidth().height(50.dp).then(rows), verticalAlignment = Alignment.CenterVertically) {
             Text("Guide TV", color = TextPrimary, style = MaterialTheme.typography.displayMedium,
                 fontSize = 46.sp, letterSpacing = (-2).sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(27.dp))
@@ -277,11 +298,14 @@ internal fun LiveGuideScreen(
         Spacer(Modifier.height(19.dp))
         LazyRow(
             state = rail,
-            modifier = Modifier.fillMaxWidth().focusGroup().onPreviewKeyEvent { event ->
-                if (event.key != Key.DirectionDown || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (channels.isNotEmpty() || !filterReady) restoreRow = true
-                true
-            },
+            modifier = Modifier.fillMaxWidth().then(rows)
+                .onFocusChanged { filtersFocused.value = it.hasFocus }
+                .focusGroup()
+                .onPreviewKeyEvent { event ->
+                    if (event.key != Key.DirectionDown || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (channels.isNotEmpty() || !filterReady) restoreRow = true
+                    true
+                },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             itemsIndexed(state.menuItems, key = { _, item -> item.id }) { index, item ->
@@ -307,7 +331,7 @@ internal fun LiveGuideScreen(
             }
         }
         if (channels.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().then(rows), contentAlignment = Alignment.Center) {
                 Text(
                     when {
                         state.isInitialCatalogLoading || state.isRefreshing -> "Chargement des chaînes…"
@@ -339,10 +363,10 @@ internal fun LiveGuideScreen(
                 onChannelSelected = onChannelSelected,
                 isFavorite = { state.favoriteSourceId(it.streamId) != null },
                 onFavoriteToggled = ::toggleFavorite,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).then(rows),
             )
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().then(chrome), horizontalArrangement = Arrangement.SpaceBetween) {
             if (canSearch) {
                 Text("Maintenir ↑ pour rechercher", color = TextSecondary, style = MaterialTheme.typography.labelLarge)
             }
