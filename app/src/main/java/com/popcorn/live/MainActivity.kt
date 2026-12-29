@@ -58,6 +58,7 @@ import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.rememberCatalogSearchFocusState
 import com.popcorn.live.ui.home.HomeScreen
 import com.popcorn.live.ui.home.HomeMedia
+import com.popcorn.live.ui.home.HomeCard
 import com.popcorn.live.ui.home.Mood
 import com.popcorn.live.ui.media.MediaBrowseOptions
 import com.popcorn.live.ui.home.homeMedia
@@ -309,6 +310,9 @@ private fun PopcornAppContent(
     var searchScope by rememberSaveable { mutableStateOf(ContextualSearchScope.Everywhere) }
     var searchFiltered by rememberSaveable { mutableStateOf(false) }
     var searchOpenedByShortcut by rememberSaveable { mutableStateOf(false) }
+    var shelfTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var shelfMood by rememberSaveable { mutableStateOf(Mood.Any) }
+    var shelfMenu by rememberSaveable { mutableStateOf(CatalogMenuIds.ALL) }
     var searchMood by rememberSaveable { mutableStateOf(Mood.Any) }
     var searchMenu by rememberSaveable { mutableStateOf(CatalogMenuIds.ALL) }
     var searchLanguage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -403,6 +407,11 @@ private fun PopcornAppContent(
         if (section == selectedSection) return@selectTab
         val previousSection = selectedSection
         if (section == AppSection.Home && !detailsFromHome) homeVisit++
+        if (section == AppSection.Home || section == AppSection.Live) {
+            shelfTitle = null
+            shelfMood = Mood.Any
+            shelfMenu = CatalogMenuIds.ALL
+        }
         if (section != AppSection.Live) openGuideRequested = false
         detailsFromHome = false
         previewRequest = null
@@ -416,6 +425,25 @@ private fun PopcornAppContent(
         if (previousSection == AppSection.Movies && section != AppSection.Movies) {
             movieDetailsViewModelProvider().clearSelection()
         }
+    }
+
+    fun updateShelfFilters(options: MediaBrowseOptions) {
+        if (shelfMood != Mood.Any && options.shelfGenres.isEmpty()) {
+            shelfMood = Mood.Any
+            shelfTitle = null
+        }
+    }
+
+    fun openShelfSection(destination: AppSection) {
+        if (destination == selectedSection) return
+        if (destination == AppSection.Movies || destination == AppSection.Series) {
+            val model = if (destination == AppSection.Movies) moviesViewModelProvider() else seriesViewModelProvider()
+            model.setBrowseOptions(MediaBrowseOptions(shelfGenres = shelfMood.genreAliases))
+            model.selectLanguage(null)
+            model.onSearchChanged("")
+            model.onMenuItemSelected(if (shelfMenu == CatalogMenuIds.FAVORITES) shelfMenu else CatalogMenuIds.ALL)
+        }
+        onSectionSelected(destination)
     }
 
     // Registered before guide and detail callbacks so Back closes the innermost surface first.
@@ -655,6 +683,7 @@ private fun PopcornAppContent(
             CatalogPages(
                 displayedSection,
                 catalogStates,
+                fromShelf = shelfTitle != null,
                 prepareLive = startup?.preparingNavigation == true && liveState.visibleChannels.isNotEmpty(),
             ) { page, active ->
                 when (page) {
@@ -681,14 +710,12 @@ private fun PopcornAppContent(
                                 searchMood = shelf.mood
                             },
                             onBrowseShelf = { shelf, destination ->
-                                if (destination == AppSection.Movies || destination == AppSection.Series) {
-                                    val model = if (destination == AppSection.Movies) moviesViewModelProvider() else seriesViewModelProvider()
-                                    model.setBrowseOptions(MediaBrowseOptions())
-                                    model.selectLanguage(null)
-                                    model.onSearchChanged("")
-                                    model.onMenuItemSelected(if (shelf.menu == CatalogMenuIds.FAVORITES) shelf.menu else CatalogMenuIds.ALL)
+                                shelfTitle = shelf.title.takeIf {
+                                    shelf.cards.any { it is HomeCard.Title || it is HomeCard.Resume }
                                 }
-                                onSectionSelected(destination)
+                                shelfMood = shelf.mood
+                                shelfMenu = shelf.menu
+                                openShelfSection(destination)
                             },
                             onOpenGuide = {
                                 openGuideRequested = true
@@ -762,7 +789,7 @@ private fun PopcornAppContent(
                             kind = MediaKind.Movies,
                             state = moviesState,
                             selectedSection = page,
-                            onSectionSelected = onSectionSelected,
+                            onSectionSelected = ::openShelfSection,
                             onOpenSettings = onOpenSettings,
                             onMenuItemSelected = moviesViewModel::onMenuItemSelected,
                             onSearchChanged = moviesViewModel::onSearchChanged,
@@ -770,7 +797,12 @@ private fun PopcornAppContent(
                             onLanguageSelected = moviesViewModel::selectLanguage,
                             onPrepareBrowseOptions = moviesViewModel::prepareBrowseOptions,
                             onFinishBrowseOptions = moviesViewModel::finishBrowseOptions,
-                            onBrowseOptionsChanged = moviesViewModel::setBrowseOptions,
+                            sourceShelfTitle = shelfTitle,
+                            startInResume = shelfMenu == CatalogMenuIds.RESUME,
+                            onBrowseOptionsChanged = { options ->
+                                updateShelfFilters(options)
+                                moviesViewModel.setBrowseOptions(options)
+                            },
                             onBrowseResumeRailChanged = moviesViewModel::setBrowseResumeRail,
                             browseOptionsAvailable = true,
                             onRefresh = { moviesViewModel.refresh() },
@@ -806,7 +838,7 @@ private fun PopcornAppContent(
                             state = seriesState,
                             openSeries = openSeries,
                             selectedSection = page,
-                            onSectionSelected = onSectionSelected,
+                            onSectionSelected = ::openShelfSection,
                             onOpenSettings = onOpenSettings,
                             onMenuItemSelected = seriesViewModel::onMenuItemSelected,
                             onSearchChanged = seriesViewModel::onSearchChanged,
@@ -814,7 +846,12 @@ private fun PopcornAppContent(
                             onLanguageSelected = seriesViewModel::selectLanguage,
                             onPrepareBrowseOptions = seriesViewModel::prepareBrowseOptions,
                             onFinishBrowseOptions = seriesViewModel::finishBrowseOptions,
-                            onBrowseOptionsChanged = seriesViewModel::setBrowseOptions,
+                            sourceShelfTitle = shelfTitle,
+                            startInResume = shelfMenu == CatalogMenuIds.RESUME,
+                            onBrowseOptionsChanged = { options ->
+                                updateShelfFilters(options)
+                                seriesViewModel.setBrowseOptions(options)
+                            },
                             onBrowseResumeRailChanged = seriesViewModel::setBrowseResumeRail,
                             browseOptionsAvailable = true,
                             onRefresh = { seriesViewModel.refresh() },

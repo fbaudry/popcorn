@@ -1,22 +1,19 @@
 package com.popcorn.live.ui.media
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -37,24 +34,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.popcorn.live.ui.home.Gold
+import com.popcorn.live.ui.home.Honey
+import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.navigation.catalogMenuLabel
 import com.popcorn.live.ui.theme.CinemaFocus
@@ -64,45 +59,10 @@ import com.popcorn.live.ui.theme.TextSecondary
 import java.text.NumberFormat
 import java.util.Locale
 
-@Composable
-internal fun MovieFilterLabel(label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    var focused by remember { mutableStateOf(false) }
-    val color = if (focused) FocusText else TextPrimary
-    val action = if (onClick == null) Modifier else Modifier.onFocusChanged { focused = it.isFocused }
-        .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
-    Row(
-        modifier.then(action)
-            .semantics { contentDescription = label }
-            .heightIn(min = if (onClick == null) 30.dp else 36.dp).widthIn(max = 330.dp)
-            .background(if (focused) CinemaFocus else Color.White.copy(alpha = .09f), RectangleShape)
-            .border(1.dp, if (focused) CinemaFocus else Color.White.copy(alpha = .5f), RectangleShape)
-            .padding(horizontal = 15.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        Canvas(Modifier.size(22.dp, 16.dp)) {
-            val stroke = 1.3.dp.toPx()
-            val radius = 2.7.dp.toPx()
-            for (i in 0..1) {
-                val y = size.height * if (i == 0) .25f else .75f
-                val x = size.width * if (i == 0) .33f else .67f
-                drawLine(color, Offset(0f, y), Offset(x - radius, y), stroke)
-                drawLine(color, Offset(x + radius, y), Offset(size.width, y), stroke)
-                drawCircle(color, radius, Offset(x, y), style = Stroke(stroke))
-            }
-        }
-        Text(label, color = color, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-internal fun browseFilterLabel(state: MediaUiState): String {
-    val count = state.browseOptions.filterCount + if (state.selectedLanguage == null) 0 else 1
-    return if (count > 0) "Filtres ($count)" else "Trier et filtrer"
-}
-
-private enum class MovieFilterPage(val title: String) {
+internal enum class MovieFilterPage(val title: String) {
     Main("Trier et filtrer"), Categories("Catégories"), Languages("Langue"),
     Order("Trier"), Genre("Genre"), Decade("Décennie"), Time("Temps dispo"), Letter("Aller à"),
+    Sections("Rubriques"),
 }
 
 private const val ALL_CHOICES = ""
@@ -118,8 +78,10 @@ internal fun MovieFilterMenu(
     onJumpTo: (Int) -> Unit = {},
     browseOptionsAvailable: Boolean = false,
     series: Boolean = false,
+    initialPage: MovieFilterPage = MovieFilterPage.Main,
+    onSectionSelected: (AppSection) -> Unit = {},
 ) {
-    var page by remember { mutableStateOf(MovieFilterPage.Main) }
+    var page by remember { mutableStateOf(initialPage) }
     var lastSubmenu by remember { mutableStateOf<String?>(null) }
     val options = state.browseOptions
     val facets = state.browseFacets
@@ -150,6 +112,7 @@ internal fun MovieFilterMenu(
                 if (state.languageChoices.isNotEmpty()) add(MovieFilterPage.Languages.name to "Langue")
                 add("refresh" to "Actualiser le catalogue")
             }
+            MovieFilterPage.Sections -> AppSection.entries.map { it.name to it.title }
             MovieFilterPage.Categories -> listOf(CatalogMenuIds.ALL to "Toutes les catégories") + state.categories.map {
                 CatalogMenuIds.category(it.id) to catalogMenuLabel(it.name).scopeTitle
             }
@@ -171,6 +134,7 @@ internal fun MovieFilterMenu(
     val active = when (page) {
         MovieFilterPage.Main -> MovieFilterPage.Order.name.takeIf { browseOptionsAvailable }
             ?: MovieFilterPage.Categories.name.takeIf { state.selectedCategoryId != null } ?: state.selectedMenuItemId
+        MovieFilterPage.Sections -> if (series) AppSection.Series.name else AppSection.Movies.name
         MovieFilterPage.Categories -> state.selectedCategoryId?.let(CatalogMenuIds::category) ?: CatalogMenuIds.ALL
         MovieFilterPage.Languages -> state.selectedLanguage.orEmpty()
         MovieFilterPage.Order -> options.order.name
@@ -181,7 +145,7 @@ internal fun MovieFilterMenu(
     }
     val submenus = MovieFilterPage.entries.drop(1).associateBy { it.name }
     fun back() {
-        if (page == MovieFilterPage.Main) onDismiss() else page = MovieFilterPage.Main
+        if (page == initialPage) onDismiss() else page = MovieFilterPage.Main
     }
     fun select(id: String) {
         when (page) {
@@ -202,6 +166,7 @@ internal fun MovieFilterMenu(
                     else -> onMenuItemSelected(id)
                 }
             }
+            MovieFilterPage.Sections -> onSectionSelected(AppSection.valueOf(id))
             MovieFilterPage.Categories -> onMenuItemSelected(id)
             MovieFilterPage.Languages -> onLanguageSelected(id.ifEmpty { null })
             MovieFilterPage.Order -> onBrowseOptionsChanged(options.copy(order = MediaBrowseOrder.valueOf(id)))
@@ -226,9 +191,7 @@ internal fun MovieFilterMenu(
     LaunchedEffect(Unit) { focus.requestFocus() }
     BackHandler(onBack = ::back)
     Box(
-        Modifier.fillMaxSize().focusRequester(focus).background(
-            Brush.horizontalGradient(.38f to Color.Transparent, .63f to Color.Black.copy(alpha = .975f), 1f to Color.Black),
-        ).onPreviewKeyEvent { event ->
+        Modifier.fillMaxSize().focusRequester(focus).background(Color.Black.copy(.74f)).onPreviewKeyEvent { event ->
             val down = event.type == KeyEventType.KeyDown
             val current = targetIndex()
             when (event.key) {
@@ -246,13 +209,17 @@ internal fun MovieFilterMenu(
                 else -> return@onPreviewKeyEvent false
             }
             true
-        }.focusable().padding(end = 62.dp, top = 104.dp, bottom = 36.dp),
+        }.focusable(),
         contentAlignment = Alignment.TopEnd,
     ) {
-        Column(Modifier.fillMaxWidth(.34f)) {
+        Column(
+            Modifier.fillMaxWidth(.45f).fillMaxHeight()
+                .background(Brush.verticalGradient(listOf(Color(0xFF202638), Color(0xFF10131F))))
+                .padding(start = 36.dp, end = 50.dp, top = 31.dp, bottom = 32.dp),
+        ) {
             val backFocused = index < 0
             Text(
-                if (page == MovieFilterPage.Main) "‹  Retour" else "‹  Filtres",
+                if (page == initialPage) "‹  Retour" else "‹  Filtres",
                 Modifier.focusProperties { canFocus = false }
                     .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = ::back)
                     .padding(vertical = 8.dp),
@@ -274,7 +241,9 @@ internal fun MovieFilterMenu(
                     Text(if (count == 1) "1 $unit" else "$total ${unit}s", color = TextSecondary, style = MaterialTheme.typography.titleMedium)
                 }
             }
-            if (page == MovieFilterPage.Main && browseOptionsAvailable && facets == null && !state.catalogReadFailed) {
+            if ((page == MovieFilterPage.Main || page == MovieFilterPage.Order) &&
+                browseOptionsAvailable && facets == null && !state.catalogReadFailed
+            ) {
                 Text(
                     "Préparation des tris et filtres…", color = TextSecondary,
                     style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp),
@@ -304,17 +273,17 @@ internal fun MovieFilterMenu(
                             else -> id == state.selectedMenuItemId
                         } else id == active
                         val focused = index == i
-                        val color = if (focused) CinemaFocus else TextPrimary
+                        val color = if (focused) FocusText else if (checked) Honey else TextPrimary
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .focusProperties { canFocus = false }
                                 .semantics { selected = checked }
                                 .clickable(role = Role.Button, indication = null, interactionSource = null) { select(id) }
-                                .padding(vertical = 7.dp),
+                                .then(if (focused) Modifier.background(Gold) else Modifier)
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Spacer(Modifier.size(4.dp, 27.dp).background(if (focused) CinemaFocus else Color.Transparent, RectangleShape))
                             Text(
                                 label, Modifier.weight(1f), color = color,
                                 style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,

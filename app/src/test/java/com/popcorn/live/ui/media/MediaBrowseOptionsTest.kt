@@ -10,6 +10,21 @@ import org.junit.Test
 
 class MediaBrowseOptionsTest {
     @Test
+    fun openingDiscoveryShelfKeepsMatchingGenresBeyondTheEightPreviewCards() {
+        val titles = (1..18).map {
+            title(it, "Titre $it", "2020", when (it) {
+                12 -> "Comédie / Famille"
+                18 -> "Comedy"
+                else -> "Drame"
+            })
+        }
+        val shelf = MediaBrowseOptions(shelfGenres = listOf("comédie", "comed"))
+        val index = MediaBrowseIndex(titles)
+        assertEquals(setOf(12, 18), index.select(shelf, emptyMap(), null).filteredIds)
+        assertEquals(18, index.select(MediaBrowseOptions(), emptyMap(), null).items.size)
+    }
+
+    @Test
     fun combinesGenreDecadeAndTimeWithoutGuessingUnprovidedDurations() {
         val titles = listOf(
             title(1, "Nuits électriques", "2024-12-29", "Policier / Drame"),

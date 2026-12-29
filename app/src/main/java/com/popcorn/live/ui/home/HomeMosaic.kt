@@ -79,7 +79,9 @@ internal enum class Mood(val label: String, private vararg val genres: String) {
     Feel("M’émouvoir", "dram", "romance", "famill", "family", "romant"),
     Any("Surprends-moi");
 
-    fun matches(item: MediaItem) = this == Any || genres.any { item.genre?.contains(it, ignoreCase = true) == true }
+    val genreAliases = genres.toList()
+
+    fun matches(item: MediaItem) = this == Any || genreAliases.any { item.genre?.contains(it, ignoreCase = true) == true }
 }
 
 internal fun List<HomeCard.Title>.suggestions(first: Mood, second: Mood = Mood.Any): List<HomeCard.Title> {

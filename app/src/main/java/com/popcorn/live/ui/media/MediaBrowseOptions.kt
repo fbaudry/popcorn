@@ -18,9 +18,11 @@ data class MediaBrowseOptions(
     val decade: Int? = null,
     val maximumMinutes: Int? = null,
     val unseen: Boolean = false,
+    // Genre labels are provider-specific. Keep every alias of the selected discovery shelf.
+    val shelfGenres: List<String> = emptyList(),
 ) {
     internal val filterCount: Int
-        get() = listOf(genre != null, decade != null, maximumMinutes != null, unseen).count { it }
+        get() = listOf(genre != null, decade != null, maximumMinutes != null, unseen, shelfGenres.isNotEmpty()).count { it }
 }
 
 data class MediaBrowseFacets(
@@ -59,7 +61,10 @@ internal class MediaBrowseIndex(items: List<MediaItem>) {
             durations[entry.item.id]?.let { entry.item.id to it }
         }.toMap()
         val included = titles.filter { entry ->
-            (options.genre == null || options.genre in entry.genres) &&
+            (options.shelfGenres.isEmpty() || options.shelfGenres.any {
+                entry.item.genre?.contains(it, ignoreCase = true) == true
+            }) &&
+                (options.genre == null || options.genre in entry.genres) &&
                 (options.decade == null || options.decade == entry.decade) &&
                 (options.maximumMinutes == null ||
                     (knownDurations[entry.item.id]?.let { it <= options.maximumMinutes * MILLIS_PER_MINUTE } == true)) &&

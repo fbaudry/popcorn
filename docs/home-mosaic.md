@@ -6,6 +6,10 @@ Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut r
 - **Guide TV** utilise la dernière chaîne enregistrée du profil, puis les chaînes vues dans la session et les premières stations du catalogue. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
 - **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
 
+## Depuis « Tout voir »
+
+La collection s’ouvre depuis la dernière tuile du rail avec une transition de 365 ms, désactivée si le système réduit les animations. Les filtres d’envie s’appliquent aux genres de l’ensemble du catalogue. Depuis un rail mixte, le bandeau permet de passer des films aux séries. « Ma liste » et « Reprendre » ouvrent leurs sélections respectives. Le détail des commandes figure dans [le guide du catalogue](catalogue-filters.md) et [le guide des fiches](cinema-navigation.md).
+
 ## Données et limites
 
 L’accueil lit les aperçus Room de 80 films et 80 séries au maximum, sans modifier les filtres des catalogues. Les favoris sont lus séparément. Les suggestions locales dépendent des genres du fournisseur. Les durées et heures de fin ne sont pas déduites d’une fiche incomplète. Les chaînes récentes supplémentaires disparaissent au changement de session. Aucune migration ni donnée externe supplémentaire n’est requise.
