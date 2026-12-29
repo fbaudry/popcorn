@@ -15,7 +15,9 @@ Une série utilise la durée de la saison 1, épisode 1. Une reprise conserve l�
 
 ## Rendu et contrôles
 
-La mosaïque transmet la position de la fenêtre vidéo. En descendant dans les rangées, un aperçu déjà prêt peut rester attaché pendant 900 ms pour finir le mouvement. Revenir d’une collection aux rangées masquées derrière elle ne redémarre pas de décodeur. La remontée vers la mosaïque réactive la fenêtre.
+La fenêtre vidéo reste fixe. Dès la descente dans les rangées, la mosaïque la masque et la tuile emporte l’image du programme ou le logo de la chaîne. Un aperçu prêt peut rester attaché pendant 900 ms. Revenir d’une collection aux rangées masquées derrière elle ne redémarre pas de décodeur.
+
+Au retour, la mosaïque redemande immédiatement le même cadrage pour réutiliser l’aperçu ou le préparer. Le masque reste fermé jusqu’à l’arrivée de la tuile, même en cas d’inversion rapide. Une fois la tuile en place et la vidéo prête, le visuel de substitution disparaît en 115 ms. Sans animations, la tuile et le masque basculent ensemble, sans fondu.
 
 Le gabarit suit la largeur de l’écran, avec 1 280 × 720 comme référence. Le focus est lu localement. Le guide et l’aperçu de la dernière colonne latérale restent prêts. Un passage rapide ne déclenche pas la préparation des rangées complètes. Les déplacements de la mosaïque, de l’aperçu et des rangées utilisent des couches distinctes et un temps commun réversible de 555 ms. Le profil de rendu jusqu’à Android 10 réduit les couches imbriquées en conservant le zoom externe et le contour. Le flou matériel du billet exige Android 12. Les versions antérieures utilisent le zoom et un fondu. Le réglage système qui désactive les animations désactive également la pulsation du direct.
 

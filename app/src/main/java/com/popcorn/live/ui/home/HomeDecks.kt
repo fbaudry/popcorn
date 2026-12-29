@@ -1,5 +1,9 @@
 package com.popcorn.live.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +50,7 @@ import com.popcorn.live.ui.profile.LocalCatalogProfile
 import com.popcorn.live.ui.profile.ProfileInitial
 import com.popcorn.live.ui.startup.StartupTransition
 import com.popcorn.live.ui.theme.LiveRed
+import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextSecondary
 
 internal typealias TargetModifier = (HomeTarget) -> Modifier
@@ -111,7 +116,7 @@ internal fun ColumnScope.GuideDeck(
         zoom = 1.046f,
     ) { drift ->
         if (videoReady) Box(Modifier.fillMaxSize().background(Shade))
-        else Artwork(programme?.backdropUrl, drift = drift)
+        PreviewFallback(videoReady) { Artwork(programme?.backdropUrl, drift = drift) }
         Column(Modifier.fillMaxSize()) {
             if (title != null) Row(
                 Modifier.padding(10.dp).background(Color.Black.copy(.7f)).padding(7.dp),
@@ -124,11 +129,13 @@ internal fun ColumnScope.GuideDeck(
             }
             // Only the space between the badge and the measured title is available for the logo.
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (!videoReady && current != null && programme?.backdropUrl.isNullOrBlank()) {
-                    ChannelLogo(
-                        current.name, current.streamIcon, Modifier.fillMaxHeight().fillMaxWidth(.65f),
-                        framed = false, sources = sources[current.streamId].orEmpty(),
-                    )
+                if (current != null && programme?.backdropUrl.isNullOrBlank()) {
+                    PreviewFallback(videoReady) {
+                        ChannelLogo(
+                            current.name, current.streamIcon, Modifier.fillMaxHeight().fillMaxWidth(.65f),
+                            framed = false, sources = sources[current.streamId].orEmpty(),
+                        )
+                    }
                 }
             }
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,6 +167,19 @@ internal fun ColumnScope.GuideDeck(
             }
         }
     }
+}
+
+@Composable
+private fun PreviewFallback(videoReady: Boolean, content: @Composable () -> Unit) {
+    if (reducedHomeMotion()) {
+        if (!videoReady) content()
+        return
+    }
+    AnimatedVisibility(
+        visible = !videoReady,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(PopcornMotion.CONTEXT_MILLIS, easing = PopcornMotion.Easing)),
+    ) { content() }
 }
 
 @Composable
