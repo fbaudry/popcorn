@@ -38,6 +38,13 @@ internal class RemoteHoldGesture(
         }
     }
 
+    fun longPress(onLongPress: () -> Unit) {
+        val pending = press ?: return
+        if (!pending.isActive) return
+        pending.cancel()
+        onLongPress()
+    }
+
     fun up(cancelled: Boolean, onShortPress: () -> Unit, onLongPress: () -> Unit) {
         val pending = press ?: return
         press = null
@@ -70,7 +77,12 @@ internal fun Modifier.onRemoteHold(
         if (event.key != key) return@onPreviewKeyEvent false
         when (event.type) {
             KeyEventType.KeyDown -> {
-                if (event.nativeKeyEvent.repeatCount == 0) hold.down { longPress() }
+                val native = event.nativeKeyEvent
+                when {
+                    native.isCanceled -> hold.cancel()
+                    native.repeatCount == 0 -> hold.down { longPress() }
+                    native.isLongPress -> hold.longPress(longPress)
+                }
                 true
             }
             KeyEventType.KeyUp -> {

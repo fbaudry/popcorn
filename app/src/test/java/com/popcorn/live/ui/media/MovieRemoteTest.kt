@@ -368,6 +368,24 @@ class MovieRemoteTest {
         activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_UP))
         assertEquals(1, moves)
         assertEquals(1, opened)
+
+        fun repeatUp(flags: Int, upFlags: Int = 0) {
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+            activity.dispatchKeyEvent(down)
+            activity.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime, 1, flags))
+            activity.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime, 2, flags))
+            activity.dispatchKeyEvent(KeyEvent.changeFlags(KeyEvent.changeAction(down, KeyEvent.ACTION_UP), upFlags))
+        }
+        repeatUp(flags = 0)
+        assertEquals(2, moves)
+        assertEquals(1, opened)
+        repeatUp(flags = 0, upFlags = KeyEvent.FLAG_CANCELED)
+        assertEquals(2, moves)
+        assertEquals(1, opened)
+        repeatUp(flags = KeyEvent.FLAG_LONG_PRESS)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getLongPressTimeout().toLong() + 50))
+        assertEquals(2, moves)
+        assertEquals(2, opened)
     }
 
     @Test

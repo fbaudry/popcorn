@@ -30,10 +30,10 @@ internal fun CatalogSearchShortcutHint(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun Modifier.catalogSearchShortcut(enabled: Boolean = true): Modifier {
+internal fun Modifier.catalogSearchShortcut(enabled: Boolean = true, onOpen: (() -> Unit)? = null): Modifier {
     val action = LocalCatalogSearch.current
     if (!enabled || action == null) return this
-    val currentAction by rememberUpdatedState(action.openWithShortcut ?: action.open)
+    val currentAction by rememberUpdatedState(onOpen ?: action.openWithShortcut ?: action.open)
     val view = LocalView.current
     val timeout = ViewConfiguration.getLongPressTimeout().toLong()
     val press = remember(view) { SearchShortcutPress(view) }
@@ -48,19 +48,20 @@ internal fun Modifier.catalogSearchShortcut(enabled: Boolean = true): Modifier {
         val native = event.nativeKeyEvent
         when (event.type) {
             KeyEventType.KeyDown -> {
-                if (native.repeatCount == 0) {
-                    press.cancel()
-                    press.down = AndroidKeyEvent(native)
-                    press.timer = Runnable {
-                        press.held = true
-                        currentAction()
-                    }.also { view.postDelayed(it, timeout) }
+                when {
+                    native.isCanceled -> press.cancel()
+                    native.repeatCount == 0 -> {
+                        press.cancel()
+                        press.down = AndroidKeyEvent(native)
+                        press.timer = Runnable { press.longPress(currentAction) }.also { view.postDelayed(it, timeout) }
+                    }
+                    native.isLongPress -> press.longPress(currentAction)
                 }
                 true
             }
             KeyEventType.KeyUp -> {
                 val down = press.down ?: return@onPreviewKeyEvent false
-                val canDispatch = !press.held && !native.isCanceled
+                val canDispatch = press.timer != null && !native.isCanceled
                 press.cancel()
                 if (!canDispatch) return@onPreviewKeyEvent true
                 if (native.eventTime - down.eventTime >= timeout) {
@@ -86,13 +87,18 @@ internal fun Modifier.catalogSearchShortcut(enabled: Boolean = true): Modifier {
 private class SearchShortcutPress(private val view: View) {
     var down: AndroidKeyEvent? = null
     var timer: Runnable? = null
-    var held = false
     var replaying = false
+
+    fun longPress(action: () -> Unit) {
+        val pending = timer ?: return
+        view.removeCallbacks(pending)
+        timer = null
+        action()
+    }
 
     fun cancel() {
         timer?.let(view::removeCallbacks)
         timer = null
-        held = false
         down = null
     }
 }

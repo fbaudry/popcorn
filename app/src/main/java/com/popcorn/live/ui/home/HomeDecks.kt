@@ -60,6 +60,7 @@ internal fun HomeHeader(
     startup: StartupTransition?,
     target: TargetModifier,
     onOpenSettings: () -> Unit,
+    searchShelf: (() -> Unit)?,
     modifier: Modifier,
 ) {
     val profile = LocalCatalogProfile.current
@@ -69,7 +70,7 @@ internal fun HomeHeader(
             PopcornBrand(Modifier.fillMaxHeight().width(150.dp).then(startup?.logoTarget ?: Modifier))
         }
         if (search != null) {
-            HomeButton(target(HomeTarget.Search).fillMaxHeight().width(165.dp), search.open) {
+            HomeButton(target(HomeTarget.Search).fillMaxHeight().width(165.dp), searchShelf ?: search.open) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Rounded.Search, null, tint = Color.White)
                     Copy("Rechercher", 18)

@@ -195,32 +195,23 @@ favorites, playback progress and settings after reopening the app.
 
 ## Android Catalog Search Acceptance
 
-After `./scripts/check.sh` and `./gradlew :app:assembleDebug`, update the Fire TV
-with `adb install -r app/build/outputs/apk/debug/app-debug.apk` to keep local
-configuration and cached catalogs.
+Run `POPCORN_FULL_CHECK=1 ./scripts/check.sh` for the unit suite, lint and debug APK.
+Use the [Home](home-mosaic.md), [guide and player](live-navigation.md) and
+[catalog filters](catalogue-filters.md) checklists with a synthetic catalog.
+The following checks cover the transitions between them.
 
-Using only D-pad, OK, and Back:
-
-1. Open each section and confirm its full-catalog entry shows cached items even
-   when no favorites exist. In Live, check that France is available when the
-   bouquet provides it, that its quality button lists the alternate streams,
-   and that Toutes les chaînes retains the original provider order.
-2. Choose a category, then search for a known title from another category.
-   Confirm the filter is retained and use **Chercher partout** to find the
-   title while preserving the query.
-3. Choose a category or favorites after entering a query. Confirm the scope
-   label and count reflect that explicit filter. Edit the query and confirm
-   the filter remains selected. In Films and Séries, also check the language
-   picker when the provider exposes language labels.
-4. Check a query with different case, accents, punctuation, or word order; both
-   suggestions and results must use the same matching rules.
-5. Use `Effacer la recherche`. Confirm the query clears, the keyboard closes,
-   focus returns to search, and results restore the current menu selection.
-6. Switch to another section and back. Confirm the original selection and query
-   remain. Opening and returning from a series must still work without losing
-   the query.
-
-These checks do not require starting playback or changing Xtream credentials.
+1. From Home, use short Up to reach the heading and long Up to search everywhere.
+   Check results in Direct, Films and Séries and return to the originating surface.
+2. Open a shelf with more than eight titles. Search for a title beyond the visible
+   cards. Confirm that mixed shelves include movies and series. Expand to **Partout**
+   without retyping, open a result and return to its original position.
+3. Set a category and a filter in Films or Séries. Compare **Filtrés**, **Rubrique**
+   and **Partout**. Check accents, case, punctuation, word order and a typo.
+4. Open Guide TV from Home, set a filter, hold Up and close search. Verify the
+   programme cell is restored and Back returns to Home. Repeat from Direct and
+   check that Back returns to the channel grid.
+5. Check the player's favorite and search buttons. Close search without changing
+   channels, then select another channel. Verify only one stream is audible.
 
 ## Series Viewing Validation
 

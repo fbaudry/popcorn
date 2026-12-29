@@ -7,6 +7,7 @@ import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.live.isSectionLabel
 import com.popcorn.live.ui.navigation.AppSection
+import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.UserLibraryRepository
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +94,13 @@ internal fun HomeMedia.mosaic(visit: Int, ticket: HomeCard.Title?): List<HomeCar
     return List(minOf(counts[visit % counts.size], pool.size)) { pool[(visit * 3 + it) % pool.size] }
 }
 
-internal data class HomeShelf(val title: String, val cards: List<HomeCard>)
+internal data class HomeShelf(
+    val title: String,
+    val cards: List<HomeCard>,
+    val section: AppSection = AppSection.Home,
+    val menu: String = CatalogMenuIds.ALL,
+    val mood: Mood = Mood.Any,
+)
 
 internal fun homeShelves(
     discover: Boolean,
@@ -102,8 +109,18 @@ internal fun homeShelves(
     mood: Mood,
     pair: Pair<Mood, Mood>?,
 ): List<HomeShelf> = buildList {
-    fun shelf(title: String, cards: List<HomeCard>, section: AppSection) {
-        if (cards.isNotEmpty()) add(HomeShelf(title, cards.take(8) + HomeCard.More(section)))
+    fun shelf(
+        title: String,
+        cards: List<HomeCard>,
+        section: AppSection,
+        mixed: Boolean = false,
+        menu: String = CatalogMenuIds.ALL,
+        genre: Mood = Mood.Any,
+    ) {
+        if (cards.isNotEmpty()) add(HomeShelf(
+            title, cards.take(8) + HomeCard.More(section),
+            if (mixed) AppSection.Home else section, menu, genre,
+        ))
     }
     if (discover) {
         val choices = media.movies.ifEmpty { media.series }
@@ -116,20 +133,20 @@ internal fun homeShelves(
         }
         if (picks.isNotEmpty()) shelf(title, listOf(HomeCard.Pairing) + picks, picks.first().section)
         val matching = media.mixed.filter { mood.matches(it.item) }
-        shelf(if (mood == Mood.Any) "À découvrir" else mood.label, matching, matching.firstOrNull()?.section ?: AppSection.Movies)
+        shelf(if (mood == Mood.Any) "À découvrir" else mood.label, matching, matching.firstOrNull()?.section ?: AppSection.Movies, mixed = true, genre = mood)
         for (genre in Mood.entries.filter { it != Mood.Any && it != mood }) {
             val titles = media.mixed.filter { genre.matches(it.item) }
-            shelf(genre.label, titles, titles.firstOrNull()?.section ?: AppSection.Movies)
+            shelf(genre.label, titles, titles.firstOrNull()?.section ?: AppSection.Movies, mixed = true, genre = genre)
         }
     } else {
         val resumes = previous.filterIsInstance<HomeCard.Resume>()
         val firstMovie = resumes.firstOrNull()?.progress?.kind == LibraryItemKind.Movies
-        shelf("Reprendre", resumes, if (firstMovie) AppSection.Movies else AppSection.Series)
-        shelf("À l’affiche", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies)
+        shelf("Reprendre", resumes, if (firstMovie) AppSection.Movies else AppSection.Series, mixed = true, menu = CatalogMenuIds.RESUME)
+        shelf("À l’affiche", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies, mixed = true)
     }
     shelf("Films à découvrir", media.movies, AppSection.Movies)
     shelf("Séries du moment", media.series, AppSection.Series)
-    shelf("Ma liste", media.favorites, media.favorites.firstOrNull()?.section ?: AppSection.Movies)
+    shelf("Ma liste", media.favorites, media.favorites.firstOrNull()?.section ?: AppSection.Movies, mixed = true, menu = CatalogMenuIds.FAVORITES)
     shelf("Sport à la une", previous.filterIsInstance<HomeCard.Channel>().filter { it.sport != null }, AppSection.Live)
     add(HomeShelf("Catalogues", listOf(HomeCard.More(AppSection.Movies), HomeCard.More(AppSection.Series), HomeCard.Browse)))
 }

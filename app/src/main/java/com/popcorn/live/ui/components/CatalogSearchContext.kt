@@ -47,10 +47,12 @@ internal sealed interface ContextualSearchMatch {
     }
 }
 
-internal fun Flow<SearchCatalogResult<MediaItem>>.mediaSearchMatches(): Flow<SearchCatalogResult<ContextualSearchMatch>> =
-    map { results ->
-        SearchCatalogResult(results.items.map(ContextualSearchMatch::Media), results.isApproximate, readFailed = results.readFailed)
-    }
+internal fun Flow<SearchCatalogResult<MediaItem>>.mediaSearchMatches(
+    matches: ((MediaItem) -> Boolean)? = null,
+): Flow<SearchCatalogResult<ContextualSearchMatch>> = map { results ->
+    val items = if (matches == null) results.items else results.items.filter(matches)
+    SearchCatalogResult(items.map(ContextualSearchMatch::Media), results.isApproximate, readFailed = results.readFailed)
+}
 
 internal fun Flow<SearchCatalogResult<LiveChannel>>.liveSearchMatches(
     text: String,

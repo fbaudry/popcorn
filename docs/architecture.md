@@ -24,15 +24,17 @@ and artwork loading can continue in the background.
 
 `PopcornAppContent` switches between four sections:
 
-- Accueil: `HomeScreen`, with the profile's resumes and last channel.
-- Direct: `LiveViewModel`, `LiveScreen` and `LiveGuideScreen`.
+- [Accueil](home-mosaic.md) uses `HomeScreen` to combine bounded media previews,
+  the profile’s library, recently watched stations and the current programme.
+- [Direct](live-navigation.md) uses `LiveViewModel`, `LiveScreen` and `LiveGuideScreen`.
+  Back from the guide follows its entry point, either Accueil or the channel grid.
 - Movies: `MoviesViewModel`, `MovieDetailsViewModel`, and `MediaScreen`.
 - Series: `SeriesViewModel` plus `MediaScreen` with details and episodes.
 
 `PlaybackViewModel` owns the selected playback item. When it has a value, `MainActivity` renders `PlayerScreen` full-screen instead of a catalog screen.
 
-Movie and series ViewModels are created on first entering their section. This avoids
-constructing those screen ViewModels during startup.
+Movie and series catalogs open on demand when entering a section or searching
+across sections. The Home mosaic reads small projections directly from Room.
 `rememberSaveableStateHolder` retains the catalog and side-menu state while
 details or playback replace it. Films and Séries restore their return target.
 Live focuses the first playable channel on entry. When opening fullscreen
@@ -233,7 +235,10 @@ Settings opens account editing and the device-wide live preview mode.
 After navigation input, a directly focused Live tile can start one preview player
 after three seconds. The first video frame animates from that tile to a 16:9
 overlay in the upper-right of the catalog. The grid keeps its layout and focus.
-The preview plays with sound by default.
+The grid preview plays with sound by default. Accueil uses the same preview
+component with muted sound behind the mosaic, unless previews are disabled.
+It releases that player when leaving the page, opening search or settings,
+or losing the foreground. Selecting the previewed channel promotes the player.
 Settings can mute the preview or disable it. OK on a channel whose preview has
 started animates the bounds of the same video surface. The surface stays
 attached to the prepared Media3 player with its existing stream and buffer.
@@ -247,15 +252,18 @@ Movies can resume directly. Series open details with the continuing episode
 ready so playback retains the series queue. The existing Resume menu shows the
 full list.
 
-Search opens full-screen from the magnifying glass. The shared Compose keyboard
-updates results within the active category and language. The magnifying glass
-in Accueil opens Direct search. Expanding the scope preserves the typed text
-and the source catalog filters. A Direct result plays the channel and a VOD
-result opens its details. Back restores the result and scroll position, then
-the magnifying glass. Returning to the sidebar from a grid expands the rail, moves the
-catalog to the right, and focuses the selected entry, scrolling it into view
-when needed. The catalog uses the width of the collapsed layout in both states
-and is clipped at the viewport edge.
+The magnifying glass and a long Up press open [contextual search](catalogue-filters.md).
+The mosaic starts in **Partout**. A shelf searches its full section or library
+list, including both movies and series for mixed shelves. The guide starts in
+the current TV category. Each screen handles the shortcut once so a short Up
+still moves focus. During playback Up remains a playback command. The live
+player’s own search button parks playback and closing search restores it,
+unless a new channel was selected.
+
+`CatalogSearchHost` preserves the query while changing scope. A channel result
+starts live playback. A movie or series result opens its details. Back
+restores the search result and then the original screen. Mixed results are
+ranked by match position and deduplicated by content type and ID.
 
 `CatalogSearchQuery` applies the same local matching to items and suggestions:
 case, accents, punctuation, and query word order are ignored, and every query

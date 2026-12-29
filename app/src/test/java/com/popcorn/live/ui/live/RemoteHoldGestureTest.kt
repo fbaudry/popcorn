@@ -30,9 +30,25 @@ class RemoteHoldGestureTest {
         hold.down { actions += "longue" }
         advanceTimeBy(500L)
         runCurrent()
+        hold.longPress { actions += "répétée" }
         hold.down { actions += "répétée" }
         hold.up(cancelled = false, onShortPress = { actions += "courte" }, onLongPress = { actions += "longue" })
         advanceTimeBy(500L)
+
+        assertEquals(listOf("longue"), actions)
+    }
+
+    @Test
+    fun markedRepeatConsumesThePressBeforeTheTimerRuns() = runTest {
+        val actions = mutableListOf<String>()
+        val hold = RemoteHoldGesture(this, 500L) { testScheduler.currentTime }
+
+        hold.down { actions += "minuterie" }
+        hold.longPress { actions += "longue" }
+        hold.longPress { actions += "répétée" }
+        assertEquals(listOf("longue"), actions)
+        hold.up(cancelled = false, onShortPress = { actions += "courte" }, onLongPress = { actions += "relâchée" })
+        advanceTimeBy(600L)
 
         assertEquals(listOf("longue"), actions)
     }
@@ -46,6 +62,7 @@ class RemoteHoldGestureTest {
         hold.up(cancelled = true, onShortPress = { actions += "courte" }, onLongPress = { actions += "longue" })
         hold.down { actions += "longue" }
         hold.cancel()
+        hold.longPress { actions += "répétée" }
         hold.up(cancelled = false, onShortPress = { actions += "courte" }, onLongPress = { actions += "longue" })
         advanceTimeBy(500L)
 

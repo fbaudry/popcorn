@@ -47,6 +47,7 @@ import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.sports.SportsPoster
 import com.popcorn.live.ui.components.LocalCatalogSearch
+import com.popcorn.live.ui.components.catalogSearchShortcut
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.profile.LocalCatalogProfile
@@ -75,6 +76,8 @@ internal fun HomeScreen(
     onPlayChannel: (LiveChannel) -> Unit,
     onResume: (PlaybackProgress) -> Unit,
     onDetails: (MediaItem) -> Unit,
+    onShelfSearch: ((HomeShelf) -> Unit)? = null,
+    onBrowseShelf: (HomeShelf, AppSection) -> Unit = { _, section -> onSectionSelected(section) },
 ) {
     val page = LocalCatalogPage.current
     val profile = LocalCatalogProfile.current
@@ -168,7 +171,13 @@ internal fun HomeScreen(
             choosing = false
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val shelf = shelves[row.coerceIn(shelves.indices)]
+    val searchShelf: (() -> Unit)? = if (open && onShelfSearch != null) {
+        { onShelfSearch(shelf) }
+    } else null
+    BoxWithConstraints(Modifier.fillMaxSize().catalogSearchShortcut(
+        enabled = visible && startup == null && !choosing, onOpen = searchShelf,
+    )) {
         val inset = maxWidth * .0435f
         val height = maxHeight
         Box(Modifier.fillMaxSize().then(page.backdrop)) {
@@ -183,7 +192,7 @@ internal fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(height * .025f),
         ) {
             HomeHeader(
-                now, startup, targetModifier, onOpenSettings,
+                now, startup, targetModifier, onOpenSettings, searchShelf,
                 Modifier.fillMaxWidth().height(height * .078f).focusProperties { canFocus = !open }.onArrow(::move),
             )
             AnimatedContent(
@@ -205,7 +214,7 @@ internal fun HomeScreen(
                             HomeCard.Pairing -> choosing = true
                             is HomeCard.Resume -> onResume(card.progress)
                             is HomeCard.Channel -> onPlayChannel(card.channel)
-                            is HomeCard.More -> onSectionSelected(card.section)
+                            is HomeCard.More -> onBrowseShelf(shelf, card.section)
                             is HomeCard.Title -> onDetails(card.item)
                             HomeCard.Browse -> onSectionSelected(AppSection.Live)
                         }

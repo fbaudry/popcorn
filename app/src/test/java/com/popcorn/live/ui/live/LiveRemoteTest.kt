@@ -109,6 +109,7 @@ class LiveRemoteTest {
         var state by mutableStateOf(LiveUiState(visibleChannels = channels, allChannels = channels))
         var openGuide by mutableStateOf(true)
         val searches = mutableListOf<String>()
+        val sections = mutableListOf<AppSection>()
         val favorites = mutableListOf<Int>()
         val played = mutableListOf<Int>()
         fun press(key: Int, held: Boolean = false) {
@@ -122,7 +123,7 @@ class LiveRemoteTest {
                 PopcornTheme {
                     LiveScreen(
                         state, emptyList(), visible = true, selectedSection = AppSection.Live,
-                        onSectionSelected = {}, onOpenSettings = {},
+                        onSectionSelected = { sections += it }, onOpenSettings = {},
                         onSearchChanged = {}, onSearchEverywhere = {},
                         onMenuItemSelected = { id ->
                             state = state.copy(selectedMenuItemId = id,
@@ -156,11 +157,22 @@ class LiveRemoteTest {
             assertEquals(emptyList<String>(), searches)
             press(KeyEvent.KEYCODE_DPAD_UP, held = true)
             assertEquals(listOf(CatalogMenuIds.FAVORITES), searches)
+            searches.clear()
+            // Older remotes can report a long press before the local timeout elapses.
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+            activity.dispatchKeyEvent(down)
+            activity.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime, 1, KeyEvent.FLAG_LONG_PRESS))
+            activity.dispatchKeyEvent(KeyEvent.changeTimeRepeat(down, down.eventTime, 2, KeyEvent.FLAG_LONG_PRESS))
+            activity.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+            looper.idleFor(Duration.ofMillis(650))
+            assertEquals(listOf(CatalogMenuIds.FAVORITES), searches)
             press(KeyEvent.KEYCODE_DPAD_LEFT)
             assertEquals(CatalogMenuIds.ALL, state.selectedMenuItemId)
             press(KeyEvent.KEYCODE_DPAD_DOWN)
             press(KeyEvent.KEYCODE_DPAD_CENTER)
             assertEquals(listOf(1), played)
+            activity.onBackPressedDispatcher.onBackPressed()
+            assertEquals(listOf(AppSection.Home), sections)
         } finally {
             controller.pause().stop().destroy()
             looper.idleFor(Duration.ofMillis(200))

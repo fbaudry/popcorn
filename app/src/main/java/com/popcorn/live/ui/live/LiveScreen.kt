@@ -90,6 +90,8 @@ import com.popcorn.live.sports.SportsPoster
 import com.popcorn.live.ui.components.CatalogTopBar
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.TvActionButton
+import com.popcorn.live.ui.components.catalogSearchShortcut
+import com.popcorn.live.ui.components.CatalogSearchShortcutHint
 import com.popcorn.live.ui.home.CinemaPanorama
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
@@ -131,15 +133,22 @@ internal fun LiveScreen(
     onGuideSearch: ((menuId: String, label: String) -> Unit)? = null,
 ) {
     var guideOpen by rememberSaveable { mutableStateOf(false) }
+    var guideFromHome by rememberSaveable { mutableStateOf(false) }
+    val closeGuide: () -> Unit = {
+        guideOpen = false
+        if (guideFromHome) onSectionSelected(AppSection.Home)
+        guideFromHome = false
+    }
     val surfaces = rememberSaveableStateHolder()
     LaunchedEffect(visible, openGuideRequested) {
         if (visible && openGuideRequested) {
+            guideFromHome = true
             guideOpen = true
             onGuideRequestConsumed()
         }
     }
-    if (guideOpen) {
-        BackHandler(visible) { guideOpen = false }
+    if (guideOpen || openGuideRequested) {
+        BackHandler(visible, onBack = closeGuide)
         surfaces.SaveableStateProvider("guide") {
             LiveGuideScreen(
                 state = state,
@@ -149,7 +158,7 @@ internal fun LiveScreen(
                 onLoadWindow = onLoadProgrammeWindow,
                 onChannelSelected = onChannelSelected,
                 onFavoriteToggled = onFavoriteToggled,
-                onBack = { guideOpen = false },
+                onBack = closeGuide,
                 onSearch = onGuideSearch,
             )
         }
@@ -330,6 +339,7 @@ private fun LiveChannelGrid(
     }
     Column(
         modifier = Modifier.fillMaxSize()
+            .catalogSearchShortcut(enabled = visible)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     // A long OK can send another key-down while Room is updating the list.
@@ -354,7 +364,11 @@ private fun LiveChannelGrid(
                 } else false
             },
         )
-        Row(Modifier.fillMaxWidth().then(page.controls), horizontalArrangement = Arrangement.Start) {
+        Row(
+            Modifier.fillMaxWidth().then(page.controls),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             LiveGuideAction(
                 "Guide TV", onOpenGuide,
                 Modifier.focusRequester(guideButton).focusProperties { up = activeTab }
@@ -364,6 +378,7 @@ private fun LiveChannelGrid(
                         true
                     },
             )
+            CatalogSearchShortcutHint()
         }
         Column(Modifier.weight(1f).then(page.controls)) {
             val status = when {

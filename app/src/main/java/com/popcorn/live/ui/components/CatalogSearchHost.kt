@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.ui.live.LiveUiState
 import com.popcorn.live.ui.live.LiveViewModel
 import com.popcorn.live.ui.live.programmeTimeRange
@@ -37,6 +38,8 @@ internal fun CatalogSearchHost(
     onScopeSelected: (ContextualSearchScope) -> Unit,
     onItemSelected: (ContextualSearchMatch) -> Unit,
     onBack: () -> Unit,
+    mediaShelf: Boolean = false,
+    shelfMatches: ((MediaItem) -> Boolean)? = null,
 ) {
     val moviesState by movies.uiState.collectAsStateWithLifecycle()
     val seriesState by series.uiState.collectAsStateWithLifecycle()
@@ -62,7 +65,7 @@ internal fun CatalogSearchHost(
     val filteredIds = originState?.browseFilteredIds.takeUnless { originMenu == CatalogMenuIds.RESUME || !filtered }
     val liveFailed = liveState.blockingError != null && !liveState.isRefreshing
     val sources = remember(
-        query, originKind, originMenu, originLanguage, filtered, filteredIds, liveFailed,
+        query, originKind, originMenu, originLanguage, filtered, filteredIds, liveFailed, mediaShelf, shelfMatches,
         programmes, liveState.favoriteChannelIds, liveViewModel, movies, series,
     ) {
         val live = liveViewModel.searchResults(query, CatalogMenuIds.ALL)
@@ -78,6 +81,11 @@ internal fun CatalogSearchHost(
                     put(ContextualSearchScope.Filtered, mergeContextualSearchResults(query, listOf(matches.mediaSearchMatches())))
                 }
                 put(ContextualSearchScope.Section, mergeContextualSearchResults(query, listOf(section)))
+            } else if (mediaShelf) {
+                val section = listOf(movies, series).map { source ->
+                    source.contextualSearchResults(query, originMenu).mediaSearchMatches(shelfMatches)
+                }
+                put(ContextualSearchScope.Section, mergeContextualSearchResults(query, section))
             } else if (originKind == CatalogSearchKind.Live) {
                 if (filtered) {
                     val categoryId = CatalogMenuIds.categoryId(originMenu)
@@ -147,8 +155,8 @@ internal fun CatalogSearchHost(
         onScopeSelected = onScopeSelected,
         onRetry = {
             if (scope == ContextualSearchScope.Everywhere || originKind == CatalogSearchKind.Live) liveViewModel.refresh()
-            if (scope == ContextualSearchScope.Everywhere || originKind == CatalogSearchKind.Movies) movies.refresh()
-            if (scope == ContextualSearchScope.Everywhere || originKind == CatalogSearchKind.Series) series.refresh()
+            if (mediaShelf || scope == ContextualSearchScope.Everywhere || originKind == CatalogSearchKind.Movies) movies.refresh()
+            if (mediaShelf || scope == ContextualSearchScope.Everywhere || originKind == CatalogSearchKind.Series) series.refresh()
         },
         onItemSelected = onItemSelected,
         onBack = onBack,

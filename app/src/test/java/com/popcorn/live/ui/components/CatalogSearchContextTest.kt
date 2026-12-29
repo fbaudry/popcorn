@@ -6,12 +6,15 @@ import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.SearchCatalogResult
+import com.popcorn.live.ui.home.Mood
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,6 +88,19 @@ class CatalogSearchContextTest {
         val afterTransition = programmeSearchEntries(listOf(station), guides, now = 150L)
         assertEquals(listOf(next, later), afterTransition.map { it.programme })
         assertEquals(matches.last().key, afterTransition.first().key)
+    }
+
+    @Test
+    fun mixedShelfIncludesTitlesBeyondTheEightCardsAndExcludesOtherGenres() = runTest {
+        val movies = (1..15).map { id ->
+            MediaItem(id, MediaKind.Movies, "Paris $id", "1", null, null, if (id == 15) "Comédie" else "Drame", null, null, null, id)
+        }
+        val series = movies.last().copy(kind = MediaKind.Series)
+        val results = listOf(movies, listOf(series)).map {
+            flowOf(SearchCatalogResult(it)).mediaSearchMatches(Mood.Laugh::matches).first()
+        }
+        val found = mergeContextualMatches("Paris", results)
+        assertEquals(listOf("movies:15", "series:15"), found.items.map { it.key })
     }
 
     private fun media(kind: MediaKind, name: String): ContextualSearchMatch =

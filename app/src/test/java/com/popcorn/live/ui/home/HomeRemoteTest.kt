@@ -55,6 +55,12 @@ class HomeRemoteTest {
             bitmap.recycle()
             settle()
         }
+        fun holdUp() {
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KEYCODE_DPAD_UP))
+            looper.idleFor(Duration.ofMillis(750))
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KEYCODE_DPAD_UP))
+            settle()
+        }
         fun press(vararg codes: Int) {
             for (code in codes) {
                 activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
@@ -73,6 +79,7 @@ class HomeRemoteTest {
                             onOpenGuide = { events += "guide" }, onSectionSelected = { events += it.name },
                             onOpenSettings = { events += "settings" }, onPlayChannel = { events += "live${it.streamId}" },
                             onResume = {}, onDetails = { events += "film${it.id}" },
+                            onShelfSearch = { events += "shelf/${it.title}" },
                         )
                     }
                 }
@@ -85,8 +92,18 @@ class HomeRemoteTest {
             assertEquals(listOf("live1", "film1", "live2"), events)
             press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_UP, KEYCODE_DPAD_CENTER)
             assertEquals(listOf("guide", "search"), events.takeLast(2))
-            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT)
+            holdUp()
+            assertEquals(2, events.count { it == "search" })
+            press(KEYCODE_DPAD_CENTER)
             draw()
+            holdUp()
+            assertEquals("shelf/À l’affiche", events.last())
+            press(KEYCODE_DPAD_DOWN)
+            draw()
+            holdUp()
+            assertEquals("shelf/Films à découvrir", events.last())
+            assertEquals(2, events.count { it.startsWith("shelf/") })
             press(KEYCODE_DPAD_CENTER)
             assertEquals("film1", events.last())
             repeat(8) { press(KEYCODE_DPAD_RIGHT) }
