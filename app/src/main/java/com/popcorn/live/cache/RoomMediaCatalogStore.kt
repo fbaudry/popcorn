@@ -6,12 +6,16 @@ import com.popcorn.live.catalog.MediaCatalogStore
 import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.MovieBrowseSnapshot
 import com.popcorn.live.catalog.MovieIndexBuilder
+import com.popcorn.live.catalog.MoviePage
 import com.popcorn.live.catalog.MoviePages
 import com.popcorn.live.catalog.MovieRevision
 import com.popcorn.live.catalog.MovieScope
 import com.popcorn.live.catalog.mediaCatalogOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -75,6 +79,69 @@ internal class RoomMediaCatalogStore(
         }
         val cards = database.movieCards(ids)
         return ids.mapNotNull(cards::get)
+    }
+
+    override suspend fun initialAlphabeticalPage(revision: Long): MoviePage? {
+        val metadata = dao.currentMetadata("movies") ?: return null
+        if (!metadata.hasMovieIndex || !metadata.hasProgrammeTitles || metadata.revision != revision) return null
+        return RoomMovieList(database, MovieScope(revision, groupEditions = true)).initialAlphabeticalPage()
+    }
+
+    override suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot? {
+        val metadata = dao.currentMetadata("movies") ?: return null
+        if (!metadata.hasMovieIndex || !metadata.hasProgrammeTitles || metadata.revision != scope.revision) return null
+        val sql = database.openHelper.readableDatabase
+        val context = currentCoroutineContext()
+        // The programme index is keyed by (kind, title, id). Read it once in key order.
+        // Joining this table by ID for every film would repeatedly scan the entire vocabulary.
+        val keys = HashMap<Int, String>()
+        sql.query("SELECT id, title FROM programme_titles WHERE kind = 'movies'").use { rows ->
+            while (rows.moveToNext()) {
+                context.ensureActive()
+                keys[rows.getInt(0)] = rows.getString(1)
+            }
+        }
+        val allowed = scope.language?.let { code ->
+            buildSet {
+                sql.query("SELECT id FROM movie_languages WHERE code = ?", arrayOf(code)).use { rows ->
+                    while (rows.moveToNext()) add(rows.getInt(0))
+                }
+            }
+        }
+        val items = ArrayList<MediaItem>()
+        val editions = mutableMapOf<Int, MutableList<Pair<Int, MediaItem>>>()
+        val query = """
+            SELECT t.*, m.groupId, m.editionRank
+            FROM movie_index m CROSS JOIN
+                (SELECT $TITLE_COLUMNS, $GENRE_COLUMN FROM media_items WHERE kind = 'movies') t ON t.id = m.id
+            ORDER BY m.position
+        """
+        sql.query(query).use { rows ->
+            while (rows.moveToNext()) {
+                context.ensureActive()
+                val id = rows.getInt(0)
+                val eligible = (scope.ids == null || id in scope.ids) &&
+                    (scope.category == null || scope.category == rows.getString(2)) && (allowed == null || id in allowed)
+                val grouped = scope.groupEditions && !rows.isNull(7)
+                if (!eligible && !grouped) continue
+                if (id !in keys) return null
+                val movie = MediaTitleRow(
+                    id, rows.getString(1), rows.getString(2), rows.getString(3),
+                    rows.getString(4), rows.getInt(5), rows.getString(6),
+                ).toDomain(MediaKind.Movies)
+                if (eligible) items.add(movie)
+                // A category may pick just one representative, but OK must still open every version.
+                if (grouped) editions.getOrPut(rows.getInt(7)) { mutableListOf() }.add(rows.getInt(8) to movie)
+            }
+        }
+        if (dao.currentMetadata("movies") != metadata) return null
+        val versions = buildMap {
+            for (entries in editions.values) {
+                val group = entries.sortedBy { it.first }.map { it.second }
+                for (movie in group) put(movie.id, group)
+            }
+        }
+        return MovieBrowseSnapshot(items, versions, keys)
     }
 
     override suspend fun open(scope: MovieScope) = RoomMovieList(database, scope).prepare()

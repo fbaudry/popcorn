@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.popcorn.live.ui.theme.PopcornMotion
+import androidx.compose.animation.core.CubicBezierEasing
+
+private val TileGlide = CubicBezierEasing(.2f, .8f, .23f, 1f)
 
 internal val CinemaGold = Color(0xFFFFE2A6)
 
@@ -25,7 +27,7 @@ internal fun Modifier.cinemaTileFocus(
     zoom: Float = 1.02f,
 ): Modifier {
     val progress = animateFloatAsState(
-        if (focused) 1f else 0f, tween(PopcornMotion.FOCUS_MILLIS, easing = PopcornMotion.Easing),
+        if (focused) 1f else 0f, tween(if (focused) 385 else 308, easing = TileGlide),
         label = "cinemaFocus",
     )
     return padding(inset).graphicsLayer {
@@ -34,10 +36,19 @@ internal fun Modifier.cinemaTileFocus(
     }.drawBehind {
         if (progress.value > 0f) {
             val edge = 2.dp.toPx()
-            val origin = Offset(-edge, -edge)
-            val bounds = Size(size.width + 2 * edge, size.height + 2 * edge)
-            drawRect(CinemaGold, origin, bounds, alpha = .2f * progress.value, style = Stroke(2 * edge))
-            drawRect(CinemaGold, origin, bounds, alpha = progress.value, style = Stroke(.75f * edge))
+            // Thin, square light falloff. No blur/render effect on Fire OS 6.
+            val ring = Color(0xFFFFF5D9)
+            fun rim(width: Float, opacity: Float) {
+                val outset = width / 2f
+                drawRect(
+                    ring, Offset(-outset, -outset), Size(size.width + width, size.height + width),
+                    alpha = opacity * progress.value, style = Stroke(width),
+                )
+            }
+            rim(edge * 5, .04f)
+            rim(edge * 3, .11f)
+            rim(edge * 1.8f, .24f)
+            rim(edge, 1f)
         }
     }
 }

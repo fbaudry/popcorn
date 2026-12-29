@@ -8,7 +8,9 @@ Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut r
 
 ## Depuis « Tout voir »
 
-La collection s’ouvre depuis la dernière tuile du rail avec une transition de 365 ms, désactivée si le système réduit les animations. Les filtres d’envie s’appliquent aux genres de l’ensemble du catalogue. Depuis un rail mixte, le bandeau permet de passer des films aux séries. « Ma liste » et « Reprendre » ouvrent leurs sélections respectives. Le détail des commandes figure dans [le guide du catalogue](catalogue-filters.md) et [le guide des fiches](cinema-navigation.md).
+La grille part des miniatures de « Tout voir ». Le déploiement dure 613 ms et le retour 467 ms à vitesse normale. La touche Retour et la remontée depuis les filtres retrouvent la carte d’origine. Une nouvelle pression pendant la transition inverse le mouvement depuis sa position courante. Le réglage système qui désactive les animations est respecté.
+
+Les sélections éditoriales et les reprises conservent leurs identifiants, leur ordre et leurs types. Les deux catalogues complets restent paginés. Consulter [la découverte et les durées](home-motion.md), [les filtres](catalogue-filters.md) et [les fiches](cinema-navigation.md).
 
 ## Données et limites
 

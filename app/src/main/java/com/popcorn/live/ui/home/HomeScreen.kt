@@ -1,14 +1,6 @@
 package com.popcorn.live.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,32 +11,47 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.sports.SportsPoster
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.catalogSearchShortcut
@@ -52,10 +59,10 @@ import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.navigation.LocalCatalogPage
 import com.popcorn.live.ui.profile.LocalCatalogProfile
 import com.popcorn.live.ui.startup.StartupTransition
-import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun HomeScreen(
@@ -78,6 +85,8 @@ internal fun HomeScreen(
     onDetails: (MediaItem) -> Unit,
     onShelfSearch: ((HomeShelf) -> Unit)? = null,
     onBrowseShelf: (HomeShelf, AppSection) -> Unit = { _, section -> onSectionSelected(section) },
+    onPreviewBounds: (Rect?) -> Unit = {},
+    loadTicketRuntime: (suspend (MediaItem) -> Long?)? = null,
 ) {
     val page = LocalCatalogPage.current
     val profile = LocalCatalogProfile.current
@@ -92,23 +101,36 @@ internal fun HomeScreen(
     var turn by rememberSaveable { mutableIntStateOf(0) }
     var revealed by rememberSaveable { mutableStateOf(false) }
     var rotations by rememberSaveable { mutableIntStateOf(0) }
-    val choices = remember(media, mood) { media.mixed.suggestions(mood) }
+    val profileId = profile?.profile?.id
+    var request by remember(profileId, media.movies, media.series) { mutableStateOf<HomeCard.Title?>(null) }
+    var runtimes by remember(profileId, media.movies, media.series) { mutableStateOf<Map<String, Long?>>(emptyMap()) }
+    LaunchedEffect(request, profileId) {
+        val wanted = request ?: return@LaunchedEffect
+        val load = loadTicketRuntime ?: return@LaunchedEffect
+        val duration = load(wanted.item)
+        runtimes = (runtimes.toList().takeLast(TICKET_CACHE_LIMIT - 1) + (wanted.key to duration)).toMap()
+        request = null
+    }
+    val timed = remember(media, runtimes, previous) { media.withTicketRuntimes(runtimes, previous) }
+    val choices = remember(timed, previous, mood) {
+        if (mood == Mood.Short) timed.underMinutes(MediaKind.Series, 30, previous)
+        else timed.mixed.suggestions(mood)
+    }
     val ticket = choices.getOrNull(turn % choices.size.coerceAtLeast(1))
-    val picks = remember(media, visit, rotations, ticket) { media.mosaic(visit + rotations, ticket) }
+    val picks = remember(media, visit, rotations, ticket?.key) { media.mosaic(visit + rotations, ticket) }
     val navigation = remember(channels.size, picks.size, profile != null) {
         HomeNavigation(channels.size, picks.size, profile != null)
     }
-    var target by rememberSaveable { mutableStateOf(HomeTarget.Broadcast) }
-    val selected = navigation.resolve(target)
-    var column by rememberSaveable { mutableIntStateOf(1) }
+    val target = rememberSaveable { mutableStateOf(HomeTarget.Broadcast) }
+    val pendingTarget = remember { mutableStateOf<HomeTarget?>(null) }
+    val column = rememberSaveable { mutableIntStateOf(1) }
     var open by rememberSaveable { mutableStateOf(false) }
-    val discover = column == 0
-    val shelves = remember(discover, media, previous, mood, first, second) {
-        val pair = first?.let { a -> second?.let { b -> a to b } }
-        homeShelves(discover, media, previous, mood, pair)
+    val discover = rememberSaveable(saver = HomePlaces.Saver) { HomePlaces() }
+    val cinema = rememberSaveable(saver = HomePlaces.Saver) { HomePlaces() }
+    val discoverShelves = remember(timed, previous, mood, first, second) {
+        homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } })
     }
-    var row by rememberSaveable { mutableIntStateOf(0) }
-    var cardKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val cinemaShelves = remember(media, previous) { homeShelves(false, media, previous, Mood.Any, null) }
     val requesters = remember { HomeTarget.entries.associateWith { FocusRequester() } }
     val targetModifier: TargetModifier = { id ->
         val external = when (id) {
@@ -119,97 +141,174 @@ internal fun HomeScreen(
         Modifier.focusRequester(requesters.getValue(id))
             .then(if (external != null && page.active) Modifier.focusRequester(external) else Modifier)
             .onFocusChanged {
-                if (it.isFocused) {
-                    target = id
-                    if (id !in navigation.tools) column = id.column
+                if (it.isFocused && !open && !choosing && pendingTarget.value == null) {
+                    target.value = id
+                    if (id !in navigation.tools) column.intValue = id.column
                 }
             }
     }
     fun enter(index: Int) {
-        if (index == 1) {
-            onOpenGuide()
-        } else {
-            column = index
-            row = 0
-            cardKey = null
+        if (index == 1) onOpenGuide()
+        else {
+            column.intValue = index
             open = true
         }
     }
     fun close() {
+        // Android may assign a temporary sibling while the old row becomes unfocusable.
+        pendingTarget.value = target.value
         open = false
         rotations++
     }
     fun move(dx: Int, dy: Int): Boolean {
-        val next = navigation.move(selected, dx, dy, column)
+        if (choosing || open) return false
+        val selected = navigation.resolve(target.value)
+        val next = navigation.move(selected, dx, dy, column.intValue)
         if (next == null) enter(selected.column) else requesters.getValue(next).requestFocus()
         return true
     }
-    val resumeReady = resumes != null || cardKey?.substringBefore('/') !in listOf("series", "movies")
-    LaunchedEffect(visible, search?.restoreFocus) {
-        if (visible && search?.restoreFocus == true) {
-            if (!open) target = HomeTarget.Search
+    // A real focus change already moved the native focus. Restore only after overlays or layout changes.
+    LaunchedEffect(visible, search?.restoreFocus, open, choosing, navigation) {
+        if (!visible || choosing) return@LaunchedEffect
+        if (search?.restoreFocus == true) {
+            if (!open) target.value = HomeTarget.Search
             search.onFocusRestored()
+        }
+        if (!open) {
+            withFrameNanos { }
+            val restore = navigation.resolve(pendingTarget.value ?: target.value)
+            pendingTarget.value = null
+            requesters.getValue(restore).requestFocus()
         }
     }
     BackHandler(enabled = visible && startup == null && !choosing && (open || channels.isNotEmpty())) {
         if (open) close() else channels.firstOrNull()?.let(onPlayChannel)
     }
-    if (choosing && visible) {
-        MoodPicker(open, { choosing = false }) { a, b ->
-            if (b == null) {
-                mood = a
-                turn = if (a == Mood.Any) turn + 1 else 0
-                revealed = false
-                target = HomeTarget.Ticket
-            } else {
-                first = a
-                second = b
-                row = 0
-                val pool = media.movies.ifEmpty { media.series }
-                cardKey = pool.suggestions(a, b).firstOrNull()?.key
-            }
-            choosing = false
-        }
+    BackHandler(enabled = choosing && !open && visible) {
+        pendingTarget.value = HomeTarget.Mood
+        choosing = false
     }
-    val shelf = shelves[row.coerceIn(shelves.indices)]
+    fun chooseMood(choice: Mood) {
+        if (mood != choice) discover.reset()
+        mood = choice
+        turn = if (choice == Mood.Any) turn + 1 else 0
+        request = null
+        revealed = false
+        pendingTarget.value = HomeTarget.Ticket
+        choosing = false
+    }
     val searchShelf: (() -> Unit)? = if (open && onShelfSearch != null) {
-        { onShelfSearch(shelf) }
+        {
+            val left = column.intValue == 0
+            val shelves = if (left) discoverShelves else cinemaShelves
+            onShelfSearch(shelves[(if (left) discover else cinema).row(shelves)])
+        }
     } else null
+    val travel = rememberHomeTravel(open)
+    val motion = rememberUpdatedState(onPreviewBounds)
+    val preview = visible && !open && channels.isNotEmpty()
+    val canWatch = videoReady && preview
     BoxWithConstraints(Modifier.fillMaxSize().catalogSearchShortcut(
         enabled = visible && startup == null && !choosing, onOpen = searchShelf,
     )) {
-        val inset = maxWidth * .0435f
-        val height = maxHeight
-        Box(Modifier.fillMaxSize().then(page.backdrop)) {
-            if (!videoReady) {
-                val artwork = guides[channels.firstOrNull()?.streamId]?.now(now)?.backdropUrl
-                CinemaPanorama(artwork, reducedMotion = false)
-            }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xB7070B15), Color(0x8F080A15), Color(0xFA050813)))))
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val bounds = remember(width, height) { homePreviewBounds(width, height) }
+        DisposableEffect(bounds, preview) {
+            if (preview) motion.value(bounds)
+            onDispose { if (preview) motion.value(null) }
         }
-        Column(
-            Modifier.fillMaxSize().then(page.controls).padding(horizontal = inset, vertical = height * .028f),
-            verticalArrangement = Arrangement.spacedBy(height * .025f),
-        ) {
-            HomeHeader(
-                now, startup, targetModifier, onOpenSettings, searchShelf,
-                Modifier.fillMaxWidth().height(height * .078f).focusProperties { canFocus = !open }.onArrow(::move),
-            )
-            AnimatedContent(
-                targetState = open,
-                transitionSpec = {
-                    val direction = if (targetState) 1 else -1
-                    val travel = tween<androidx.compose.ui.unit.IntOffset>(300, easing = PopcornMotion.Easing)
-                    (slideInVertically(travel) { it * direction / 2 } + fadeIn(tween(190))) togetherWith
-                        (slideOutVertically(travel) { -it * direction / 2 } + fadeOut(tween(170)))
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth().then(page.cards).then(startup?.cards ?: Modifier),
-                label = "Home shelves",
-            ) { expanded ->
-                if (expanded) {
-                    HomeShelves(
-                        shelves, visible && open && !choosing && resumeReady, row, { row = it }, cardKey, { cardKey = it }, ::close,
-                    ) { card ->
+        // The native mockup expresses controls in fractions of a 1280 × 720 TV canvas.
+        val density = Density(width.coerceAtLeast(1) / 1280f, LocalConfiguration.current.fontScale)
+        CompositionLocalProvider(LocalDensity provides density) {
+            // Four opaque bands keep the video surface visible without a full-screen stencil.
+            Box(Modifier.fillMaxSize().then(page.backdrop).drawBehind {
+                if (!canWatch) {
+                    drawRect(HomeShade)
+                } else {
+                    drawRect(HomeShade, size = Size(size.width, bounds.top))
+                    drawRect(HomeShade, Offset(0f, bounds.bottom), Size(size.width, size.height - bounds.bottom))
+                    drawRect(HomeShade, Offset(0f, bounds.top), Size(bounds.left, bounds.height))
+                    drawRect(HomeShade, Offset(bounds.right, bounds.top), Size(size.width - bounds.right, bounds.height))
+                }
+            })
+            Box(Modifier.fillMaxSize().then(page.controls)) {
+                HomeHeader(
+                    now, startup, targetModifier, onOpenSettings, searchShelf,
+                    Modifier.offset(y = 18.14.dp).padding(horizontal = HomeInset).fillMaxWidth().height(52.5.dp)
+                        .focusProperties { canFocus = !open }.onArrow(::move),
+                )
+                Box(Modifier.fillMaxSize().then(page.cards).then(startup?.cards ?: Modifier)) {
+                    Row(
+                        Modifier.offset(y = DeckTop).fillMaxWidth().height(DeckHeight).padding(horizontal = HomeInset)
+                            .then(travel.layer(HomeLayer.Decks)).then(inactiveHomeLayer(open)).onArrow(::move),
+                        horizontalArrangement = Arrangement.spacedBy(25.71.dp),
+                    ) {
+                        headings.forEachIndexed { index, id ->
+                            Column(
+                                Modifier.weight(if (index == 1) 35.6f else 30f).fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(
+                                    if (index == 1) 0.dp else if (index == 2 && picks.size == 3) 17.41.dp else HomeGap,
+                                ),
+                            ) {
+                                HomeHeading(id, targetModifier(id), target, column) { enter(index) }
+                                when (index) {
+                                    0 -> if (choosing && !open) {
+                                        MoodGrid(mood, ::chooseMood)
+                                    } else DiscoveryDeck(
+                                        ticket, revealed, mood, now, targetModifier,
+                                        onTicket = {
+                                            when {
+                                                ticket == null -> enter(0)
+                                                revealed && ticket is HomeCard.Title -> onDetails(ticket.item)
+                                                revealed && ticket is HomeCard.Resume -> onResume(ticket.progress)
+                                                else -> {
+                                                    revealed = true
+                                                    if (ticket is HomeCard.Title && ticket.runtime() == null &&
+                                                        ticket.key !in runtimes && loadTicketRuntime != null
+                                                    ) request = ticket
+                                                }
+                                            }
+                                        },
+                                        onChoose = { choosing = true },
+                                        onSwap = {
+                                            if (choices.size <= 1) enter(0)
+                                            else {
+                                                request = null
+                                                turn++
+                                                revealed = false
+                                                requesters.getValue(HomeTarget.Ticket).requestFocus()
+                                            }
+                                        },
+                                    )
+                                    1 -> GuideDeck(
+                                        channels, sourcesByStreamId, guides, now, target, canWatch, visible && !open,
+                                        startup, targetModifier, onPlayChannel,
+                                    ) { onSectionSelected(AppSection.Live) }
+                                    2 -> navigation.columns[2].forEachIndexed { y, cells ->
+                                        Row(
+                                            Modifier.fillMaxWidth().weight(if (picks.size == 3 && y == 0) 1.28f else 1f),
+                                            horizontalArrangement = Arrangement.spacedBy(if (picks.size == 3) 17.41.dp else HomeGap),
+                                        ) {
+                                            cells.forEachIndexed { x, cell ->
+                                                val card = picks.getOrNull(posters.indexOf(cell))
+                                                HomePoster(
+                                                    card ?: HomeCard.More(AppSection.Movies),
+                                                    targetModifier(cell).weight(1f).fillMaxHeight(),
+                                                    cells.size == 1,
+                                                    pivot = if (picks.size == 3 && y > 0) TransformOrigin(x.toFloat(), .5f) else TransformOrigin.Center,
+                                                ) { if (card != null) onDetails(card.item) else enter(2) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HomeSections(
+                        column, open, visible && !choosing, travel, discoverShelves, cinemaShelves,
+                        discover, cinema, channels, guides, now, ::close,
+                    ) { shelf, card ->
                         when (card) {
                             HomeCard.Pairing -> choosing = true
                             is HomeCard.Resume -> onResume(card.progress)
@@ -219,85 +318,113 @@ internal fun HomeScreen(
                             HomeCard.Browse -> onSectionSelected(AppSection.Live)
                         }
                     }
-                } else {
-                    LaunchedEffect(visible, selected, open, choosing) {
-                        if (visible && !open && !choosing) {
-                            withFrameNanos { }
-                            requesters.getValue(selected).requestFocus()
-                        }
-                    }
-                    Column(Modifier.fillMaxSize().onArrow(::move), verticalArrangement = Arrangement.spacedBy(height * .028f)) {
-                        Row(
-                            Modifier.fillMaxWidth().height(height * .60f),
-                            horizontalArrangement = Arrangement.spacedBy(inset * .42f),
-                        ) {
-                            headings.forEachIndexed { index, id ->
-                                Column(
-                                    Modifier.weight(if (index == 1) 35.4f else 30.3f).fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(13.dp),
-                                ) {
-                                    val title = listOf("À découvrir", "Guide TV", "Ciné & séries")[index]
-                                    Row(
-                                        targetModifier(id).fillMaxWidth().semantics { heading() }
-                                            .clickable(role = Role.Button) { enter(index) },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Copy(title, 26, Modifier.weight(1f, fill = false), if (id == selected) Honey else TextPrimary)
-                                        Copy("↓", 19, color = if (column == index) Honey else TextSecondary)
-                                    }
-                                    when (index) {
-                                        0 -> DiscoveryDeck(
-                                            ticket, revealed, mood, ticket?.let { mood.matches(it.item) } == true, targetModifier,
-                                            onTicket = {
-                                                if (ticket == null) enter(0)
-                                                else if (revealed) onDetails(ticket.item)
-                                                else revealed = true
-                                            },
-                                            onChoose = { choosing = true },
-                                            onSwap = {
-                                                if (choices.size <= 1) enter(0)
-                                                else {
-                                                    turn++
-                                                    revealed = false
-                                                    target = HomeTarget.Ticket
-                                                }
-                                            },
-                                        )
-                                        1 -> GuideDeck(
-                                            channels, sourcesByStreamId, guides, now, selected,
-                                            startup, targetModifier, onPlayChannel,
-                                        ) { onSectionSelected(AppSection.Live) }
-                                        2 -> navigation.columns[2].forEachIndexed { y, cells ->
-                                            Row(
-                                                Modifier.fillMaxWidth().weight(if (picks.size == 3 && y == 0) 1.28f else 1f),
-                                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                            ) {
-                                                cells.forEach { cell ->
-                                                    val card = picks.getOrNull(posters.indexOf(cell))
-                                                    HomePoster(
-                                                        card ?: HomeCard.More(AppSection.Movies),
-                                                        targetModifier(cell).weight(1f).fillMaxHeight(),
-                                                        cells.size == 1,
-                                                    ) { if (card != null) onDetails(card.item) else enter(2) }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        ShelfPeek(column == 1, shelves, channels, guides, now, Modifier.weight(1f).fillMaxWidth())
+                }
+                if (choosing && open && visible) {
+                    PairPicker(onDismiss = { choosing = false }) { a, b ->
+                        first = a
+                        second = b
+                        discover.selectDuoResult()
+                        choosing = false
                     }
                 }
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = HomeInset)
+                        .padding(bottom = 15.dp).then(startup?.information ?: Modifier),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Copy("↑ maintenu   Rechercher", 17, color = TextSecondary)
+                    Copy(if (open) "Retour   Accueil" else if (channels.isEmpty()) "Retour   Quitter" else "Retour   Plein écran", 17)
+                }
             }
-            Row(
-                Modifier.fillMaxWidth().then(startup?.information ?: Modifier),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Copy("↑ maintenu   Rechercher", 15, color = TextSecondary)
-                Copy(if (open) "Retour   Accueil" else if (channels.isEmpty()) "Retour   Quitter" else "Retour   Plein écran", 15)
-            }
+        }
+    }
+}
+
+private val HomeShade = Color(0xFF10131E)
+
+private fun inactiveHomeLayer(inactive: Boolean) =
+    if (inactive) Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { } else Modifier
+
+@Composable
+private fun HomeHeading(
+    id: HomeTarget,
+    modifier: Modifier,
+    selected: State<HomeTarget>,
+    column: MutableIntState,
+    onClick: () -> Unit,
+) {
+    val index = id.column
+    val title = when (index) {
+        0 -> "À découvrir"
+        1 -> "Guide TV"
+        else -> "Ciné & séries"
+    }
+    Row(
+        modifier.fillMaxWidth().height(if (index == 1) 49.54.dp else 36.74.dp).semantics { heading() }
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Copy(title, 30, Modifier.weight(1f, fill = false), if (id == selected.value) Honey else TextPrimary)
+        Copy("⌄", 26, color = if (column.intValue == index) Honey else TextSecondary)
+    }
+}
+
+@Composable
+private fun HomeSections(
+    column: MutableIntState,
+    open: Boolean,
+    visible: Boolean,
+    travel: HomeTravel,
+    discoverShelves: List<HomeShelf>,
+    cinemaShelves: List<HomeShelf>,
+    discover: HomePlaces,
+    cinema: HomePlaces,
+    channels: List<LiveChannel>,
+    guides: Map<Int, LiveProgrammeGuide>,
+    now: Long,
+    onBack: () -> Unit,
+    onClick: (HomeShelf, HomeCard) -> Unit,
+) {
+    val side = column.intValue
+    // Keep the guide and one side preview attached. A horizontal return then swaps only
+    // drawing, without disposing the image painters or laying out both programmes again.
+    var lastSide by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(side, visible, discoverShelves.size > 1) {
+        if (!visible) return@LaunchedEffect
+        if (side != 1) lastSide = side
+        else if (lastSide < 0 && discoverShelves.size > 1) {
+            delay(600)
+            lastSide = 0
+        }
+    }
+    val peek = if (side == 1) lastSide else side
+    Box(
+        Modifier.offset(y = PeekTop).fillMaxWidth().height(134.dp).padding(horizontal = HomeInset)
+            .then(travel.layer(HomeLayer.Peek)),
+    ) {
+        GuidePeek(channels, guides, now, shown = side == 1)
+        if (peek >= 0) ShelfPeek(
+            if (peek == 0) discoverShelves else cinemaShelves,
+            if (peek == 0) discover else cinema,
+            shown = side != 1,
+            open = open,
+        )
+    }
+    // Keep the last strip attached for the return. A quick pass over a column loads no new row.
+    var prepared by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(side, open, visible) {
+        if (!visible || side == 1) return@LaunchedEffect
+        if (!open) delay(240)
+        prepared = side
+    }
+    val mounted = if (open) side else prepared
+    if (mounted >= 0) {
+        Box(Modifier.fillMaxSize().then(inactiveHomeLayer(!open))) {
+            HomeShelves(
+                if (mounted == 0) discoverShelves else cinemaShelves,
+                if (mounted == 0) discover else cinema,
+                visible && open, travel, onBack, onClick,
+            )
         }
     }
 }

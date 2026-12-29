@@ -20,7 +20,7 @@ internal const val TITLE_COLUMNS = """
     sortOrder
 """
 
-private const val GENRE_COLUMN = "CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre"
+internal const val GENRE_COLUMN = "CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre"
 
 private const val CARD_COLUMNS = """
     $TITLE_COLUMNS,

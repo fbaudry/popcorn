@@ -1,22 +1,9 @@
 package com.popcorn.live.ui.media
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Add
@@ -24,50 +11,25 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MovieDetails
+import com.popcorn.live.ui.components.CatalogSearchKind
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.components.CinemaGold
-import com.popcorn.live.ui.components.cinemaTileFocus
-import com.popcorn.live.ui.theme.FocusText
-import com.popcorn.live.ui.theme.PopcornMotion
-import com.popcorn.live.ui.theme.TextPrimary
-import com.popcorn.live.ui.theme.TextSecondary
+import com.popcorn.live.ui.navigation.catalogReleaseYear
 import com.popcorn.live.user.PlaybackProgress
 
 @Composable
@@ -91,15 +53,13 @@ internal fun MovieDetailsScreen(
     onOpenVersions: () -> Unit = {},
     showVersions: Boolean = false,
     onCloseVersions: () -> Unit = {},
+    related: List<MediaItem> = emptyList(),
+    onRelated: (MediaItem) -> Unit = {},
+    returningToRelatedId: Int? = null,
     loadFocusDetails: suspend (MediaItem) -> MediaFocusDetails?,
 ) {
-    val opening = remember(movie.id) { Animatable(if (posterOrigin == null) 1f else 0f) }
-    LaunchedEffect(opening) {
-        if (posterOrigin != null) {
-            opening.animateTo(1f, tween(PopcornMotion.MOVIE_OPEN_MILLIS, easing = CubicBezierEasing(.35f, .05f, .16f, 1f)))
-            onOpened()
-        }
-    }
+    // The full-size backdrop covers the grid immediately. Drop the hidden grid before animating.
+    LaunchedEffect(movie.id) { if (posterOrigin != null) onOpened() }
     val enriched = details?.takeIf { it.movie.id == movie.id }
     val display = enriched?.movie ?: movie
     val hasVersions = versions.any { it.id != movie.id }
@@ -107,245 +67,115 @@ internal fun MovieDetailsScreen(
     if (showVersions && versions.isNotEmpty()) {
         MovieVersionMenu(
             movie, versions, versionProgress, onChangeVersion,
-            onBack = {
-                returnToVersions = true
-                onCloseVersions()
-            },
-            selectedId = movie.id,
-            backdropUrl = enriched?.backdropUrl,
-            loadFocusDetails = loadFocusDetails,
+            onBack = { returnToVersions = true; onCloseVersions() },
+            selectedId = movie.id, backdropUrl = enriched?.backdropUrl, loadFocusDetails = loadFocusDetails,
         )
         return
     }
 
-    // The details title may have lost the edition tags of the selected catalogue entry.
     val releaseDate = display.releaseDate ?: movie.releaseDate
-    val presentation = mediaTitlePresentation(movie.name, releaseDate)
-    val labels = presentation.versionLabels.ifEmpty {
-        mediaTitlePresentation(display.name, releaseDate).versionLabels
-    }
+    val presentation = remember(movie.name, releaseDate) { mediaTitlePresentation(movie.name, releaseDate) }
     val title = if (releaseDate == null) presentation.movieTitleWithoutYear() else presentation.title
-    val version = listOfNotNull(
-        movieDubLabel(labels),
-        movieDeclaration(labels),
-    ).joinToString("  ·  ").ifEmpty { "Version non précisée" }
     val plot = (display.plot ?: movie.plot)?.takeIf(String::isNotBlank)
-    val hasSynopsis = plot != null || enriched?.cast != null || enriched?.director != null
     val resume = movie.movieResume(progress)
     val duration = movieRuntimeMillis(resume, enriched?.durationMillis)
     val metadata = listOfNotNull(
         catalogMetadataLabel(releaseDate ?: presentation.movieYear(), display.rating ?: movie.rating).takeIf(String::isNotBlank),
-        (display.genre ?: movie.genre)?.takeIf(String::isNotBlank),
         duration?.let(::movieTimeLabel),
-    ).joinToString("   ·   ")
-    var showSynopsis by remember(movie.id) { mutableStateOf(false) }
-    var returnToSynopsis by remember(movie.id) { mutableStateOf(false) }
+        (display.genre ?: movie.genre)?.takeIf(String::isNotBlank),
+        presentation.movieEditionLabel(),
+    ).joinToString("   •   ")
+    val story = error ?: plot ?: if (isLoading) "Chargement des détails…" else null
+    val play = remember { FocusRequester() }
+    val restart = remember { FocusRequester() }
+    val info = remember { FocusRequester() }
+    val editions = remember { FocusRequester() }
+    val covers = remember { FocusRequester() }
+    var showInfo by rememberSaveable(movie.id) { mutableStateOf(false) }
     var fromBeginning by rememberSaveable(movie.id) { mutableStateOf(false) }
-    val playFocus = remember { FocusRequester() }
-    val restartFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
-    val synopsisFocus = remember { FocusRequester() }
-    val versionsFocus = remember { FocusRequester() }
-    val listFocus = remember { FocusRequester() }
-    val favoriteScale = remember { Animatable(1f) }
-    var previousFavorite by remember { mutableStateOf(isFavorite) }
-    LaunchedEffect(isFavorite) {
-        if (previousFavorite == isFavorite) return@LaunchedEffect
-        previousFavorite = isFavorite
-        favoriteScale.snapTo(.62f)
-        favoriteScale.animateTo(1f, keyframes {
-            durationMillis = PopcornMotion.FAVORITE_MILLIS
-            1.15f at 155
-        })
+    val returning = related.indexOfFirst { it.id == returningToRelatedId }
+    val compact = LocalDensity.current.fontScale > 1.1f || (resume != null && (hasVersions || error != null))
+    BackHandler { if (showInfo) { showInfo = false; info.requestFocus() } else onBack() }
+    LaunchedEffect(movie.id) {
+        when {
+            returnToVersions && hasVersions -> editions
+            fromBeginning && resume != null -> restart
+            returning >= 0 -> covers
+            else -> play
+        }.requestFocus()
+        returnToVersions = false
+        fromBeginning = false
     }
-    fun closeSynopsis() {
-        showSynopsis = false
-        returnToSynopsis = true
-    }
-    BackHandler { if (showSynopsis) closeSynopsis() else onBack() }
     Box(Modifier.fillMaxSize()) {
-        // Crop the backdrop, never stretch the poster or move the focus targets.
-        Box(Modifier.fillMaxSize().graphicsLayer {
-            alpha = (opening.value * 4f).coerceAtMost(1f)
-        }.drawWithContent {
-            if (posterOrigin == null || opening.value >= 1f) {
-                drawContent()
-            } else {
-                val frame = lerp(posterOrigin, Rect(Offset.Zero, size), opening.value)
-                val zoom = maxOf(frame.width / size.width, frame.height / size.height)
-                clipRect(frame.left, frame.top, frame.right, frame.bottom) {
-                    translate(frame.right - size.width * zoom, frame.top) {
-                        scale(zoom, Offset.Zero) { this@drawWithContent.drawContent() }
-                    }
-                }
-            }
-        }) {
-            MediaBackdrop(enriched?.backdropUrl, display.posterUrl ?: movie.posterUrl)
-        }
-        if (showSynopsis) {
-            MediaSynopsis(title, plot, ::closeSynopsis, enriched?.director, enriched?.cast)
-            return@Box
-        }
-        // Late metadata and progress updates must never steal the remote's focus.
-        LaunchedEffect(movie.id) {
-            when {
-                returnToSynopsis && hasSynopsis -> synopsisFocus
-                returnToVersions && hasVersions -> versionsFocus
-                fromBeginning && resume != null -> restartFocus
-                else -> playFocus
-            }.requestFocus()
-            returnToSynopsis = false
-            returnToVersions = false
-            fromBeginning = false
-        }
-        Column(Modifier.fillMaxSize().padding(horizontal = 62.dp, vertical = 36.dp).graphicsLayer {
-            alpha = ((opening.value - .4f) / .6f).coerceIn(0f, 1f)
-            translationY = (1f - alpha) * 10.dp.toPx()
-        }) {
-            DetailHeader("FILM", onBack, Modifier.focusRequester(backFocus).focusProperties { down = playFocus })
-            Column(
-                Modifier.weight(1f).fillMaxWidth(.61f),
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-            ) {
-                DetailTitle(title, metadata)
-                val description = when {
-                    error != null -> error
-                    plot != null -> plot
-                    isLoading -> "Chargement des détails…"
-                    else -> null
-                }
-                if (description != null) {
-                    Text(
-                        description, color = TextPrimary, style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 23.sp, lineHeight = 31.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(.85f),
-                    )
-                }
-                Text(
-                    version, color = TextSecondary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (description == null && resume == null) {
-                    Text("Pistes audio à vérifier dans le lecteur.", color = TextSecondary, style = MaterialTheme.typography.bodyLarge)
-                }
-                if (resume != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
-                        if (duration != null) {
-                            MovieProgressLine(resume.copy(durationMillis = duration), Modifier.fillMaxWidth(.44f))
-                        }
-                        val position = movieTimeLabel(resume.positionMillis)
-                        Text(
-                            if (duration != null) "$position sur ${movieTimeLabel(duration)}" else "Reprise à $position",
-                            color = TextPrimary, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Normal,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            // Reserve the secondary row even while the full synopsis is still loading.
-            val firstColumn = if (LocalDensity.current.fontScale > 1.1f) 380.dp else 330.dp
-            val lowerLeft = if (hasVersions) versionsFocus else listFocus
-            Row {
+        DetailSurface(
+            CatalogSearchKind.Movies, title, metadata, story, enriched?.backdropUrl, display.posterUrl ?: movie.posterUrl,
+            play, covers.takeIf { related.isNotEmpty() },
+            actions = { lens ->
                 MovieAction(
                     when {
-                        resume != null -> "Reprendre à ${movieTimeLabel(resume.positionMillis)}"
+                        resume != null -> "Reprendre"
                         watched -> "Revoir"
-                        else -> "Lire"
+                        else -> "Regarder"
                     },
                     Icons.Rounded.PlayArrow, { onPlay(false) },
-                    Modifier.width(firstColumn).focusRequester(playFocus).focusProperties {
-                        up = backFocus
-                        down = lowerLeft
-                    },
-                    primary = true,
+                    Modifier.focusRequester(play).focusProperties { left = lens }, primary = true,
+                    progress = if (duration != null) resume?.copy(durationMillis = duration) else resume,
+                    compact = compact,
                 )
                 if (resume != null) {
-                    MovieAction(
-                        "Depuis le début", Icons.Rounded.Refresh,
-                        {
-                            fromBeginning = true
-                            onPlay(true)
-                        },
-                        Modifier.focusRequester(restartFocus).focusProperties {
-                            up = backFocus
-                            down = listFocus
-                        },
-                    )
-                }
-            }
-            Row {
-                if (hasVersions) {
-                    MovieAction(
-                        "Changer de version", Icons.AutoMirrored.Rounded.List, onOpenVersions,
-                        Modifier.width(firstColumn).focusRequester(versionsFocus).focusProperties { up = playFocus },
-                    )
+                    MovieAction("Depuis le début", Icons.Rounded.Refresh, {
+                        fromBeginning = true
+                        onPlay(true)
+                    }, Modifier.focusRequester(restart), compact = compact)
                 }
                 MovieAction(
-                    "Ma liste", if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add, onFavoriteToggled,
-                    Modifier.focusRequester(listFocus).focusProperties {
-                        up = if (hasVersions && resume != null) restartFocus else playFocus
-                    },
-                    description = if (isFavorite) "Retirer de ma liste" else "Ajouter à ma liste",
-                    iconModifier = Modifier.graphicsLayer {
-                        scaleX = favoriteScale.value
-                        scaleY = favoriteScale.value
-                        rotationZ = -18f * ((1f - scaleX) / .38f).coerceAtLeast(0f)
-                    },
+                    if (isFavorite) "Dans ma liste" else "Ma liste",
+                    if (isFavorite) Icons.Rounded.Check else Icons.Rounded.Add, onFavoriteToggled,
+                    description = if (isFavorite) "Retirer de ma liste" else "Ajouter à ma liste", compact = compact,
                 )
-            }
-            Row(Modifier.height(62.dp)) {
-                if (hasSynopsis) {
-                    MovieAction(
-                        "Synopsis et équipe", Icons.Rounded.Info, { showSynopsis = true },
-                        Modifier.width(firstColumn).focusRequester(synopsisFocus).focusProperties { up = lowerLeft },
-                    )
+                MovieAction("Détails", Icons.Rounded.Info, { showInfo = true }, Modifier.focusRequester(info), compact = compact)
+                if (hasVersions) {
+                    MovieAction("Versions", Icons.AutoMirrored.Rounded.List, onOpenVersions,
+                        Modifier.focusRequester(editions), compact = compact)
                 }
                 if (error != null) {
-                    MovieAction(
-                        "Réessayer", Icons.Rounded.Refresh,
-                        {
-                            playFocus.requestFocus()
-                            onRetry()
-                        },
-                    )
+                    MovieAction("Réessayer", Icons.Rounded.Refresh, { play.requestFocus(); onRetry() }, compact = compact)
                 }
+            },
+        ) {
+            if (related.isNotEmpty()) {
+                RelatedMovies(movie, related, returning.coerceAtLeast(0), covers, play, onRelated)
             }
+        }
+        if (showInfo) {
+            MediaSynopsis(title, plot, { showInfo = false; info.requestFocus() },
+                enriched?.director, enriched?.cast, metadata)
         }
     }
 }
 
 @Composable
-internal fun MovieAction(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    description: String = label,
-    iconModifier: Modifier = Modifier,
-    primary: Boolean = false,
+private fun RelatedMovies(
+    movie: MediaItem,
+    related: List<MediaItem>,
+    returning: Int,
+    covers: FocusRequester,
+    play: FocusRequester,
+    onRelated: (MediaItem) -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val ink = if (focused || primary) FocusText else TextPrimary
-    val surface = when {
-        focused -> CinemaGold
-        primary -> Color(0xFFE0E6EF)
-        else -> Color(0xF229303E)
-    }
-    Row(
-        modifier.height(62.dp).onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button, interactionSource = null, indication = null, onClick = onClick)
-            .semantics { contentDescription = description }
-            .cinemaTileFocus(focused, inset = 7.dp, zoom = 1.015f)
-            .background(surface).padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-    ) {
-        Icon(icon, null, iconModifier.size(24.dp), tint = ink)
-        Text(
-            label, Modifier.clearAndSetSemantics { }, color = ink,
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    var selected by remember { mutableIntStateOf(-1) }
+    val title = remember(movie, related) { relatedMoviesLabel(movie, related.first()) }
+    Column {
+        DetailRailHeading(title, detailCount(selected, related.size, "film"))
+        DetailRail(related.size, returning, covers, play,
+            onSelection = { index, focused -> selected = if (focused) index else -1 },
+            onOpen = { onRelated(related[it]) },
+        ) { index, focused, click ->
+            val item = related[index]
+            val presentation = remember(item) { mediaTitlePresentation(item.name, item.releaseDate) }
+            DetailCover(presentation.movieTitleWithoutYear(),
+                listOfNotNull(catalogReleaseYear(item.releaseDate) ?: presentation.movieYear(), item.genre)
+                    .joinToString(" · "), item.posterUrl, focused, click)
+        }
     }
 }

@@ -22,7 +22,7 @@ internal sealed interface HomeCard {
     val caption: String
     val image: String?
 
-    data class Title(val item: MediaItem) : HomeCard {
+    data class Title(val item: MediaItem, val durationMillis: Long? = null) : HomeCard {
         val section = if (item.kind == MediaKind.Movies) AppSection.Movies else AppSection.Series
         override val key = "${item.kind}/${item.id}"
         override val title = mediaTitlePresentation(item.name, item.releaseDate).title

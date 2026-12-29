@@ -1,43 +1,52 @@
 package com.popcorn.live.ui.home
 
 import android.view.KeyEvent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.font.FontWeight
+import com.popcorn.live.catalog.LiveProgramme
+import com.popcorn.live.ui.live.programmeClockLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgrammeGuide
-import com.popcorn.live.ui.live.programmeTimeRange
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextSecondary
@@ -53,52 +62,103 @@ internal fun Modifier.onArrow(move: (Int, Int) -> Boolean) = onPreviewKeyEvent {
     }
 }
 
+private val PeekShade = Brush.verticalGradient(
+    0f to Color.Transparent, .42f to Color(0x3010131E), 1f to Color(0xFF10131E),
+)
+
 @Composable
-internal fun ShelfPeek(
-    guide: Boolean,
-    shelves: List<HomeShelf>,
+private fun PeekFrame(
+    caption: String,
+    cue: String,
+    shown: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().clipToBounds().drawWithContent { if (shown) drawContent() }
+            .padding(top = 12.dp).clearAndSetSemantics { },
+        verticalArrangement = Arrangement.spacedBy(9.7.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(37.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Copy(caption, 24, Modifier.widthIn(max = 775.dp))
+            Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(.24f)))
+            Copy(cue, 17, color = Honey)
+        }
+        Box(Modifier.fillMaxSize()) {
+            content()
+            Box(Modifier.fillMaxSize().background(PeekShade))
+        }
+    }
+}
+
+@Composable
+internal fun GuidePeek(
     channels: List<LiveChannel>,
     guides: Map<Int, LiveProgrammeGuide>,
     now: Long,
-    modifier: Modifier,
+    shown: Boolean,
 ) {
-    val first = shelves.first()
-    val caption = if (guide) "Grille des programmes" else first.title
-    Column(modifier.clipToBounds().clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Copy(caption, 21, Modifier.weight(1f, fill = false))
-            Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(.24f)))
-            Copy(if (guide) "↓  Voir le guide" else "↓  Explorer les ${shelves.size} rubriques", 17, color = Honey)
-        }
-        Box(Modifier.fillMaxSize()) {
-            if (guide) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    channels.take(2).forEach { channel ->
-                        val programme = guides[channel.streamId]?.now(now)
-                        Row(
-                            Modifier.fillMaxWidth().background(TileBase).padding(horizontal = 12.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Copy(catalogDisplayTitle(channel.name), 16, Modifier.fillMaxWidth(.19f))
-                            if (programme != null) Copy(programmeTimeRange(programme), 15, color = TextSecondary)
-                            Copy(programme?.title ?: "Programme indisponible", 16)
-                        }
+    PeekFrame("Grille des programmes", "↓  Voir le guide", shown) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            channels.take(2).forEach { channel ->
+                val guide = guides[channel.streamId]
+                Row(Modifier.fillMaxWidth().height(35.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(.24f).fillMaxHeight().background(TileBase).padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Copy(catalogDisplayTitle(channel.name), 17)
                     }
-                    if (channels.isEmpty()) Copy("Voir les chaînes", 16)
+                    PeekProgramme(guide?.now(now), Modifier.weight(.40f), true)
+                    PeekProgramme(guide?.next(now), Modifier.weight(.36f), false)
                 }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    first.cards.take(5).forEach { card ->
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (card.image != null) Artwork(card.image)
-                            val door = card == HomeCard.Pairing || card is HomeCard.More
-                            val background = if (door) Gold else Shade
-                            Copy(card.title, 16, Modifier.fillMaxSize().background(background).padding(10.dp), if (door) FocusText else Color.White, 2)
-                        }
+            }
+            if (channels.isEmpty()) Copy("Voir les chaînes", 16)
+        }
+    }
+}
+
+@Composable
+private fun PeekProgramme(programme: LiveProgramme?, modifier: Modifier, current: Boolean) {
+    Row(
+        modifier.fillMaxHeight().background(if (current) Color(0xFF423938) else TileBase).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (programme != null) {
+            Copy(programmeClockLabel(programme.startAtMillis), 15, color = TextSecondary, weight = FontWeight.Medium)
+        }
+        Copy(programme?.title ?: "Programme indisponible", 17)
+    }
+}
+
+@Composable
+internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Boolean, open: Boolean) {
+    // The blurred bottom edge does not have to follow the cursor while browsing full rows.
+    val (first, left) = remember(shelves, places, open) {
+        val shelf = shelves[places.row(shelves)]
+        shelf to places.position(shelf).left
+    }
+    val noun = if (first.discover) "sélection" else "rubrique"
+    val count = if (shelves.size == 1) "1 $noun" else "les ${shelves.size} ${noun}s"
+    PeekFrame(first.title, "↓  Explorer $count", shown) {
+        Row(
+            Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start, unbounded = true)
+                .wrapContentHeight(Alignment.Top, unbounded = true).height(CardHeight),
+            horizontalArrangement = Arrangement.spacedBy(CardGap),
+        ) {
+            first.cards.drop(left).take(5).forEach { card ->
+                Box(Modifier.width(CardWidth).fillMaxHeight()) {
+                    when {
+                        card is HomeCard.More && first.doorwayCards.isNotEmpty() -> Doorway(first)
+                        card == HomeCard.Pairing || card is HomeCard.More ->
+                            Copy(card.title, 17, Modifier.fillMaxSize().background(Gold).padding(10.dp), FocusText, 2)
+                        card.image != null -> Artwork(card.image)
+                        else -> Copy(card.title, 16, Modifier.fillMaxSize().background(TileBase).padding(10.dp), Color.White, 2)
                     }
                 }
             }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE5050812)))))
         }
     }
 }
@@ -106,73 +166,104 @@ internal fun ShelfPeek(
 @Composable
 internal fun HomeShelves(
     shelves: List<HomeShelf>,
+    places: HomePlaces,
     visible: Boolean,
-    row: Int,
-    onRow: (Int) -> Unit,
-    selected: String?,
-    onSelect: (String) -> Unit,
+    travel: HomeTravel,
     onBack: () -> Unit,
-    onClick: (HomeCard) -> Unit,
+    onClick: (HomeShelf, HomeCard) -> Unit,
 ) {
-    val current = row.coerceIn(shelves.indices)
-    val cards = shelves[current].cards
-    var previousIndex by rememberSaveable { mutableIntStateOf(0) }
-    val column = homeFocusIndex(cards, selected, previousIndex)
-    Column(
-        Modifier.fillMaxSize().onArrow { dx, dy ->
-            if (dy < 0 && current == 0) {
-                onBack()
-            } else {
-                val next = (current + dy).coerceIn(shelves.indices)
-                val choices = shelves[next].cards
-                onRow(next)
-                onSelect(choices[(column + dx).coerceIn(choices.indices)].key)
-            }
-            true
-        },
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    val row = places.row(shelves)
+    val shelf = shelves[row]
+    val current = places.position(shelf)
+    val first = firstVisibleShelf(row, shelves.size)
+    val scroll = animateFloatAsState(first.toFloat(), tween(290, easing = HomeScroll), label = "Shelf row")
+    val targets = remember(shelves) { shelves.map { row -> row.cards.map { FocusRequester() } } }
+    LaunchedEffect(visible, targets, row, current.column) {
+        if (visible) targets[row][current.column].requestFocus()
+    }
+    Row(
+        Modifier.offset(y = 129.28.dp).fillMaxWidth().height(49.66.dp).padding(horizontal = HomeInset)
+            .then(travel.layer(HomeLayer.Banner)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Copy("↑  Accueil", 18, color = Honey)
-            Copy("${current + 1} / ${shelves.size}", 17, color = TextSecondary)
+        Copy(if (shelf.discover) "À découvrir" else "Ciné & séries", 46)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Copy(shelf.cards[current.column].title, 21)
         }
-        for (index in current..minOf(current + 1, shelves.lastIndex)) key(index) {
-            val shelf = shelves[index]
-            Copy(shelf.title, 25)
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                // Request focus inside the subcomposition, once the row has attached its buttons.
-                val focus = remember { FocusRequester() }
-                val active = visible && index == current
-                LaunchedEffect(active, column, cards[column].key) {
-                    if (active) {
-                        withFrameNanos { }
-                        focus.requestFocus()
-                    }
+        Copy("Rubrique ${(row + 1).toString().padStart(2, '0')} / ${shelves.size}", 18, color = TextSecondary)
+    }
+    Box(
+        Modifier.offset(y = ShelfTop).fillMaxWidth().height(RowStep * 2 + 20.dp)
+            .then(travel.layer(HomeLayer.Rows)).clipToBounds()
+            .onArrow { dx, dy ->
+                val from = places.row(shelves)
+                if (dy < 0 && from == 0) {
+                    onBack()
+                } else {
+                    val destination = shelves[(from + dy).coerceIn(shelves.indices)]
+                    places.select(destination, places.position(destination).column + dx)
                 }
-                val tileWidth = maxWidth * .226f
-                Row(
-                    Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                true
+            },
+    ) {
+        for (index in (first - 1).coerceAtLeast(0)..minOf(first + 1, shelves.lastIndex)) {
+            val item = shelves[index]
+            key(item.id) {
+                val opacity = animateFloatAsState(if (row == index) 1f else .72f, tween(190), label = "Active shelf")
+                Column(
+                    Modifier.fillMaxWidth().height(RowStep).graphicsLayer {
+                        translationY = (index - scroll.value) * RowStep.toPx()
+                        alpha = opacity.value
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }.focusProperties { canFocus = visible && index >= first },
                 ) {
-                    shelf.cards.forEachIndexed { x, card ->
-                        val selectedTile = index == current && x == column
-                        HomePoster(
-                            card,
-                            Modifier.width(tileWidth).fillMaxHeight()
-                                .then(if (selectedTile) Modifier.focusRequester(focus) else Modifier)
-                                .onFocusChanged {
-                                    if (it.isFocused) {
-                                        previousIndex = x
-                                        onRow(index)
-                                        onSelect(card.key)
-                                    }
-                                },
-                            wide = true,
-                        ) { onClick(card) }
+                    Row(
+                        Modifier.fillMaxWidth().height(StripTop).padding(start = HomeInset).then(travel.layer(HomeLayer.Labels)),
+                        horizontalArrangement = Arrangement.spacedBy(17.dp),
+                    ) {
+                        Copy(item.title, 24, Modifier.weight(1f, fill = false))
+                        if (item.collection.isNotEmpty()) Copy(quantity(item.collection.size), 17, color = TextSecondary)
                     }
+                    ShelfStrip(item, targets[index], places, onClick)
                 }
             }
         }
-        if (current == shelves.lastIndex) Box(Modifier.weight(1f).fillMaxWidth())
+    }
+}
+
+internal fun quantity(count: Int) = if (count == 1) "1 titre" else "$count titres"
+
+private class DoorCoordinates(var layout: LayoutCoordinates? = null)
+
+@Composable
+private fun ShelfStrip(
+    shelf: HomeShelf,
+    targets: List<FocusRequester>,
+    places: HomePlaces,
+    onClick: (HomeShelf, HomeCard) -> Unit,
+) {
+    val left by remember(shelf, places) { derivedStateOf { places.position(shelf).left } }
+    val scroll = animateFloatAsState(left.toFloat(), tween(290, easing = HomeScroll), label = "Shelf strip")
+    Row(
+        Modifier.fillMaxWidth().height(CardHeight).wrapContentWidth(Alignment.Start, unbounded = true)
+            .graphicsLayer { translationX = HomeInset.toPx() - scroll.value * (CardWidth + CardGap).toPx() },
+        horizontalArrangement = Arrangement.spacedBy(CardGap),
+    ) {
+        shelf.cards.forEachIndexed { x, card ->
+            // The position is sampled only on OK, including any interrupted translation.
+            val door = if (card is HomeCard.More) remember { DoorCoordinates() } else null
+            HomePoster(
+                card,
+                Modifier.width(CardWidth).fillMaxHeight().focusRequester(targets[x])
+                    .onFocusChanged { if (it.isFocused) places.select(shelf, x) }
+                    .then(if (door == null) Modifier else Modifier.onGloballyPositioned { door.layout = it }),
+                wide = true,
+                shelf = shelf,
+                paired = shelf.paired && x == 1,
+            ) {
+                val bounds = door?.layout?.takeIf { it.isAttached }?.boundsInWindow()
+                onClick(if (bounds == null) shelf else shelf.copy(origin = bounds), card)
+            }
+        }
     }
 }

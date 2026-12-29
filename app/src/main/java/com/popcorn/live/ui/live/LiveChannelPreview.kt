@@ -194,7 +194,7 @@ internal fun LiveChannelPreview(
             label = "Live video bounds",
             finishedListener = { if (fullscreen && it == viewport) onFullscreenReached() },
         )
-        val decoration = LivePreviewDecoration(request.destination, viewport, fullscreen)
+        val decoration = LivePreviewDecoration(if (request.title.isEmpty()) viewport else request.destination, viewport, fullscreen)
         // Keep one native surface throughout the transition so the decoder never loses its output.
         Box(
             Modifier.matchParentSize()
@@ -240,7 +240,7 @@ internal fun LiveChannelPreview(
         }
         val labelWidth = with(LocalDensity.current) { request.destination.width.toDp() }
         AnimatedVisibility(
-            visible = showVideo && !fullscreen,
+            visible = showVideo && !fullscreen && request.title.isNotEmpty(),
             enter = EnterTransition.None,
             exit = fadeOut(tween(120)),
             modifier = Modifier.width(labelWidth).graphicsLayer {

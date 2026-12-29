@@ -59,7 +59,7 @@ class CatalogSearchContextTest {
         val movie = media(MediaKind.Movies, "Ciné film")
         val series = media(MediaKind.Series, "Ciné série")
         val movies = MutableStateFlow(SearchCatalogResult<ContextualSearchMatch>(emptyList(), readFailed = true))
-        val sources = listOf(live, movies, flowOf(SearchCatalogResult(listOf(series))))
+        val sources = listOf(live, movies, flowOf(SearchCatalogResult<ContextualSearchMatch>(listOf(series))))
         val (partial, complete) = withTimeout(5_000) {
             mergeContextualSearchResults("cin", sources).onEach {
                 movies.value = SearchCatalogResult(listOf(movie))
@@ -91,6 +91,21 @@ class CatalogSearchContextTest {
     }
 
     @Test
+    fun mixedFilteredShelfIntersectsTheSourceByKindAndId() = runTest {
+        val movie = media(MediaKind.Movies, "Le départ")
+        val series = media(MediaKind.Series, "Les arrivées")
+        val outside = movie.item.copy(id = 3, name = "Le retour")
+        val rows = flowOf(SearchCatalogResult(listOf(movie.item, series.item, outside)))
+        val source = setOf(MediaKind.Movies to 1, MediaKind.Series to 1)
+        val section: (MediaItem) -> Boolean = { (it.kind to it.id) in source }
+        assertEquals(listOf(movie, series), rows.mediaSearchMatches(section).first().items)
+        assertEquals(listOf(movie), rows.mediaSearchMatches(section) { it.kind == MediaKind.Movies }.first().items)
+        assertEquals("Films", searchScopeName(ContextualSearchScope.Section, CatalogSearchKind.Movies, "", false, true))
+        assertEquals("Rubrique", searchScopeName(ContextualSearchScope.Section, CatalogSearchKind.Movies, "", false, false))
+        assertEquals("Direct", searchScopeName(ContextualSearchScope.Section, CatalogSearchKind.Live, "", true, false))
+    }
+
+    @Test
     fun mixedShelfIncludesTitlesBeyondTheEightCardsAndExcludesOtherGenres() = runTest {
         val movies = (1..15).map { id ->
             MediaItem(id, MediaKind.Movies, "Paris $id", "1", null, null, if (id == 15) "Comédie" else "Drame", null, null, null, id)
@@ -103,7 +118,7 @@ class CatalogSearchContextTest {
         assertEquals(listOf("movies:15", "series:15"), found.items.map { it.key })
     }
 
-    private fun media(kind: MediaKind, name: String): ContextualSearchMatch =
+    private fun media(kind: MediaKind, name: String): ContextualSearchMatch.Media =
         ContextualSearchMatch.Media(MediaItem(1, kind, name, "rail", null, null, null, null, null, null, 0))
 
     private fun channel(name: String) = LiveChannel(1, name, "chaine", null, "live", null, 0)
