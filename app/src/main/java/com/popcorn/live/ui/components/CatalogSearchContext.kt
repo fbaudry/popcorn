@@ -10,7 +10,6 @@ import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.SearchCatalogResult
-import com.popcorn.live.ui.media.MoviePreview
 import com.popcorn.live.ui.media.mediaTitlePresentation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -31,11 +30,12 @@ internal data class ContextualSearchTab(
     val scope: ContextualSearchScope,
     val count: Int?,
     val loading: Boolean = false,
+    val name: String = scope.label,
 ) {
     val label: String get() = when {
-        loading -> "${scope.label} · …"
-        count != null -> "${scope.label} · $count"
-        else -> scope.label
+        loading -> "$name · …"
+        count != null -> "$name · $count"
+        else -> name
     }
 }
 
@@ -59,8 +59,11 @@ internal sealed interface ContextualSearchMatch {
 
 internal fun Flow<SearchCatalogResult<MediaItem>>.mediaSearchMatches(
     matches: ((MediaItem) -> Boolean)? = null,
+    filtered: ((MediaItem) -> Boolean)? = null,
 ): Flow<SearchCatalogResult<ContextualSearchMatch>> = map { results ->
-    val items = if (matches == null) results.items else results.items.filter(matches)
+    val items = if (matches == null && filtered == null) results.items else results.items.filter {
+        matches?.invoke(it) != false && filtered?.invoke(it) != false
+    }
     SearchCatalogResult(items.map(ContextualSearchMatch::Media), results.isApproximate, readFailed = results.readFailed)
 }
 
@@ -128,6 +131,19 @@ internal fun mergeContextualMatches(
     )
 }
 
+internal fun searchScopeName(
+    scope: ContextualSearchScope,
+    kind: CatalogSearchKind,
+    label: String,
+    liveOrigin: Boolean,
+    mediaKindScope: Boolean,
+) = when {
+    scope == ContextualSearchScope.Section && mediaKindScope -> kind.title
+    scope == ContextualSearchScope.Filtered && liveOrigin -> label
+    scope == ContextualSearchScope.Section && liveOrigin -> "Direct"
+    else -> scope.label
+}
+
 @Composable
 internal fun ContextualCatalogSearchRoute(
     originKind: CatalogSearchKind,
@@ -142,7 +158,9 @@ internal fun ContextualCatalogSearchRoute(
     onRetry: () -> Unit,
     onItemSelected: (ContextualSearchMatch) -> Unit,
     onBack: () -> Unit,
-    preview: @Composable (ContextualSearchMatch) -> MoviePreview? = { null },
+    suggestions: Map<ContextualSearchScope, List<ContextualSearchMatch>> = emptyMap(),
+    liveOrigin: Boolean = false,
+    mediaKindScope: Boolean = false,
 ) {
     val snapshots = sources.mapValues { (id, source) ->
         key(query, id, source) { source.collectAsStateWithLifecycle(initialValue = null).value }
@@ -150,20 +168,21 @@ internal fun ContextualCatalogSearchRoute(
     val activeScope = scope.takeIf(sources::containsKey) ?: ContextualSearchScope.Everywhere
     val snapshot = snapshots[activeScope]
     val nextScope = snapshots.keys.filter { it > activeScope }.firstOrNull { snapshots[it]?.items?.isNotEmpty() == true }
-        ?: snapshots.keys.firstOrNull { it > activeScope }
+
     val hasQuery = !CatalogSearchQuery(query).isBlank
     val tabs = snapshots.map { (id, result) ->
         ContextualSearchTab(
             scope = id,
             count = result?.items?.size?.takeIf { hasQuery && !result.readFailed },
             loading = hasQuery && result == null,
+            name = searchScopeName(id, originKind, originLabel, liveOrigin, mediaKindScope),
         )
     }
     CatalogSearchScreen(
         kind = originKind,
         query = query,
         scopeLabel = if (activeScope == ContextualSearchScope.Everywhere) "Direct, films et séries" else originLabel,
-        results = snapshot?.items.orEmpty(),
+        results = if (hasQuery) snapshot?.items.orEmpty() else suggestions[activeScope].orEmpty(),
         resultKey = ContextualSearchMatch::key,
         resultRow = itemRow,
         cardRevision = null,
@@ -172,18 +191,17 @@ internal fun ContextualCatalogSearchRoute(
         onKindSelected = {},
         onRetry = onRetry,
         onBack = onBack,
-        onExpandScope = nextScope?.let { { onScopeSelected(it) } },
+        onExpandScope = nextScope?.takeIf { hasQuery }?.let { { onScopeSelected(it) } },
         isLoading = hasQuery && snapshot == null,
         focusState = focusState,
         isApproximate = snapshot?.isApproximate == true,
         catalogReadFailed = snapshot?.readFailed == true,
-        preview = preview,
         contextualTabs = tabs,
         selectedScope = activeScope,
         onScopeSelected = onScopeSelected,
         expandLabel = when (nextScope) {
-            ContextualSearchScope.Section -> "Chercher dans la rubrique"
-            ContextualSearchScope.Everywhere -> "Chercher partout"
+            ContextualSearchScope.Section -> if (liveOrigin) "Voir les résultats du direct" else "Voir les résultats de la rubrique"
+            ContextualSearchScope.Everywhere -> "Voir les résultats dans Popcorn"
             else -> null
         },
     )

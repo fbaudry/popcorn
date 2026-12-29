@@ -1,83 +1,60 @@
 package com.popcorn.live.ui.media
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.SeriesEpisode
+import com.popcorn.live.ui.components.CatalogSearchKind
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.components.CinemaGold
-import com.popcorn.live.ui.components.cinemaTileFocus
-import com.popcorn.live.ui.theme.CinemaStyle
-import com.popcorn.live.ui.theme.FocusText
-import com.popcorn.live.ui.theme.Obsidian
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
-import com.popcorn.live.user.PlaybackProgress
-import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun SeriesDetailsScreen(
@@ -93,188 +70,151 @@ internal fun SeriesDetailsScreen(
     val details = state.seriesDetails?.takeIf { it.seriesId == series.id }
     val viewing = state.seriesViewing
     val releaseDate = details?.releaseDate ?: series.releaseDate
-    val presentation = mediaTitlePresentation(series.name, releaseDate)
+    val presentation = remember(series.name, releaseDate) { mediaTitlePresentation(series.name, releaseDate) }
     val plot = (details?.plot ?: series.plot)?.takeIf(String::isNotBlank)
     val primary = viewing.primaryEpisode
     val resume = primary?.let { viewing.progressByEpisodeId[it.id] }
-    val backFocus = remember { FocusRequester() }
-    val playFocus = remember { FocusRequester() }
-    val synopsisFocus = remember { FocusRequester() }
+    val play = remember { FocusRequester() }
+    val info = remember { FocusRequester() }
     val seasonFocus = remember { FocusRequester() }
     val episodeFocus = remember { FocusRequester() }
-    val seasonStates = rememberSaveableStateHolder()
-    var showSynopsis by rememberSaveable { mutableStateOf(false) }
-    var restoreSynopsisFocus by remember { mutableStateOf(false) }
-    var returningEpisode by remember { mutableStateOf(state.lastPlayedEpisodeId) }
-    var browsed by remember { mutableStateOf(false) }
-    val seasons = remember(viewing.episodes) { viewing.seasons }
-    var browsingSeason by remember { mutableStateOf<Int?>(null) }
-    val season = browsingSeason?.takeIf { it in seasons } ?: viewing.selectedSeason
-    val episodes = remember(viewing.episodes, season) { viewing.episodes.filter { it.season == season } }
+    val states = rememberSaveableStateHolder()
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    var returning by remember { mutableStateOf(state.lastPlayedEpisodeId) }
+    val grouped = remember(viewing.episodes) { viewing.episodes.groupBy { it.season } }
+    val seasons = remember(grouped) { grouped.keys.toList() }
+    var browsing by rememberSaveable { mutableStateOf<Int?>(null) }
+    val season = browsing?.takeIf { it in grouped } ?: viewing.selectedSeason
+    val episodes = grouped[season].orEmpty()
     val ready = !state.isLoadingDetails && state.detailsError == null && details != null && episodes.isNotEmpty()
     val metadata = listOfNotNull(
         catalogMetadataLabel(releaseDate, details?.rating ?: series.rating).takeIf(String::isNotBlank),
-        viewing.episodes.size.takeIf { it > 0 }?.let { if (it == 1) "1 épisode" else "$it épisodes" },
-        presentation.versionLabels.takeIf { it.isNotEmpty() }?.joinToString("  "),
+        seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 saison" else "$it saisons" },
         (details?.genre ?: series.genre)?.takeIf(String::isNotBlank),
-    ).joinToString("   ·   ")
-
-    fun closeSynopsis() {
-        restoreSynopsisFocus = true
-        showSynopsis = false
+        presentation.movieEditionLabel(),
+    ).joinToString("   •   ")
+    var selectedIndex by remember(season) { mutableIntStateOf(-1) }
+    val selectedEpisode = episodes.getOrNull(selectedIndex)
+    val story = remember(ready, state.isLoadingDetails, state.detailsError, selectedEpisode, presentation.title, plot) {
+        when {
+            state.detailsError != null -> state.detailsError
+            !ready && !state.isLoadingDetails -> "Aucun épisode disponible pour cette série."
+            else -> selectedEpisode?.let { "${episodeLabel(it)}   ·   ${episodeDisplayTitle(presentation.title, it)}" } ?: plot
+        }
     }
 
-    BackHandler { if (showSynopsis) closeSynopsis() else onBack() }
-    Box(
-        Modifier.fillMaxSize().onPreviewKeyEvent {
-            if (it.type == KeyEventType.KeyDown) browsed = true
-            false
-        },
-    ) {
-        MediaBackdrop(details?.backdropUrl, details?.coverUrl ?: series.posterUrl)
-        if (showSynopsis) {
-            MediaSynopsis(presentation.title, plot, ::closeSynopsis)
-            return@Box
-        }
-        LaunchedEffect(Unit) {
-            if (restoreSynopsisFocus) {
-                synopsisFocus.requestFocus()
-                restoreSynopsisFocus = false
-            } else if (returningEpisode == null || !ready) {
-                playFocus.requestFocus()
-            }
-        }
-        Column(Modifier.fillMaxSize().padding(horizontal = 62.dp, vertical = 32.dp)) {
-            val category = when (seasons.size) {
-                0 -> "SÉRIE"
-                1 -> "SÉRIE   /   1 SAISON"
-                else -> "SÉRIE   /   ${seasons.size} SAISONS"
-            }
-            DetailHeader(category, onBack, Modifier.focusRequester(backFocus).focusProperties { down = playFocus })
-            Column(
-                Modifier.fillMaxWidth(.62f).weight(1f),
-                verticalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterVertically),
-            ) {
-                DetailTitle(presentation.title, metadata, compact = resume != null)
-                if (plot != null) {
-                    Text(plot, Modifier.weight(1f, fill = false).fillMaxWidth(.86f),
-                        color = TextPrimary, style = MaterialTheme.typography.bodyLarge,
-                        fontSize = 23.sp, lineHeight = 31.sp, maxLines = if (resume != null) 2 else 3,
-                        overflow = TextOverflow.Ellipsis)
-                }
-                if (resume != null) {
-                    Text(
-                        "${episodeLabel(primary)}  ·  ${episodeDisplayTitle(presentation.title, primary)}",
-                        Modifier.padding(top = 6.dp), color = TextPrimary, style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    MediaResumeTime(resume)
-                } else if (!ready && !state.isLoadingDetails) {
-                    Text(state.detailsError ?: "Aucun épisode disponible pour cette série.",
-                        color = TextSecondary, style = MaterialTheme.typography.titleMedium)
-                }
+    BackHandler { if (showInfo) { showInfo = false; info.requestFocus() } else onBack() }
+    LaunchedEffect(Unit) {
+        if (ready && returning != null) episodeFocus.requestFocus() else play.requestFocus()
+    }
+    DetailSurface(
+        CatalogSearchKind.Series, presentation.title, metadata, story, details?.backdropUrl, details?.coverUrl ?: series.posterUrl,
+        play, seasonFocus.takeIf { ready },
+        actions = { lens ->
+            MovieAction(
+                when {
+                    state.isLoadingDetails -> "Chargement des épisodes…"
+                    ready && primary != null -> {
+                        val verb = when {
+                            resume != null -> "Reprendre"
+                            viewing.allWatched -> "Revoir"
+                            else -> "Regarder"
+                        }
+                        "$verb S${primary.season} E${primary.episodeNumber}"
+                    }
+                    else -> "Réessayer"
+                },
+                if (ready) Icons.Rounded.PlayArrow else Icons.Rounded.Refresh,
+                {
+                    if (ready && primary != null) onEpisodeSelected(series, primary, false)
+                    else if (!state.isLoadingDetails) onRetry()
+                },
+                Modifier.focusRequester(play).focusProperties { left = lens }, primary = ready, progress = resume,
+            )
+            if (resume != null) {
+                MovieAction("Depuis le début", Icons.Rounded.Refresh, { onEpisodeSelected(series, primary, true) })
             }
             val favorite = series.id in state.favoriteItemIds
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth().focusProperties {
-                    up = backFocus
-                    if (ready) down = seasonFocus
-                },
-            ) {
-                MovieAction(
-                    when {
-                        state.isLoadingDetails -> "Chargement des épisodes…"
-                        ready -> viewing.primaryAction
-                        else -> "Réessayer"
-                    },
-                    if (ready) Icons.Rounded.PlayArrow else Icons.Rounded.Refresh,
-                    {
-                        if (ready && primary != null) onEpisodeSelected(series, primary, false)
-                        else if (!state.isLoadingDetails) onRetry()
-                    },
-                    Modifier.focusRequester(playFocus), primary = ready,
-                )
-                if (resume != null) {
-                    MovieAction("Depuis le début", Icons.Rounded.Refresh, { onEpisodeSelected(series, primary, true) })
-                }
-                MovieAction(
-                    "Ma liste", if (favorite) Icons.Rounded.Check else Icons.Rounded.Add, { onFavoriteToggled(series) },
-                    description = if (favorite) "Retirer de ma liste" else "Ajouter à ma liste",
-                )
-                if (plot != null) {
-                    MovieAction("Synopsis", Icons.Rounded.Info, { showSynopsis = true }, Modifier.focusRequester(synopsisFocus))
-                }
-            }
-            if (ready && season != null) {
-                val seasonIndex = seasons.indexOf(season).coerceAtLeast(0)
-                val seasonList = rememberLazyListState(initialFirstVisibleItemIndex = (seasonIndex - 3).coerceAtLeast(0))
-                LaunchedEffect(season) {
-                    val visible = snapshotFlow { seasonList.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
-                    if (visible.none { it.key == season }) seasonList.scrollToItem(seasonIndex)
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LazyRow(state = seasonList, modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        items(seasons, key = { it }) { number ->
-                            val current = number == season
-                            var focused by remember { mutableStateOf(false) }
-                            Column(
-                                (if (current) Modifier.focusRequester(seasonFocus) else Modifier)
-                                    .focusProperties { up = playFocus; down = episodeFocus }
-                                    .onFocusChanged {
-                                        focused = it.isFocused
-                                        if (focused && !current) {
-                                            browsingSeason = number
-                                            onSeasonSelected(number)
-                                        }
-                                    }
-                                    .cinemaTileFocus(focused)
-                                    .background(when {
-                                        focused -> CinemaGold
-                                        current -> Color(0xFF353D4B)
-                                        else -> Color(0xED1C202B)
-                                    })
-                                    .clickable(interactionSource = null, indication = null, role = Role.Tab) {
-                                        episodeFocus.requestFocus()
-                                    }
-                                    .semantics { selected = current }
-                                    .padding(horizontal = 17.dp, vertical = 8.dp),
-                            ) {
-                                Text(seasonLabel(number), style = CinemaStyle.ActionLabel,
-                                    color = if (focused) FocusText else if (current) TextPrimary else TextSecondary,
-                                    fontWeight = if (current) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            }
-                        }
+            MovieAction(
+                if (favorite) "Dans ma liste" else "Ma liste", if (favorite) Icons.Rounded.Check else Icons.Rounded.Add,
+                { onFavoriteToggled(series) }, description = if (favorite) "Retirer de ma liste" else "Ajouter à ma liste",
+            )
+            MovieAction("Détails", Icons.Rounded.Info, { showInfo = true }, Modifier.focusRequester(info))
+        },
+    ) {
+        if (ready && season != null) {
+            var firstSeason by remember { mutableStateOf(true) }
+            Column {
+                DetailRailHeading("Épisodes", detailCount(selectedIndex, episodes.size, "épisode")) {
+                    Seasons(seasons, season, seasonFocus, play, episodeFocus) {
+                        browsing = it
+                        firstSeason = false
+                        returning = null
+                        onSeasonSelected(it)
                     }
-                    val count = viewing.watchedCount
-                    Text(
-                        if (count == 1) "1 épisode vu sur ${viewing.episodes.size}" else "$count épisodes vus sur ${viewing.episodes.size}",
-                        Modifier.padding(start = 16.dp), color = TextSecondary, style = MaterialTheme.typography.titleMedium,
-                    )
                 }
-                seasonStates.SaveableStateProvider(season) {
-                    SeriesEpisodes(
-                        seriesTitle = presentation.title,
-                        viewing = viewing,
-                        episodes = episodes,
-                        seasonFocus = seasonFocus,
-                        episodeFocus = episodeFocus,
-                        returningEpisode = returningEpisode.takeUnless { browsed },
-                        onEpisodeFocused = { returningEpisode = null },
-                        onPlay = { onEpisodeSelected(series, it, false) },
-                        onWatchedChanged = onWatchedChanged,
-                    )
+                states.SaveableStateProvider(season) {
+                    key(season) {
+                        SeriesEpisodes(
+                            presentation.title, viewing, episodes, seasonFocus, episodeFocus, returning,
+                            animate = !firstSeason,
+                            onEpisodeFocused = {
+                                selectedIndex = it
+                                if (it >= 0) returning = null
+                            },
+                            onPlay = { onEpisodeSelected(series, it, false) },
+                            onWatchedChanged = onWatchedChanged,
+                        )
+                    }
                 }
             }
+        }
+    }
+    if (showInfo) {
+        MediaSynopsis(presentation.title, plot, { showInfo = false; info.requestFocus() }, metadata = metadata)
+    }
+}
+
+@Composable
+private fun Seasons(
+    seasons: List<Int>,
+    season: Int,
+    focus: FocusRequester,
+    play: FocusRequester,
+    episodes: FocusRequester,
+    select: (Int) -> Unit,
+) {
+    val selectedIndex = seasons.indexOf(season).coerceAtLeast(0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 3).coerceAtLeast(0))
+    LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+        items(seasons, key = { it }) { number ->
+            val current = number == season
+            var focused by remember { mutableStateOf(false) }
+            val zoom = animateFloatAsState(if (focused) 1.026f else 1f, tween(280, easing = detailsEase), label = "season")
+            Text(
+                seasonLabel(number),
+                (if (current) Modifier.focusRequester(focus) else Modifier)
+                    .focusProperties { up = play; down = episodes }
+                    .onFocusChanged {
+                        focused = it.isFocused
+                        if (focused && !current) select(number)
+                    }
+                    .clickable(interactionSource = null, indication = null, role = Role.Tab) {
+                        if (current) episodes.requestFocus() else select(number)
+                    }.semantics { selected = current }
+                    .graphicsLayer { scaleX = zoom.value; scaleY = scaleX }
+                    .background(when {
+                        focused -> Color(0xFFFBFCFF)
+                        current -> Color(0xFF353D4B)
+                        else -> Color.White.copy(.07f)
+                    }, RoundedCornerShape(9.dp)).padding(horizontal = 15.dp, vertical = 7.dp),
+                fontSize = 19.sp, maxLines = 1, fontWeight = FontWeight.Medium,
+                color = if (focused) Color(0xFF0A1018) else if (current) TextPrimary else TextSecondary,
+            )
         }
     }
 }
 
-private object KeepWholeEpisodes : BringIntoViewSpec
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SeriesEpisodes(
     seriesTitle: String,
@@ -282,157 +222,75 @@ private fun SeriesEpisodes(
     episodes: List<SeriesEpisode>,
     seasonFocus: FocusRequester,
     episodeFocus: FocusRequester,
-    returningEpisode: String?,
-    onEpisodeFocused: () -> Unit,
+    returning: String?,
+    animate: Boolean,
+    onEpisodeFocused: (Int) -> Unit,
     onPlay: (SeriesEpisode) -> Unit,
     onWatchedChanged: (String, Boolean) -> Unit,
 ) {
-    var focusedEpisodeId by rememberSaveable { mutableStateOf<String?>(null) }
-    var focusedIndex by rememberSaveable { mutableIntStateOf(0) }
-    val targetIndex = episodeFocusIndex(
-        episodes = episodes,
-        primaryEpisodeId = viewing.primaryEpisode?.id,
-        watchedEpisodeIds = viewing.watchedEpisodeIds,
-        rememberedEpisodeId = returningEpisode ?: focusedEpisodeId,
-        rememberedIndex = focusedIndex,
-    )
-    val focused = episodes[targetIndex]
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (targetIndex - 1).coerceAtLeast(0))
+    var savedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedIndex by rememberSaveable { mutableIntStateOf(0) }
+    val initial = remember(episodes) {
+        episodeFocusIndex(episodes, viewing.primaryEpisode?.id, viewing.watchedEpisodeIds, returning ?: savedId, savedIndex)
+    }
     val watchedFocus = remember { FocusRequester() }
-    LaunchedEffect(returningEpisode, focused.id) {
-        val visible = snapshotFlow { listState.layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
-        if (visible.none { it.key == focused.id }) listState.scrollToItem(targetIndex)
-        if (returningEpisode != null) {
-            snapshotFlow { listState.layoutInfo.visibleItemsInfo }.first { items -> items.any { it.key == focused.id } }
-            withFrameNanos { }
-            episodeFocus.requestFocus()
-        }
+    val entry = remember { Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(entry) {
+        if (animate) entry.animateTo(1f, tween(235, easing = CubicBezierEasing(0f, 0f, .58f, 1f)))
     }
-    var rowFocused by remember { mutableStateOf(false) }
-    var actionFocused by remember { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = (maxWidth - 24.dp) / 4
-        Column {
-            CompositionLocalProvider(LocalBringIntoViewSpec provides KeepWholeEpisodes) {
-                LazyRow(
-                    state = listState,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { rowFocused = it.hasFocus },
-                ) {
-                    itemsIndexed(episodes, key = { _, episode -> episode.id }) { index, episode ->
-                        SeriesEpisodeCard(
-                            title = episodeDisplayTitle(seriesTitle, episode),
-                            episode = episode,
-                            watched = episode.id in viewing.watchedEpisodeIds,
-                            progress = viewing.progressByEpisodeId[episode.id],
-                            onPlay = { onPlay(episode) },
-                            modifier = Modifier.width(width)
-                                .then(if (episode.id == focused.id) Modifier.focusRequester(episodeFocus) else Modifier)
-                                .focusProperties { up = seasonFocus; down = watchedFocus }
-                                .onFocusChanged {
-                                    if (it.isFocused) {
-                                        focusedEpisodeId = episode.id
-                                        focusedIndex = index
-                                        onEpisodeFocused()
-                                    }
-                                },
-                        )
-                    }
-                }
+    var railActive by remember { mutableStateOf(false) }
+    var actionActive by remember { mutableStateOf(false) }
+    DetailRail(
+        episodes.size, initial, episodeFocus, seasonFocus, watchedFocus,
+        Modifier.graphicsLayer {
+            alpha = .18f + .82f * entry.value
+            translationY = 8.45.dp.toPx() * (1f - entry.value)
+        },
+        onSelection = { index, focused ->
+            railActive = focused
+            if (focused) {
+                savedIndex = index
+                savedId = episodes[index].id
             }
-            Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.CenterStart) {
-                if (rowFocused || actionFocused) {
-                    val watched = focused.id in viewing.watchedEpisodeIds
-                    val label = if (watched) "Marquer non vu" else "Marquer vu"
-                    val progress = viewing.progressByEpisodeId[focused.id]
-                    val warning = if (!watched && progress != null) {
-                        "La reprise à ${movieTimeLabel(progress.positionMillis)} sera effacée."
-                    } else null
-                    val code = episodeLabel(focused)
-                    val column by remember(listState, targetIndex) {
-                        derivedStateOf { (targetIndex - listState.firstVisibleItemIndex).coerceIn(0, 3) }
-                    }
-                    val left = (width + 8.dp) * column
-                    val context = listOfNotNull(code, warning).joinToString("   ·   ")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (actionFocused && column >= 2) {
-                            Text(context, Modifier.width(left).padding(end = 16.dp), color = TextSecondary,
-                                textAlign = TextAlign.End, style = MaterialTheme.typography.titleMedium)
-                        } else Spacer(Modifier.width(left))
-                        Row(
-                            Modifier.width(width).height(50.dp).focusRequester(watchedFocus)
-                                .onFocusChanged { actionFocused = it.isFocused }
-                                .cinemaTileFocus(actionFocused, inset = 7.dp, zoom = 1.014f)
-                                .background(if (actionFocused) CinemaGold else Color.Transparent)
-                                .focusProperties { up = episodeFocus }
-                                .clickable(interactionSource = null, indication = null, role = Role.Button) {
-                                    onWatchedChanged(focused.id, !watched)
-                                }.semantics { contentDescription = "$label · $context" },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            if (actionFocused) {
-                                Box(Modifier.size(34.dp),
-                                    contentAlignment = Alignment.Center) {
-                                    Text("✓", Modifier.clearAndSetSemantics { }, color = FocusText, fontSize = 23.sp)
-                                }
-                                Text(label, Modifier.clearAndSetSemantics { }, color = FocusText,
-                                    style = MaterialTheme.typography.titleLarge)
-                            } else {
-                                Text("OK  Lire    ↓  $label", Modifier.clearAndSetSemantics { },
-                                    color = TextPrimary, style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                        if (actionFocused && column < 2) {
-                            Text(context, color = TextSecondary, style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                }
-            }
-        }
+            onEpisodeFocused(if (focused) index else -1)
+        },
+        onOpen = { onPlay(episodes[it]) },
+    ) { index, focused, click ->
+        val item = episodes[index]
+        val watched = item.id in viewing.watchedEpisodeIds
+        val progress = viewing.progressByEpisodeId[item.id]
+        val title = remember(item, seriesTitle) { episodeDisplayTitle(seriesTitle, item) }
+        val badge = listOfNotNull(if (watched) "✓" else null,
+            item.durationSeconds?.takeIf { it > 0L }?.let { "${((it + 30) / 60).coerceAtLeast(1)} min" })
+            .joinToString(" ").ifBlank { null }
+        DetailCover("${item.episodeNumber}. $title",
+            progress?.let(::remainingLabel) ?: if (watched) "Déjà vu" else "Regarder",
+            item.imageUrl, focused, click, badge, progress)
     }
-}
-
-@Composable
-private fun SeriesEpisodeCard(
-    title: String,
-    episode: SeriesEpisode,
-    watched: Boolean,
-    progress: PlaybackProgress?,
-    onPlay: () -> Unit,
-    modifier: Modifier,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val number = "E%02d".format(episode.episodeNumber)
-    val duration = episode.durationSeconds?.takeIf { it > 0 }?.let { movieTimeLabel(it * 1_000L) }
-    Box(
-        modifier.onFocusChanged { focused = it.isFocused }
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onPlay)
-            .semantics { contentDescription = "Lire ${episodeLabel(episode)}" }
-            .height(176.dp).cinemaTileFocus(focused, inset = 8.dp)
-            .background(Brush.horizontalGradient(listOf(Color(0xFF252F42), Color(0xFF151B29)))),
-    ) {
+    val episode = episodes[savedIndex.coerceIn(episodes.indices)]
+    val watched = episode.id in viewing.watchedEpisodeIds
+    val label = if (watched) "Marquer non vu" else "Marquer vu"
+    Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp).height(43.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
-            number, Modifier.align(Alignment.TopEnd).padding(horizontal = 14.dp).clearAndSetSemantics { },
-            style = MaterialTheme.typography.displayLarge, fontSize = 60.sp, color = Color.White.copy(.1f),
+            if (actionActive) label else if (railActive) "↓  $label" else "",
+            Modifier.focusRequester(watchedFocus).focusProperties {
+                up = episodeFocus
+                down = FocusRequester.Cancel
+                left = FocusRequester.Cancel
+                right = FocusRequester.Cancel
+            }.onFocusChanged { actionActive = it.isFocused }
+                .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                    onWatchedChanged(episode.id, !watched)
+                }.background(if (actionActive) TextPrimary else Color.Transparent, RoundedCornerShape(8.dp))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            color = if (actionActive) Color(0xFF101419) else TextSecondary, fontSize = 18.sp,
         )
-        if (!episode.imageUrl.isNullOrBlank()) {
-            AsyncImage(episode.imageUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize())
+        if (actionActive) {
+            val position = viewing.progressByEpisodeId[episode.id]?.positionMillis
+            val warning = if (!watched && position != null) "   ·   La reprise à ${movieTimeLabel(position)} sera effacée." else ""
+            Text(episodeLabel(episode) + warning, color = TextSecondary, fontSize = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.matchParentSize().background(
-            Brush.verticalGradient(.18f to Color.Transparent, .84f to Color(0xE8080C14)),
-        ))
-        if (watched) {
-            Text("✓  Vu", Modifier.padding(9.dp).background(Obsidian.copy(.86f))
-                .padding(horizontal = 10.dp, vertical = 4.dp), color = TextPrimary, style = MaterialTheme.typography.titleSmall)
-        }
-        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 13.dp, vertical = 12.dp)) {
-            Text("${episode.episodeNumber}. $title", color = if (focused) CinemaGold else TextPrimary,
-                style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(episodeLabel(episode), duration).joinToString("  ·  "),
-                style = MaterialTheme.typography.titleMedium, color = TextSecondary)
-        }
-        if (progress != null) MovieProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
     }
 }

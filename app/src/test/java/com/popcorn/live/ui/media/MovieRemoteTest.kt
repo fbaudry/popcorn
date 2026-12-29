@@ -310,6 +310,71 @@ class MovieRemoteTest {
     }
 
     @Test
+    fun relatedFilmsOpenTheLastRemoteSelectionAndReturnToThatFilm() {
+        val film = MediaItem(1, MediaKind.Movies, "Le départ", "films", null, null, "Aventure", null, null, null, 0)
+        val related = (2..11).map { film.copy(id = it, name = "Suite $it") }
+        val events = mutableListOf<Int>()
+        var showing by mutableStateOf(true)
+        controller.get().setContent {
+            if (showing) MovieDetailsScreen(
+                film, isFavorite = false, onPlay = { events += 1 }, onFavoriteToggled = {}, onRetry = {},
+                onBack = {}, related = related, onRelated = { events += it.id },
+                returningToRelatedId = events.lastOrNull(), loadFocusDetails = { null },
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(7) { press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(9), events)
+        showing = false
+        frame()
+        showing = true
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(listOf(9, 9, 1), events)
+    }
+
+    @Test
+    fun searchStartsOnFieldAndLastKeyboardRowSpansPairsOfColumns() {
+        val focus = CatalogSearchFocusState()
+        var query by mutableStateOf("")
+        controller.get().setContent {
+            CatalogSearchScreen(
+                kind = CatalogSearchKind.Movies, query = query, scopeLabel = "Films",
+                results = emptyList<Int>(), resultKey = { it.toString() },
+                resultRow = { CatalogSearchResult(it.toString(), "Voyage") }, cardRevision = null,
+                onQueryChange = { query = it }, onResultSelected = {}, onKindSelected = {},
+                onRetry = {}, onBack = {}, focusState = focus,
+                contextualTabs = listOf(ContextualSearchTab(ContextualSearchScope.Everywhere, null)),
+                selectedScope = ContextualSearchScope.Everywhere,
+            )
+        }
+        controller.windowFocusChanged(true)
+        frame()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("", query)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("A", query)
+        repeat(5) { press(KeyEvent.KEYCODE_DPAD_DOWN, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("A6", query)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("A6 ", query)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("A6", query)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals("", query)
+    }
+
+    @Test
     fun synopsisKeepsOkOnBackAndReturnsToTheInformationCommandWhenCreditsArrive() {
         val film = MediaItem(
             4, MediaKind.Movies, "Le voyage à travers les montagnes enneigées et les lacs du Nord", "a",
@@ -326,7 +391,7 @@ class MovieRemoteTest {
         }
         controller.windowFocusChanged(true)
         frame()
-        repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         details = MovieDetails(film, cast = "Alex, Camille, Nathalie, ".repeat(25) + "Sam")
         frame()
@@ -337,7 +402,7 @@ class MovieRemoteTest {
         controller.get().onBackPressedDispatcher.onBackPressed()
         frame()
         assertEquals(emptyList<String>(), actions)
-        press(KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(listOf("liste"), actions)
     }
@@ -377,13 +442,13 @@ class MovieRemoteTest {
         frame()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(true, restart)
-        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(france.id, favorite)
     }
 
     @Test
-    fun quickRightPressesAndReturnFromDetailsPreserveResultViewportAndKeyboardKey() {
+    fun quickDownPressesAndReturnFromDetailsPreserveResultViewportAndKeyboardKey() {
         val focus = CatalogSearchFocusState()
         val results = (1..12).toList()
         var showing by mutableStateOf(true)
@@ -404,14 +469,15 @@ class MovieRemoteTest {
         }
         controller.windowFocusChanged(true)
         frame()
-        repeat(8) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
-        repeat(6) { press(KeyEvent.KEYCODE_DPAD_RIGHT, wait = false) }
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        repeat(6) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        repeat(6) { press(KeyEvent.KEYCODE_DPAD_DOWN, wait = false) }
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(listOf(7), opened)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         val first = focus.firstVisibleIndex
-        val offset = focus.firstVisibleOffset
-        assertTrue(first > 0)
+        assertEquals(4, first)
+        assertEquals(6, focus.resultIndex)
         showing = false
         frame()
         loading = true
@@ -419,15 +485,13 @@ class MovieRemoteTest {
         frame()
         loading = false
         frame()
-        // The lazy list is attached on the first draw after the loading placeholders.
-        drawLazyContent()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(listOf(7, 7, 7), opened)
         assertEquals(first, focus.firstVisibleIndex)
-        assertEquals(offset, focus.firstVisibleOffset)
-        repeat(7) { press(KeyEvent.KEYCODE_DPAD_LEFT) }
+        assertEquals(6, focus.resultIndex)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        assertEquals("Voyageh", query)
+        assertEquals("VoyageF", query)
     }
 
     @Test
@@ -511,8 +575,8 @@ class MovieRemoteTest {
         frame()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(ContextualSearchScope.Section, selected)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
-        repeat(9) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
         everywhere = ContextualSearchTab(ContextualSearchScope.Everywhere, 11042)
         frame()
         press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -541,7 +605,7 @@ class MovieRemoteTest {
         }
         controller.windowFocusChanged(true)
         frame()
-        repeat(8) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertEquals(1, opened)
         press(KeyEvent.KEYCODE_DPAD_DOWN)
