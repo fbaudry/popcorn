@@ -38,4 +38,7 @@ data class MediaUiState(
     val isLoadingDetails: Boolean = false,
     val detailsError: String? = null,
     val seriesViewing: SeriesViewingState = SeriesViewingState(),
+    val browseOptions: MediaBrowseOptions = MediaBrowseOptions(),
+    val browseFacets: MediaBrowseFacets? = null,
+    val browseFilteredIds: Set<Int>? = null,
 )
