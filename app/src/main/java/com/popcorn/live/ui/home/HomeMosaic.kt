@@ -52,10 +52,11 @@ private fun <T> interleave(first: List<T>, second: List<T>) = buildList {
 internal fun homeMedia(
     repository: MediaCatalogRepository,
     library: UserLibraryRepository,
+    language: Int,
 ): Flow<HomeMedia> {
     fun preview(kind: MediaKind) = repository.metadata(kind).map { it.lastSuccessfulRefreshAt }.distinctUntilChanged()
         .map {
-            repository.cachedPreview(kind, 80).map { HomeCard.Title(it) }.distinctBy { it.title.lowercase() }
+            repository.discoveryPreview(kind, language).map { HomeCard.Title(it) }
         }.catch { emit(emptyList()) }
 
     fun favorites(kind: MediaKind, libraryKind: LibraryItemKind) = library.favorites(libraryKind)

@@ -178,6 +178,13 @@ private fun MediaItem.clues(category: CategoryClues?, tags: PremiereTags = premi
     )
 }
 
+// "Toutes les langues" can still request "Avec le français en tête".
+internal val Premiere.discoveryLanguage: Int
+    get() {
+        val selected = prefs.getOrElse(1) { 0 }
+        return if (selected !in languageLabels.indices && prefs.getOrElse(4) { 0 } == 0) 0 else selected
+    }
+
 private class PremiereTaste(val draft: Premiere) {
     val language = draft.prefs.getOrElse(1) { 0 }
     val audio = draft.prefs.getOrElse(2) { 0 }
@@ -357,35 +364,45 @@ internal class PremiereCategoryScorer(viewer: Premiere?) {
         return CategorySignal(score, tags.topic)
     }
 
-    fun sample(category: MediaCategory, items: List<MediaItem>): CategorySignal? {
-        if (items.isEmpty()) return null
+    private fun eligible(category: MediaCategory, items: List<MediaItem>): List<MediaClue> {
+        if (items.isEmpty() || items.any { it.kind != category.kind || it.categoryId != category.id }) return emptyList()
         val source = categoryClues(category.name)
-        val topics = mutableListOf<String>()
-        var preferred = 0
-        var total = 0
-        for (item in items) {
-            if (item.kind != category.kind || item.categoryId != category.id) return null
+        return items.mapNotNull { item ->
             val clue = item.clues(source)
-            if (clue.tags.genres.any { it in taste.excluded }) return null
-            when (taste.draft.ratings[clue.id]) {
-                "no", "seen" -> return null
+            when {
+                clue.tags.genres.any { it in taste.excluded } -> null
+                taste.draft.ratings[clue.id] in blockedOpinions -> null
+                else -> clue
             }
-            clue.tags.topic?.let(topics::add)
-            if (languageLabels.getOrNull(taste.language)?.any { it in clue.labels } == true) preferred++
-            total += recommendation(clue, taste, emptyList()).score
         }
+    }
+
+    fun preview(category: MediaCategory, items: List<MediaItem>): List<MediaItem> =
+        eligible(category, items).map { it.item }
+
+    fun sample(category: MediaCategory, items: List<MediaItem>): CategorySignal? {
+        val clues = eligible(category, items)
+        if (clues.isEmpty()) return null
+        val topics = clues.mapNotNull { it.tags.topic }
+        val preferred = clues.count { it.prefersLanguage(taste) }
+        val total = clues.sumOf { recommendation(it, taste, emptyList()).score }
         val topic = topics.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-        return CategorySignal(total / items.size, topic, preferred > items.size / 2)
+        return CategorySignal(total / clues.size, topic, preferred > clues.size / 2)
     }
 
     private val PremiereTags.topic get() = genres.firstOrNull() ?: themes.firstOrNull()
 }
 
+private val blockedOpinions = setOf("no", "seen")
+
+private fun MediaClue.prefersLanguage(taste: PremiereTaste): Boolean =
+    languageLabels.getOrNull(taste.draft.discoveryLanguage)?.any { it in labels } == true
+
 private data class RankedTitle(val clue: MediaClue, val score: Int)
 
+// Stable ties preserve the category rotation chosen by the local sampler.
 private val titleOrder = compareByDescending<RankedTitle> { it.score }
     .thenByDescending { !it.clue.item.posterUrl.isNullOrBlank() }
-    .thenBy { it.clue.item.sortOrder }.thenBy { it.clue.item.id }
 
 internal fun rankPremiere(
     items: List<MediaItem>,
@@ -404,10 +421,7 @@ internal fun rankPremiere(
         val onlyYear = editions.mapNotNull(MediaClue::year).distinct().singleOrNull()
         for (work in editions.groupBy { it.year ?: onlyYear }.values) {
             if (work.any { clue -> clue.tags.genres.any { it in taste.excluded } }) continue
-            val blocked = work.filter {
-                val rating = draft.ratings[it.id]
-                rating == "no" || rating == "seen"
-            }
+            val blocked = work.filter { draft.ratings[it.id] in blockedOpinions }
             if (blocked.isNotEmpty() && !casting) continue
             var best: RankedTitle? = null
             for (clue in blocked.ifEmpty { work }) {
@@ -418,7 +432,27 @@ internal fun rankPremiere(
         }
     }
     ranked.sortWith(titleOrder)
-    return ranked.distinctBy { it.clue.id }.withDiscovery(draft.surprise).map { it.clue.item }
+    val varied = ranked.distinctBy { it.clue.id }.withDiscovery(draft.surprise)
+    return varied.withLanguageLead(taste).map { it.clue.item }
+}
+
+// Reserve the first visible cards per format, keeping the discovery order within
+// each group. Explicit interest outranks language. Unknown editions remain reachable.
+private fun List<RankedTitle>.withLanguageLead(taste: PremiereTaste): List<RankedTitle> {
+    if (taste.draft.discoveryLanguage !in languageLabels.indices || none { it.clue.prefersLanguage(taste) }) return this
+    val taken = IntArray(MediaKind.entries.size)
+    val (lead, rest) = partition { (clue, _) ->
+        val eligible = when (taste.draft.ratings[clue.id]) {
+            "love", "wish", "more" -> true
+            "less", "no", "seen" -> false
+            else -> clue.prefersLanguage(taste)
+        }
+        val index = clue.kind.ordinal
+        val showFirst = eligible && taken[index] < 4
+        if (showFirst) taken[index]++
+        showFirst
+    }
+    return lead + rest
 }
 
 internal fun premiereReason(

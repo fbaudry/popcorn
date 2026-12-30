@@ -9,6 +9,14 @@ Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut r
 
 Le zoom des boutons, des logos de chaînes et des affiches de la dernière rangée garde leur bord inférieur aligné. Une affiche seule grandit moins pour laisser le titre visible.
 
+## Titres de découverte
+
+Le casting et les suggestions partagent une sélection de 80 films et 80 séries au maximum. Le choix de langue du profil est prioritaire, avec le français par défaut. Les premiers emplacements de chaque format favorisent cette langue et les avis positifs. Les autres langues et les titres sans indice restent accessibles. Ni le pays ni la rubrique ne garantissent une piste audio.
+
+La lecture se fait en arrière-plan sur les index du compte actif. Pour chaque format, Popcorn examine jusqu’à 16 groupes de 8 positions, complète par des rubriques de la langue choisie et consulte aussi l’index de langue des films. Il répartit les places entre les rubriques à priorité égale. Le profil actif et la révision du catalogue déterminent les lectures. Un changement de focus ne relit pas la base. Si les index sont indisponibles, l’aperçu ordinaire reste utilisable.
+
+Les sélections sont partielles. Une langue rare sans signal de rubrique peut échapper aux groupes de positions. La sélection ne change ni l’ordre du catalogue complet ni celui de la recherche.
+
 ## Rubriques du catalogue
 
 Depuis la première carte d’une rangée de **Ciné & séries**, **←** ouvre toutes les catégories. **↑** et **↓** parcourent la liste. **←** rejoint les onglets Films et Séries. **OK** ou **→** ouvre une catégorie, **Retour** retrouve la carte. Dans une grille de catalogue, **Catégories** peut changer la rubrique sans changer de format.
@@ -17,8 +25,8 @@ Le nom d’origine reste visible sous la liste. Pour l’affichage, Popcorn harm
 
 1. À la synchronisation ou lors d’un changement des préférences ou des avis, le calcul local présélectionne au plus 64 catégories. Une part revient aux noms sans thème reconnu, répartis sur le catalogue.
 2. Pour chaque catégorie, trois titres au plus renseignent le classement. Le genre du titre prime. Si le genre est vide, le nom de rubrique peut aider. Les marqueurs de langue du titre priment sur ceux de la rubrique. Une majorité d’indices de la langue choisie est prioritaire. VOSTFR désigne des sous-titres et MULTI ne certifie aucune piste.
-3. Le moteur compare la moyenne des scores des titres et varie les formats et les thèmes. Les rubriques de trois titres ou plus passent avant les plus courtes. Si le thème reste inconnu, la catégorie reste dans la liste. Un refus, un genre masqué ou un titre marqué « Déjà vu » dans l’échantillon ou dans l’aperçu écarte la rubrique des suggestions. Le catalogue complet reste intact.
-4. Après les reprises, trois rubriques au plus reprennent chacune les huit premières cartes dans l’ordre du catalogue. Une quatrième peut remplacer la troisième à la prochaine visite. La sélection reste stable pendant la navigation. Si les informations manquent, les rangées générales restent disponibles pour chaque format sans rubrique retenue.
+3. Le moteur compare la moyenne des scores des titres et varie les formats et les thèmes. Les rubriques de trois titres ou plus passent avant les plus courtes. Si le thème reste inconnu, la catégorie reste dans la liste. Un refus, un genre masqué ou la mention « Déjà vu » écarte le titre concerné de la sélection. Les autres titres éligibles de la rubrique restent proposés. Une sélection entièrement écartée disparaît des suggestions. Le catalogue complet reste intact.
+4. Après les reprises, trois rubriques au plus reprennent chacune les cartes éligibles parmi les huit premières dans l’ordre du catalogue. Une quatrième peut remplacer la troisième à la prochaine visite. La sélection reste stable pendant la navigation. Si les informations manquent, les rangées générales restent disponibles pour chaque format sans rubrique retenue.
 
 Un échantillon peut manquer un genre rare ou un titre intéressant. La sélection ne constitue pas un contrôle parental. « Tout voir » et la recherche par **↑ maintenu** couvrent la rubrique complète.
 

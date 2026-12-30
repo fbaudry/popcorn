@@ -110,6 +110,7 @@ import com.popcorn.live.ui.player.PlayerScreen
 import com.popcorn.live.ui.onboarding.PremiereScreen
 import com.popcorn.live.ui.onboarding.PremiereFeedback
 import com.popcorn.live.ui.onboarding.PremiereSession
+import com.popcorn.live.ui.onboarding.discoveryLanguage
 import com.popcorn.live.ui.onboarding.premiereSport
 import com.popcorn.live.ui.home.CategoryVisits
 import com.popcorn.live.ui.home.LocalCategoryDirectory
@@ -334,7 +335,11 @@ private fun PopcornAppContent(
     ) {
         viewerStations(liveState, recent, viewer, candidates, pinsFirst)
     }
-    val homeContent = remember(mediaCatalogRepository, library) { homeMedia(mediaCatalogRepository, library) }
+    // Casting uses the active draft. Moving focus or voting must not re-read the catalogue.
+    val language = (premiere.flow?.draft ?: viewer)?.discoveryLanguage ?: 0
+    val homeContent = remember(mediaCatalogRepository, library, language) {
+        homeMedia(mediaCatalogRepository, library, language)
+    }
     val sample by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
     val directory = rememberCategoryDirectory(mediaCatalogRepository)
     val categories = directory.names

@@ -8,6 +8,8 @@ import com.popcorn.live.catalog.MediaCatalogRepository
 import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.onboarding.Premiere
+import com.popcorn.live.ui.onboarding.forViewer
 import com.popcorn.live.xtream.XtreamApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -36,6 +38,9 @@ class DiscoveryPreviewTest {
         assertEquals(80, selected.distinctBy { it.id }.size)
         assertTrue(selected.all { it.id > 300 && it.plot == null && it.posterUrl == "image-${it.id}" })
         assertEquals(listOf("01", "1", "01", "1"), selected.take(4).map { it.categoryId })
+        val sample = HomeMedia(movies = selected.map { HomeCard.Title(it) })
+        val ranked = sample.forViewer(Premiere(), emptyMap())
+        assertEquals(listOf("01", "1", "01", "1"), ranked.movies.take(4).map { it.item.categoryId })
         assertEquals(selected, repository.discoveryPreview(kind, 0, 1000))
         assertTrue(repository.discoveryPreview(kind, 2).all { it.id <= 300 })
         assertEquals(original, store.cachedMoviePreview(80))

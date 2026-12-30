@@ -67,10 +67,13 @@ class CategoryShelvesTest {
         val rows = categoryShelves(choices, viewer, { kind, ids ->
             ids.associateWith { items(kind, it).take(3) }
         }, ::items)
-        assertEquals(AppSection.Series, rows.single().section)
-        val film = HomeCard.Title(items(Movies, "0/α").first())
-        val cinema = homeShelves(false, HomeMedia(listOf(film)), emptyList(), Mood.Any, null, rows)
-        assertTrue(cinema.any { it.title == "Films à découvrir" })
+        assertEquals(4, rows.size)
+        for (row in rows) {
+            val expected = if (row.section == AppSection.Movies) 100 downTo 94 else 100 downTo 93
+            assertEquals(expected.toList(), row.cards.filterIsInstance<HomeCard.Title>().map { it.item.id })
+            assertEquals(HomeCard.More(row.section), row.cards.last())
+            assertTrue(row.collection.isEmpty())
+        }
         assertEquals(4, CategoryDirectory(choices).names.size)
     }
 

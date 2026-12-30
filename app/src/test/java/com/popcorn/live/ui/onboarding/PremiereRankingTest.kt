@@ -116,6 +116,28 @@ class PremiereRankingTest {
     }
 
     @Test
+    fun keepsPreferredCardsFirstEvenWhenAnotherLanguageMatchesTheFavoriteGenre() {
+        val local = (11..16).map { movie(it, "Titre $it", category = "opaque") }
+        val other = (1..9).map { movie(it, "[ES] Ailleurs $it", genre = "Action", category = "opaque") }
+        val subtitles = movie(91, "[VOSTFR] Original", genre = "Action", category = "opaque")
+        val unknown = movie(92, "[MULTI] Monde", genre = "Action", category = "opaque")
+        val items = other + subtitles + unknown + local
+        val names = mapOf((MediaKind.Movies to "opaque") to "[FR] Films")
+        val draft = Premiere(surprise = 100, genres = mapOf("Action" to 2))
+        val ranked = rankPremiere(items, draft, categories = names)
+        assertTrue(ranked.take(4).all { it in local })
+        assertEquals(items.toSet(), ranked.toSet())
+        val spanish = draft.withPreference(1, 2)
+        assertTrue(rankPremiere(items, spanish, categories = names).take(4).all { it in other })
+        val any = draft.withPreference(1, 5).withPreference(2, 4)
+        assertEquals(5, any.discoveryLanguage)
+        assertTrue(rankPremiere(items, any, categories = names).first() in other)
+        assertEquals(0, any.withPreference(4, 0).discoveryLanguage)
+        val less = draft.withOpinion(local.first().premiereId(), "less")
+        assertTrue(local.first() !in rankPremiere(items, less, categories = names).take(4))
+    }
+
+    @Test
     fun sortsStationsBySpokenLanguageCountryAndSelectedOrderWithOneEditionEach() {
         val french = station(1, "La Une HD", "fr", language = "fra")
         val canadian = station(2, "La Une FHD", "ca", language = "fra")

@@ -110,7 +110,3 @@ internal fun rankedCategories(
     }
     return result + ranked.map { it.choice }
 }
-
-/** A refusal beyond the initial sample disqualifies the whole preview, preserving source order in the catalog. */
-internal fun CategoryChoice.acceptsPreview(items: List<MediaItem>, viewer: Premiere?): Boolean =
-    PremiereCategoryScorer(viewer).sample(category, items) != null

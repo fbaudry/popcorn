@@ -16,7 +16,7 @@ import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.ui.onboarding.CategoryChoice
 import com.popcorn.live.ui.onboarding.CategoryNames
 import com.popcorn.live.ui.onboarding.Premiere
-import com.popcorn.live.ui.onboarding.acceptsPreview
+import com.popcorn.live.ui.onboarding.PremiereCategoryScorer
 import com.popcorn.live.ui.onboarding.categoryCandidates
 import com.popcorn.live.ui.onboarding.categoryChoices
 import com.popcorn.live.ui.onboarding.rankedCategories
@@ -86,12 +86,13 @@ internal suspend fun categoryShelves(
     for ((kind, entries) in candidates.groupBy { it.category.kind }) {
         for ((id, titles) in samples(kind, entries.map { it.category.id })) metadata[kind to id] = titles
     }
-    // A rejected preview can expose a refusal not present in the three-title sample.
+    // Recheck the visible cards so a later refusal only removes that title.
     // Bound the retries even if no category qualifies.
     // A one-title category is a poor first row when fuller, equally accessible choices exist.
     val (full, short) = candidates.partition { metadata[it.category.kind to it.category.id].orEmpty().size >= 3 }
     val ranked = (rankedCategories(full, viewer, metadata) + rankedCategories(short, viewer, metadata))
         .take(8).toMutableList()
+    val scorer = PremiereCategoryScorer(viewer)
     val result = mutableListOf<HomeShelf>()
     while (ranked.isNotEmpty() && result.size < 4) {
         val missing = result.take(2).map { it.section }.distinct().singleOrNull()
@@ -99,8 +100,8 @@ internal suspend fun categoryShelves(
             missing != null && (it.category.kind == MediaKind.Movies) != (missing == AppSection.Movies)
         } ?: ranked.first()
         ranked.remove(next)
-        val titles = preview(next.category.kind, next.category.id)
-        if (titles.isNotEmpty() && next.acceptsPreview(titles, viewer)) result += next.shelf(titles)
+        val titles = scorer.preview(next.category, preview(next.category.kind, next.category.id))
+        if (titles.isNotEmpty()) result += next.shelf(titles)
     }
     return result
 }

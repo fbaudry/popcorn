@@ -65,6 +65,12 @@ four previews, including one alternate. Focus never invokes that reader.
 A category shelf carries an empty collection and a typed menu ID so the gallery
 and scoped search both use the complete category.
 
+[Discovery](home-mosaic.md#titres-de-découverte) and casting use bounded position
+windows and language/category index seeks. They read at most 288 lightweight
+movie rows and 208 series rows, then up to 80 cards per format, without plots.
+A revision check discards stale results. Ranking uses the profile language and
+keeps unknown editions eligible. The paged catalog and search retain their order.
+
 The collection expands from its measured source in 613 ms and folds back in
 467 ms. The grid masks the flash wherever the background is already opaque.
 The first 40 titles can be read from a bounded alphabetical index range while

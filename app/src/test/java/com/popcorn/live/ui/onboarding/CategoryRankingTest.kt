@@ -6,7 +6,6 @@ import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.MediaKind.Movies
 import com.popcorn.live.catalog.MediaKind.Series
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -151,25 +150,30 @@ class CategoryRankingTest {
     }
 
     @Test
-    fun checksTheEntirePreviewWithoutFilteringOrReorderingIt() {
+    fun filtersOnlyIneligibleTitlesAndRecalculatesTheSampleDenominator() {
         val category = category("same", "Comédie")
         val choice = categoryChoices(listOf(category)).single()
         val items = (1..8).map { category.item(it) }
         val viewer = Premiere(genres = mapOf("Horreur" to -1))
         val blocked = items.dropLast(1) + items.last().copy(genre = "Comedy, horror")
+        val scorer = PremiereCategoryScorer(viewer)
 
-        assertTrue(choice.acceptsPreview(items, viewer))
-        assertFalse(choice.acceptsPreview(emptyList(), viewer))
-        assertFalse(choice.acceptsPreview(blocked, viewer))
-        assertTrue(choice.acceptsPreview(blocked, null))
-        assertTrue(rankedCategories(listOf(choice), viewer, blocked.byCategory()).isEmpty())
+        assertEquals(items, scorer.preview(category, items))
+        assertTrue(scorer.preview(category, emptyList()).isEmpty())
+        assertEquals(items.dropLast(1), scorer.preview(category, blocked))
+        assertEquals(blocked, PremiereCategoryScorer(null).preview(category, blocked))
+        assertEquals(listOf(choice), rankedCategories(listOf(choice), viewer, blocked.byCategory()))
         for (rating in listOf("no", "seen")) {
             val rated = viewer.copy(ratings = mapOf(items.last().premiereId() to rating))
-            assertFalse(choice.acceptsPreview(items, rated))
-            assertTrue(rankedCategories(listOf(choice), rated, items.byCategory()).isEmpty())
+            val filtered = PremiereCategoryScorer(rated)
+            assertEquals(items.dropLast(1), filtered.preview(category, items))
+            assertEquals(listOf(choice), rankedCategories(listOf(choice), rated, items.byCategory()))
+            assertTrue(rankedCategories(listOf(choice), rated, items.takeLast(1).byCategory()).isEmpty())
+            val mixed = listOf(items.first().copy(name = "[FR] Une idée"), items.last())
+            assertTrue(filtered.sample(category, mixed)!!.preferredLanguage)
         }
-        assertFalse(choice.acceptsPreview(listOf(items.first().copy(kind = Series)), viewer))
-        assertFalse(choice.acceptsPreview(listOf(items.first().copy(categoryId = "other")), viewer))
+        assertTrue(scorer.preview(category, listOf(items.first().copy(kind = Series))).isEmpty())
+        assertTrue(scorer.preview(category, listOf(items.first().copy(categoryId = "other"))).isEmpty())
         assertEquals((1..8).toList(), items.map { it.id })
     }
 
