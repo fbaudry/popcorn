@@ -4,6 +4,7 @@ import argparse
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import subprocess
 from types import SimpleNamespace
 import unittest
@@ -16,6 +17,9 @@ SERIAL = "emulator-5560"
 AVD = "Android_TV_Test"
 TARGET = [ADB, "-s", SERIAL]
 MATCH = b"Android_TV_Test\r\nOK\r\n"
+SECOND = "emulator-5562"
+SECOND_AVD = "Android_TV_Second"
+SECOND_MATCH = b"Android_TV_Second\r\nOK\r\n"
 
 
 @patch("remote.subprocess.check_output")
@@ -37,6 +41,122 @@ class RemoteTest(unittest.TestCase):
     def post(self, key="up", path="/key", **headers):
         fields = {"Origin": self.target.origin, "X-Popcorn-Key": key, **headers}
         return self.request("POST", path, **fields)[0]
+
+    def viewer(self, path="/"):
+        status, _, page = self.request("GET", path)
+        self.assertEqual(status, 200)
+        self.assertNotIn(SECOND.encode(), page)
+        self.assertNotIn(SECOND_AVD.encode(), page)
+        return {"X-Popcorn-View": re.search(rb'data-view="([^"]+)"', page)[1].decode()}
+
+    def select(self, viewer, mode, expected=200):
+        headers = {"Origin": self.target.origin, "X-Popcorn-Mode": mode, **viewer}
+        status, _, data = self.request("POST", "/select", **headers)
+        self.assertEqual(status, expected)
+        return {"X-Popcorn-View": data.decode()} if status == 200 else None
+
+    @patch("remote.subprocess.Popen")
+    def test_demo_private_real_and_back_revoke_all_prior_requests(self, popen, run):
+        self.target.real = remote.Remote(ADB, SECOND, SECOND_AVD)
+        demo = self.viewer()
+        self.select(demo, "real", 403)
+        private = self.select(demo, "private")
+        for headers in ({}, demo, private):
+            for path in ("/video", "/frame"):
+                self.assertEqual(self.request("GET", path, **headers)[0], 403)
+            self.assertEqual(self.post(**headers), 403)
+        self.select(demo, "real", 403)
+        self.assertEqual(self.request("GET", "/real")[0], 404)
+        self.assertEqual(self.request("GET", "/select")[0], 404)
+        self.assertEqual(self.post(path="/select", Origin="http://bad", **private), 403)
+        run.assert_not_called()
+        popen.assert_not_called()
+
+        run.side_effect = [SECOND_MATCH, SECOND_MATCH, b"", SECOND_MATCH, remote.PNG_SIGNATURE]
+        real = self.select(private, "real")
+        self.assertEqual(self.post(**demo), 403)
+        self.assertEqual(self.post(**private), 403)
+        self.assertEqual(self.post(**real), 204)
+        self.assertEqual(self.request("GET", "/frame", **real)[0], 200)
+        self.assertTrue(all(call.args[0][:3] == [ADB, "-s", SECOND] for call in run.call_args_list))
+        demo2 = self.select(real, "demo")
+        run.reset_mock()
+        self.assertEqual(self.post(**real), 403)
+        self.assertEqual(self.post(**demo), 403)
+        self.assertEqual(self.request("GET", "/video", **real)[0], 403)
+        self.select(real, "private", 403)
+        run.assert_not_called()
+        run.side_effect = [MATCH, b""]
+        self.assertEqual(self.post(**demo2), 204)
+        self.assertTrue(all(call.args[0][:3] == TARGET for call in run.call_args_list))
+
+    @patch("remote.subprocess.Popen")
+    def test_private_entry_and_new_page_have_no_implicit_capture(self, popen, run):
+        self.assertEqual(self.request("GET", "/private")[0], 404)
+        self.target.real = remote.Remote(ADB, SECOND, SECOND_AVD)
+        private = self.viewer("/private")
+        self.assertEqual(self.target.mode, "private")
+        self.assertEqual(self.post(**private), 403)
+        self.assertEqual(self.request("GET", "/video", **private)[0], 403)
+        self.assertEqual(json.loads(self.request("GET", "/stats")[2])["mode"], "private")
+        run.assert_not_called()
+        run.return_value = MATCH
+        self.select(private, "real", 503)
+        self.assertEqual(self.request("GET", "/frame", **private)[0], 403)
+        run.return_value = SECOND_MATCH
+        real = self.select(private, "real")
+        masked = self.select(real, "private")
+        self.assertEqual(self.post(**real), 403)
+        self.assertEqual(self.request("GET", "/frame", **masked)[0], 403)
+        run.reset_mock()
+        self.viewer()
+        self.assertEqual(self.target.mode, "demo")
+        self.select(masked, "real", 403)
+        self.assertEqual(self.request("GET", "/video", **real)[0], 403)
+        run.assert_not_called()
+        popen.assert_not_called()
+
+    @patch("remote.subprocess.Popen")
+    def test_mask_stops_live_capture_and_suppresses_buffered_bytes(self, popen, run):
+        self.target.real = remote.Remote(ADB, SECOND, SECOND_AVD)
+        run.return_value = SECOND_MATCH
+        real = self.select(self.viewer("/private"), "real")
+        process = popen.return_value
+
+        def late_bytes(_):
+            self.select(real, "private")
+            return b"buffered"
+
+        process.stdout.read.side_effect = late_bytes
+        status, _, data = self.request("GET", "/video", **real)
+        self.assertEqual(status, 200)
+        self.assertEqual(data, b"")
+        self.assertEqual(popen.call_args.args[0][:3], [ADB, "-s", SECOND])
+        process.kill.assert_called()
+        process.wait.assert_called_once()
+        self.assertIsNone(self.target.recording)
+
+    def test_key_cannot_outlive_a_switch_during_identity_check(self, run):
+        self.target.real = remote.Remote(ADB, SECOND, SECOND_AVD)
+        demo = self.viewer()
+
+        def late_check(*args, **kwargs):
+            self.select(demo, "private")
+            return MATCH
+
+        run.side_effect = late_check
+        self.assertEqual(self.post(**demo), 403)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0], [*TARGET, "emu", "avd", "name"])
+
+    def test_stopped_demo_does_not_block_the_private_panel(self, run):
+        self.target.real = remote.Remote(ADB, SECOND, SECOND_AVD)
+        demo = self.viewer()
+        run.side_effect = subprocess.TimeoutExpired("adb", 1)
+        self.assertEqual(self.request("GET", "/video", **demo)[0], 409)
+        self.select(demo, "private")
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0], [*TARGET, "emu", "avd", "name"])
 
     def test_remote_keys(self, run):
         for key, code in {
@@ -175,6 +295,31 @@ class RemoteTest(unittest.TestCase):
 
 
 class ConfigurationTest(unittest.TestCase):
+    @patch("remote.find_adb")
+    def test_requires_two_distinct_emulators_and_complete_options(self, find_adb):
+        base = ["remote.py", "--serial", SERIAL, "--avd", AVD]
+        for options in (
+            ["--real-serial", SECOND], ["--real-avd", SECOND_AVD],
+            ["--real-serial", SERIAL, "--real-avd", SECOND_AVD],
+            ["--real-serial", SECOND, "--real-avd", AVD],
+            ["--real-serial", "other", "--real-avd", SECOND_AVD],
+        ):
+            with self.subTest(options=options), patch("sys.argv", base + options), patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as error:
+                    remote.main()
+                self.assertEqual(error.exception.code, 2)
+        find_adb.assert_not_called()
+
+    @patch("remote.ThreadingHTTPServer")
+    @patch("remote.subprocess.check_output", return_value=MATCH)
+    @patch("remote.find_adb", return_value=ADB)
+    def test_dual_mode_startup_never_contacts_an_emulator(self, find_adb, run, server):
+        args = ["remote.py", "--serial", SERIAL, "--avd", AVD, "--real-serial", SECOND, "--real-avd", SECOND_AVD]
+        with patch("sys.argv", args), patch("builtins.print"):
+            remote.main()
+        run.assert_not_called()
+        self.assertEqual(server.return_value.remote.real.target, (ADB, "-s", SECOND))
+
     def test_port_range(self):
         self.assertEqual(remote.port_number("38917"), 38917)
         for port in ("0", "65536", "1234/abc", "-1", "", "1234\n"):

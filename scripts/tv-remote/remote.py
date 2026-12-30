@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import shutil
 import subprocess
@@ -62,7 +63,7 @@ def port_number(value):
 
 
 class Remote:
-    def __init__(self, adb, serial, avd, port=PORT):
+    def __init__(self, adb, serial, avd, port=PORT, real=None):
         self.target = (adb, "-s", emulator_serial(serial))
         self.avd = avd_name(avd).encode("utf-8")
         self.authority = f"{HOST}:{port}"
@@ -70,6 +71,21 @@ class Remote:
         self.stats = (None, "waiting", 0, 0)
         self.capture = threading.Lock()
         self.control = threading.Lock()
+        self.real = real
+        self.gate = threading.Lock()
+        self.view = None
+        self.mode = "demo"
+        self.recording = None
+
+    def select(self, mode):
+        # Called under gate. A fresh capability on every transition prevents
+        # a delayed request (even from the same page) reaching another AVD.
+        self.view = secrets.token_urlsafe(24)
+        self.mode = mode
+        self.stats = (None, "private" if mode == "private" else "waiting", 0, 0)
+        if self.recording is not None:
+            self.recording.kill()
+        return self.view
 
     def adb(self, *args, timeout):
         return subprocess.check_output(
@@ -107,13 +123,44 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def stream(self, remote):
+    def authorized(self):
+        remote = self.server.remote
+        tokens = self.headers.get_all("X-Popcorn-View", [])
+        if remote.real is None:
+            return not tokens
+        return remote.view is not None and tokens == [remote.view]
+
+    def device(self):
+        remote = self.server.remote
+        if not self.authorized() or remote.mode == "private":
+            return None
+        return remote if remote.mode == "demo" else remote.real
+
+    def select_view(self, remote):
+        modes = self.headers.get_all("X-Popcorn-Mode", [])
+        with remote.gate:
+            if remote.real is None or not self.authorized():
+                return self.send_error(403)
+            allowed = {"demo": ("private",), "private": ("demo", "real"), "real": ("demo", "private")}
+            if len(modes) != 1 or modes[0] not in allowed[remote.mode]:
+                return self.send_error(403)
+            if modes[0] == "real" and not remote.real.matches_avd():
+                return self.send_error(503)
+            view = remote.select(modes[0])
+        self.reply(view.encode(), "text/plain")
+
+    def stream(self, device):
+        remote = self.server.remote
         try:
-            process = subprocess.Popen(
-                [*remote.target, "exec-out", "screenrecord", "--output-format=h264",
-                 "--bit-rate", "5000000", "--time-limit", "180", "-"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
-            )
+            with remote.gate:
+                if self.device() is not device:
+                    return self.send_error(403)
+                process = subprocess.Popen(
+                    [*device.target, "exec-out", "screenrecord", "--output-format=h264",
+                     "--bit-rate", "5000000", "--time-limit", "180", "-"],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+                )
+                remote.recording = process
         except OSError:
             return self.send_error(503)
         # A static screen may stop producing bytes. Reap adb even if the viewer
@@ -135,11 +182,16 @@ class Handler(BaseHTTPRequestHandler):
             self.begin("video/h264")
             while data := process.stdout.read(65536):
                 last_data = monotonic()
-                self.wfile.write(data)
+                with remote.gate:
+                    if self.device() is not device:
+                        break
+                    self.wfile.write(data)
         except OSError:
             pass
         finally:
             done.set()
+            with remote.gate:
+                remote.recording = None
             process.kill()
             process.stdout.close()
             process.wait()
@@ -150,8 +202,14 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get_all("Origin", []) not in ([], [remote.origin])
                 or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")):
             return self.send_error(403)
-        if self.path == "/":
-            return self.reply(INDEX, "text/html; charset=utf-8")
+        if self.path == "/" or (self.path == "/private" and remote.real is not None):
+            page = INDEX
+            if remote.real is not None:
+                mode = "private" if self.path == "/private" else "demo"
+                with remote.gate:
+                    view = remote.select(mode)
+                page = INDEX.replace(b'data-view=""', f'data-view="{view}" data-mode="{mode}"'.encode())
+            return self.reply(page, "text/html; charset=utf-8")
         if self.path == "/player.mjs":
             return self.reply(PLAYER, "text/javascript; charset=utf-8")
         if self.path == "/stats":
@@ -162,24 +220,32 @@ class Handler(BaseHTTPRequestHandler):
             }).encode(), "application/json")
         if self.path not in ("/frame", "/video"):
             return self.send_error(404)
+        with remote.gate:
+            device = self.device()
+        if device is None:
+            return self.send_error(403)
         if not remote.capture.acquire(blocking=False):
             return self.send_error(429)
         try:
-            if not remote.matches_avd():
-                return self.send_error(503)
+            if not device.matches_avd():
+                return self.send_error(409 if remote.real is not None else 503)
             if self.path == "/video":
-                return self.stream(remote)
-            image = remote.adb("exec-out", "screencap", "-p", timeout=4)
+                return self.stream(device)
+            with remote.gate:
+                if self.device() is not device:
+                    return self.send_error(403)
+                image = device.adb("exec-out", "screencap", "-p", timeout=4)
+                if not image.startswith(PNG_SIGNATURE):
+                    return self.send_error(503)
+                self.connection.settimeout(2)
+                self.reply(image, "image/png")
         except (OSError, subprocess.SubprocessError):
             return self.send_error(503)
         finally:
             remote.capture.release()
-        if not image.startswith(PNG_SIGNATURE):
-            return self.send_error(503)
-        self.reply(image, "image/png")
 
     def do_POST(self):
-        if self.path not in ("/key", "/stats"):
+        if self.path not in ("/key", "/stats", "/select"):
             return self.send_error(404)
         remote = self.server.remote
         if (self.headers.get_all("Host") != [remote.authority]
@@ -189,12 +255,21 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get_all("Content-Length", []) not in ([], ["0"])
                 or "Transfer-Encoding" in self.headers):
             return self.send_error(400)
+        if self.path == "/select":
+            return self.select_view(remote)
+        with remote.gate:
+            device = self.device()
+        if device is None:
+            return self.send_error(403)
         if self.path == "/stats":
             stats = re.fullmatch(r"(h264|png|waiting),([0-9]{1,3}),([0-9]{1,3})",
                                  self.headers.get("X-Popcorn-Stats", ""))
             if not stats:
                 return self.send_error(400)
-            remote.stats = (monotonic(), stats[1], int(stats[2]), int(stats[3]))
+            with remote.gate:
+                if self.device() is not device:
+                    return self.send_error(403)
+                remote.stats = (monotonic(), stats[1], int(stats[2]), int(stats[3]))
             self.send_response(204)
             return self.end_headers()
         key = KEYS.get(self.headers.get("X-Popcorn-Key"))
@@ -203,9 +278,12 @@ class Handler(BaseHTTPRequestHandler):
         if not remote.control.acquire(blocking=False):
             return self.send_error(429)
         try:
-            if not remote.matches_avd():
-                return self.send_error(503)
-            remote.adb("shell", "input", "keyevent", key, timeout=2)
+            if not device.matches_avd():
+                return self.send_error(409 if remote.real is not None else 503)
+            with remote.gate:
+                if self.device() is not device:
+                    return self.send_error(403)
+                device.adb("shell", "input", "keyevent", key, timeout=2)
         except (OSError, subprocess.SubprocessError):
             return self.send_error(503)
         finally:
@@ -218,13 +296,20 @@ def main():
     parser = argparse.ArgumentParser(description="Afficher et piloter un émulateur Android TV déjà lancé.")
     parser.add_argument("--serial", required=True, type=emulator_serial, help="identifiant fourni par adb devices")
     parser.add_argument("--avd", required=True, type=avd_name, help="nom exact de l’AVD actif")
+    parser.add_argument("--real-serial", type=emulator_serial, help="identifiant du second émulateur")
+    parser.add_argument("--real-avd", type=avd_name, help="nom exact du second AVD")
     parser.add_argument("--port", type=port_number, default=PORT, help=f"port local (par défaut {PORT})")
     args = parser.parse_args()
+    if bool(args.real_serial) != bool(args.real_avd):
+        parser.error("--real-serial et --real-avd doivent être fournis ensemble")
+    if args.real_serial == args.serial or args.real_avd == args.avd:
+        parser.error("Démo et Réel nécessitent deux émulateurs et noms d’AVD distincts")
     adb = find_adb()
     if not adb:
         raise SystemExit("ADB introuvable. Ajouter platform-tools au PATH ou définir ANDROID_HOME.")
-    remote = Remote(adb, args.serial, args.avd, args.port)
-    if not remote.matches_avd(timeout=5):
+    real = Remote(adb, args.real_serial, args.real_avd, args.port) if args.real_serial else None
+    remote = Remote(adb, args.serial, args.avd, args.port, real)
+    if real is None and not remote.matches_avd(timeout=5):
         raise SystemExit("Émulateur introuvable ou nom d’AVD différent. Vérifier --serial et --avd.")
     try:
         server = ThreadingHTTPServer((HOST, args.port), Handler)
