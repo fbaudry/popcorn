@@ -68,6 +68,7 @@ private val CinemaShade = Brush.horizontalGradient(
 @Composable
 internal fun SettingsScreen(
     onManageProfiles: () -> Unit,
+    onPremiere: (() -> Unit)? = null,
     profileName: String?,
     popcornCategories: Boolean,
     onCategoriesChanged: (Boolean) -> Unit,
@@ -127,6 +128,13 @@ internal fun SettingsScreen(
                         onClick = onManageProfiles,
                         modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(profiles),
                     )
+                    if (onPremiere != null) {
+                        CinemaMenuTicket(
+                            "Mon univers", "Mes goûts, mes chaînes et mon accueil", R.drawable.ic_settings_profiles,
+                            onClick = onPremiere,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                    }
                     CinemaMenuTicket(
                         "Catégories TV",
                         listOfNotNull(if (popcornCategories) "Popcorn" else "Catalogue", profileName).joinToString(" · "),

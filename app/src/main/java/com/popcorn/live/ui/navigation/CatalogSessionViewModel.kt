@@ -12,6 +12,7 @@ import com.popcorn.live.ui.live.LiveViewModel
 import com.popcorn.live.ui.media.MovieDetailsViewModel
 import com.popcorn.live.ui.media.MoviesViewModel
 import com.popcorn.live.ui.media.SeriesViewModel
+import com.popcorn.live.ui.onboarding.PremiereSession
 import com.popcorn.live.ui.player.PlaybackViewModel
 import com.popcorn.live.user.LibraryOwner
 import kotlinx.coroutines.CompletableDeferred
@@ -43,6 +44,10 @@ internal class CatalogSessionViewModel : ViewModel() {
 }
 
 internal class CatalogViewModels(val services: XtreamServices, val owner: LibraryOwner) {
+    val premiere = PremiereSession(services.profilePreferences.premiere(services.accountKey, owner)) { value ->
+        services.profilePreferences.savePremiere(services.accountKey, owner, value)
+    }
+    val navigation = TvNavigation()
     val store = ViewModelStore()
     val library = services.library(owner)
     private val categoryChoice = MutableStateFlow(services.profilePreferences.usesPopcornCategories(services.accountKey, owner))
