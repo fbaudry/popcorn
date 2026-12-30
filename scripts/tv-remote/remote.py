@@ -3,18 +3,20 @@
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import subprocess
 import threading
+from time import monotonic
 
 HOST = "127.0.0.1"
 PORT = 38915
-AUTHORITY = f"{HOST}:{PORT}"
-ORIGIN = f"http://{AUTHORITY}"
 INDEX = Path(__file__).with_name("index.html").read_bytes()
+PLAYER = Path(__file__).with_name("player.mjs").read_bytes()
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 KEYS = {
     "up": "DPAD_UP",
@@ -53,10 +55,19 @@ def avd_name(name):
     return name
 
 
+def port_number(value):
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+        raise argparse.ArgumentTypeError("indiquer un port entre 1 et 65535")
+    return int(value)
+
+
 class Remote:
-    def __init__(self, adb, serial, avd):
+    def __init__(self, adb, serial, avd, port=PORT):
         self.target = (adb, "-s", emulator_serial(serial))
         self.avd = avd_name(avd).encode("utf-8")
+        self.authority = f"{HOST}:{port}"
+        self.origin = f"http://{self.authority}"
+        self.stats = (None, "waiting", 0, 0)
         self.capture = threading.Lock()
         self.control = threading.Lock()
 
@@ -77,52 +88,118 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def reply(self, body, mime):
+    def begin(self, mime, size=None):
         self.send_response(200)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
+        if size is not None:
+            self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
-                         "base-uri 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:")
+                         "base-uri 'none'; style-src 'unsafe-inline'; img-src blob:")
         self.end_headers()
+
+    def reply(self, body, mime):
+        self.begin(mime, len(body))
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def stream(self, remote):
+        try:
+            process = subprocess.Popen(
+                [*remote.target, "exec-out", "screenrecord", "--output-format=h264",
+                 "--bit-rate", "5000000", "--time-limit", "180", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+            )
+        except OSError:
+            return self.send_error(503)
+        # A static screen may stop producing bytes. Reap adb even if the viewer
+        # disappears while read() is blocked. Socket select also works on Windows.
+        done = threading.Event()
+        deadline = monotonic() + 185
+        last_data = monotonic()
+
+        def watch():
+            while not done.wait(0.5):
+                if (monotonic() > min(deadline, last_data + 10)
+                        or select.select([self.connection], [], [], 0)[0]):
+                    process.kill()
+                    break
+
+        try:
+            self.connection.settimeout(2)
+            threading.Thread(target=watch, daemon=True).start()
+            self.begin("video/h264")
+            while data := process.stdout.read(65536):
+                last_data = monotonic()
+                self.wfile.write(data)
+        except OSError:
+            pass
+        finally:
+            done.set()
+            process.kill()
+            process.stdout.close()
+            process.wait()
+
     def do_GET(self):
-        if (self.headers.get_all("Host") != [AUTHORITY]
-                or self.headers.get_all("Origin", []) not in ([], [ORIGIN])
+        remote = self.server.remote
+        if (self.headers.get_all("Host") != [remote.authority]
+                or self.headers.get_all("Origin", []) not in ([], [remote.origin])
                 or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")):
             return self.send_error(403)
         if self.path == "/":
             return self.reply(INDEX, "text/html; charset=utf-8")
-        if self.path != "/frame":
+        if self.path == "/player.mjs":
+            return self.reply(PLAYER, "text/javascript; charset=utf-8")
+        if self.path == "/stats":
+            updated, mode, received, decoded = remote.stats
+            return self.reply(json.dumps({
+                "mode": mode, "received_fps": received, "decoded_fps": decoded,
+                "age_seconds": round(monotonic() - updated, 1) if updated is not None else None,
+            }).encode(), "application/json")
+        if self.path not in ("/frame", "/video"):
             return self.send_error(404)
-        remote = self.server.remote
-        with remote.capture:
-            try:
-                if not remote.matches_avd():
-                    return self.send_error(503)
-                image = remote.adb("exec-out", "screencap", "-p", timeout=4)
-            except (OSError, subprocess.SubprocessError):
+        if not remote.capture.acquire(blocking=False):
+            return self.send_error(429)
+        try:
+            if not remote.matches_avd():
                 return self.send_error(503)
+            if self.path == "/video":
+                return self.stream(remote)
+            image = remote.adb("exec-out", "screencap", "-p", timeout=4)
+        except (OSError, subprocess.SubprocessError):
+            return self.send_error(503)
+        finally:
+            remote.capture.release()
         if not image.startswith(PNG_SIGNATURE):
             return self.send_error(503)
         self.reply(image, "image/png")
 
     def do_POST(self):
-        if self.path != "/key":
+        if self.path not in ("/key", "/stats"):
             return self.send_error(404)
-        if (self.headers.get_all("Host") != [AUTHORITY]
-                or self.headers.get_all("Origin") != [ORIGIN]
+        remote = self.server.remote
+        if (self.headers.get_all("Host") != [remote.authority]
+                or self.headers.get_all("Origin") != [remote.origin]
                 or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
             return self.send_error(403)
-        key = KEYS.get(self.headers.get("X-Popcorn-Key"))
-        if (not key or self.headers.get_all("Content-Length", []) not in ([], ["0"])
+        if (self.headers.get_all("Content-Length", []) not in ([], ["0"])
                 or "Transfer-Encoding" in self.headers):
             return self.send_error(400)
-        remote = self.server.remote
+        if self.path == "/stats":
+            stats = re.fullmatch(r"(h264|png|waiting),([0-9]{1,3}),([0-9]{1,3})",
+                                 self.headers.get("X-Popcorn-Stats", ""))
+            if not stats:
+                return self.send_error(400)
+            remote.stats = (monotonic(), stats[1], int(stats[2]), int(stats[3]))
+            self.send_response(204)
+            return self.end_headers()
+        key = KEYS.get(self.headers.get("X-Popcorn-Key"))
+        if not key:
+            return self.send_error(400)
         if not remote.control.acquire(blocking=False):
             return self.send_error(429)
         try:
@@ -141,20 +218,21 @@ def main():
     parser = argparse.ArgumentParser(description="Afficher et piloter un émulateur Android TV déjà lancé.")
     parser.add_argument("--serial", required=True, type=emulator_serial, help="identifiant fourni par adb devices")
     parser.add_argument("--avd", required=True, type=avd_name, help="nom exact de l’AVD actif")
+    parser.add_argument("--port", type=port_number, default=PORT, help=f"port local (par défaut {PORT})")
     args = parser.parse_args()
     adb = find_adb()
     if not adb:
         raise SystemExit("ADB introuvable. Ajouter platform-tools au PATH ou définir ANDROID_HOME.")
-    remote = Remote(adb, args.serial, args.avd)
+    remote = Remote(adb, args.serial, args.avd, args.port)
     if not remote.matches_avd(timeout=5):
         raise SystemExit("Émulateur introuvable ou nom d’AVD différent. Vérifier --serial et --avd.")
     try:
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server = ThreadingHTTPServer((HOST, args.port), Handler)
     except OSError:
-        raise SystemExit(f"Impossible d’écouter sur {ORIGIN}/. Vérifier si le port est déjà utilisé.") from None
+        raise SystemExit(f"Impossible d’écouter sur {remote.origin}/. Vérifier si le port est déjà utilisé.") from None
     with server:
         server.remote = remote
-        print(f"Android TV · {ORIGIN}/ · Ctrl+C pour fermer", flush=True)
+        print(f"Android TV · {remote.origin}/ · Ctrl+C pour fermer", flush=True)
         server.serve_forever()
 
 

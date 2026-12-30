@@ -2,6 +2,7 @@
 
 import argparse
 from io import BytesIO
+import json
 from pathlib import Path
 import subprocess
 from types import SimpleNamespace
@@ -23,18 +24,18 @@ class RemoteTest(unittest.TestCase):
         self.target = remote.Remote(ADB, SERIAL, AVD)
 
     def request(self, method, path, **headers):
-        fields = {"Host": remote.AUTHORITY, **headers}
+        fields = {"Host": self.target.authority, **headers}
         lines = [f"{method} {path} HTTP/1.1", *(f"{name}: {value}" for name, value in fields.items()), "", ""]
         response = BytesIO()
         request = SimpleNamespace(
-            makefile=lambda *_: BytesIO("\r\n".join(lines).encode()), sendall=response.write
+            makefile=lambda *_: BytesIO("\r\n".join(lines).encode()), sendall=response.write, settimeout=lambda _: None
         )
         remote.Handler(request, ("127.0.0.1", 1), SimpleNamespace(remote=self.target))
         head, _, body = response.getvalue().partition(b"\r\n\r\n")
         return int(head.split()[1]), head, body
 
     def post(self, key="up", path="/key", **headers):
-        fields = {"Origin": remote.ORIGIN, "X-Popcorn-Key": key, **headers}
+        fields = {"Origin": self.target.origin, "X-Popcorn-Key": key, **headers}
         return self.request("POST", path, **fields)[0]
 
     def test_remote_keys(self, run):
@@ -69,6 +70,11 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"frame-ancestors 'none'", headers)
         self.assertIn(b"id=\"tv\"", body)
+        self.assertIn(b'./player.mjs', body)
+        status, headers, body = self.request("GET", "/player.mjs")
+        self.assertEqual(status, 200)
+        self.assertIn(b"text/javascript", headers)
+        self.assertIn(b"VideoDecoder", body)
         run.assert_not_called()
 
         image = remote.PNG_SIGNATURE + b"simulated pixels"
@@ -99,6 +105,68 @@ class RemoteTest(unittest.TestCase):
         run.side_effect = [MATCH, b"not an image"]
         self.assertEqual(self.request("GET", "/frame")[0], 503)
 
+    @patch("remote.subprocess.Popen")
+    def test_video_uses_exact_emulator_and_closes_process(self, popen, run):
+        run.return_value = MATCH
+        data = b"\x00\x00\x00\x01\x67\x42\xc0\x29" + bytes(80000)
+        process = popen.return_value
+        process.stdout = BytesIO(data)
+        status, headers, body = self.request("GET", "/video")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Content-Type: video/h264", headers)
+        self.assertNotIn(b"Content-Length", headers)
+        self.assertEqual(body, data)
+        self.assertEqual(run.call_args.args[0], [*TARGET, "emu", "avd", "name"])
+        self.assertEqual(popen.call_args.args[0], [
+            *TARGET, "exec-out", "screenrecord", "--output-format=h264", "--bit-rate", "5000000",
+            "--time-limit", "180", "-",
+        ])
+        self.assertTrue(process.stdout.closed)
+        process.kill.assert_called_once()
+        process.wait.assert_called_once()
+        self.assertFalse(self.target.capture.locked())
+
+    @patch("remote.subprocess.Popen")
+    def test_video_rejects_bad_origin_busy_or_changed_device(self, popen, run):
+        self.target = remote.Remote(ADB, SERIAL, AVD, 38917)
+        self.assertEqual(self.request("GET", "/video", Host="127.0.0.1:38915")[0], 403)
+        self.assertEqual(self.request("GET", "/video", Origin="http://127.0.0.1:38915")[0], 403)
+        with self.target.capture:
+            for path in ("/video", "/frame"):
+                self.assertEqual(self.request("GET", path)[0], 429)
+        run.assert_not_called()
+        run.return_value = b"Other\nOK\n"
+        self.assertEqual(self.request("GET", "/video")[0], 503)
+        popen.assert_not_called()
+        self.assertFalse(self.target.capture.locked())
+
+    @patch("remote.subprocess.Popen")
+    def test_video_transport_error_releases_capture_and_rechecks_avd(self, popen, run):
+        run.side_effect = [MATCH, b"Other\nOK\n"]
+        process = popen.return_value
+        process.stdout.read.side_effect = BrokenPipeError()
+        self.assertEqual(self.request("GET", "/video")[0], 200)
+        process.kill.assert_called_once()
+        process.wait.assert_called_once()
+        self.assertEqual(self.request("GET", "/video")[0], 503)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(popen.call_count, 1)
+
+    def test_only_local_numeric_stats_are_accepted(self, run):
+        values = {"X-Popcorn-Stats": "h264,29,28"}
+        self.assertEqual(self.request("POST", "/stats", **values)[0], 403)
+        self.assertEqual(self.post(path="/stats", Origin="http://bad", **values), 403)
+        self.assertEqual(self.request("GET", "/stats", Host="example.org")[0], 403)
+        for invalid in ("text", "h264,-1,1", "png,1000,1", "h264,3,4,5"):
+            self.assertEqual(self.post(path="/stats", **{"X-Popcorn-Stats": invalid}), 400)
+        self.assertIsNone(json.loads(self.request("GET", "/stats")[2])["age_seconds"])
+        with patch("remote.monotonic", side_effect=[10, 11.5]):
+            self.assertEqual(self.post(path="/stats", **values), 204)
+            self.assertEqual(json.loads(self.request("GET", "/stats")[2]), {
+                "mode": "h264", "received_fps": 29, "decoded_fps": 28, "age_seconds": 1.5,
+            })
+        run.assert_not_called()
+
     def test_timeout_does_not_repeat_key_or_block_next_request(self, run):
         run.side_effect = [MATCH, subprocess.TimeoutExpired("adb", 2), MATCH, b""]
         self.assertEqual(self.post("ok"), 503)
@@ -107,6 +175,12 @@ class RemoteTest(unittest.TestCase):
 
 
 class ConfigurationTest(unittest.TestCase):
+    def test_port_range(self):
+        self.assertEqual(remote.port_number("38917"), 38917)
+        for port in ("0", "65536", "1234/abc", "-1", "", "1234\n"):
+            with self.subTest(port=port), self.assertRaises(argparse.ArgumentTypeError):
+                remote.port_number(port)
+
     def test_emulator_serial_must_be_explicit(self):
         self.assertEqual(remote.emulator_serial(SERIAL), SERIAL)
         for serial in ("", "physical-device", "127.0.0.1:5555", "emulator-0", "emulator-65536", "emulator-5560\n"):

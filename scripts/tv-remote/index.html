@@ -13,11 +13,13 @@
   header { margin-bottom: 16px }
   strong { font-size: clamp(16px, 2.1vw, 22px); letter-spacing: -.4px }
   footer, button { font: 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #b1b5bf }
-  #state { font-size: 13px; font-weight: 550; gap: 8px }
+  header div { text-align: right; font-variant-numeric: tabular-nums }
+  #fps { color: #b1b5bf; display: block; min-height: 15px; margin-top: 3px }
+  #state { justify-content: flex-end; font-size: 13px; font-weight: 550; gap: 8px }
   #state::before { content: ''; border-radius: 50%; width: 8px; height: 8px; background: #ffb454 }
   #state.live::before { background: #57df98 }
-  img { background: #000; display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; outline: 1px solid #292c33; border-radius: 6px }
-  img:fullscreen { border-radius: 0 }
+  canvas { background: #000; display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; outline: 1px solid #292c33; border-radius: 6px }
+  canvas:fullscreen { border-radius: 0 }
   footer { margin-top: 16px; flex-wrap: wrap }
   section { gap: 10px 20px; flex-wrap: wrap }
   section span { gap: 4px; white-space: nowrap }
@@ -40,9 +42,9 @@
 <main>
   <header>
     <strong>Android TV</strong>
-    <span id="state" role="status">Connexion…</span>
+    <div><span id="state" role="status">Connexion…</span><small id="fps"></small></div>
   </header>
-  <img id="tv" alt="Écran de l’émulateur Android TV" tabindex="0" aria-describedby="keys">
+  <canvas id="tv" width="1280" height="720" role="img" aria-label="Écran de l’émulateur Android TV" tabindex="0" aria-describedby="keys"></canvas>
   <footer>
     <section id="keys" aria-label="Raccourcis clavier">
       <span><kbd id="left">←</kbd><kbd id="up">↑</kbd><kbd id="down">↓</kbd><kbd id="right">→</kbd> Naviguer</span>
@@ -54,93 +56,5 @@
   </footer>
   <div id="notice" role="alert"></div>
 </main>
-<script>
-  const tv = document.getElementById('tv');
-  const label = document.getElementById('state');
-  const notice = document.getElementById('notice');
-  const full = document.getElementById('full');
-  full.onclick = () => {
-    tv.focus({preventScroll: true});
-    tv.requestFullscreen().catch(() => { notice.textContent = 'Plein écran indisponible.'; });
-  };
-
-  let url, nextFrame, fetching = false;
-  async function frame() {
-    clearTimeout(nextFrame);
-    if (fetching || document.hidden) return;
-    fetching = true;
-    try {
-      const response = await fetch('./frame', {cache: 'no-store', signal: AbortSignal.timeout(6000)});
-      if (!response.ok) throw Error();
-      const next = URL.createObjectURL(await response.blob());
-      tv.src = next;
-      if (url) URL.revokeObjectURL(url);
-      url = next;
-      if (!label.classList.contains('live')) {
-        label.classList.add('live');
-        label.textContent = 'En direct';
-      }
-    } catch {
-      label.classList.remove('live');
-      label.textContent = 'En attente';
-      pending.length = 0;
-    } finally {
-      fetching = false;
-      nextFrame = setTimeout(frame, label.classList.contains('live') ? 140 : 1200);
-    }
-  }
-
-  const keys = new Map([
-    ['ArrowLeft', 'left'], ['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowRight', 'right'],
-    ['Enter', 'ok'], ['Backspace', 'back'], ['Escape', 'back'], [' ', 'play']
-  ]);
-  const pending = [];
-  let sending = false;
-  async function sendKeys() {
-    if (sending) return;
-    sending = true;
-    try {
-      while (pending.length) {
-        const response = await fetch('./key', {
-          method: 'POST', headers: {'X-Popcorn-Key': pending.shift()},
-          signal: AbortSignal.timeout(3000)
-        });
-        if (!response.ok) throw Error();
-        notice.textContent = '';
-        frame();
-      }
-    } catch {
-      pending.length = 0;
-      notice.textContent = 'Commande non envoyée. Vérifie que l’émulateur est actif.';
-    } finally {
-      sending = false;
-    }
-  }
-
-  window.addEventListener('keydown', event => {
-    const key = keys.get(event.key);
-    if (!key || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey ||
-        event.altKey || event.shiftKey || document.hidden) return;
-    if (event.key === 'Escape' && document.fullscreenElement) return;
-    if (event.target === full && (key === 'ok' || key === 'play')) return;
-    event.preventDefault();
-    if (!label.classList.contains('live')) return;
-    // Keep rapid taps in order. Never queue a backlog when an arrow is held.
-    if (event.repeat && (!event.key.startsWith('Arrow') || sending)) return;
-    if (pending.length >= 4) return;
-    if (event.target === full) tv.focus({preventScroll: true});
-    const cap = document.getElementById(key);
-    cap.classList.add('pressed');
-    clearTimeout(cap.release);
-    cap.release = setTimeout(() => cap.classList.remove('pressed'), 160);
-    pending.push(key);
-    sendKeys();
-  });
-  window.addEventListener('blur', () => { pending.length = 0; });
-  document.addEventListener('visibilitychange', () => {
-    pending.length = 0;
-    frame();
-  });
-  frame();
-</script>
+<script type="module" src="./player.mjs"></script>
 </html>
