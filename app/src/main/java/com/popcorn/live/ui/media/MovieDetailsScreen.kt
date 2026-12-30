@@ -29,7 +29,6 @@ import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MovieDetails
 import com.popcorn.live.ui.components.CatalogSearchKind
 import com.popcorn.live.ui.navigation.catalogMetadataLabel
-import com.popcorn.live.ui.navigation.catalogReleaseYear
 import com.popcorn.live.user.PlaybackProgress
 
 @Composable
@@ -174,8 +173,7 @@ private fun RelatedMovies(
             val item = related[index]
             val presentation = remember(item) { mediaTitlePresentation(item.name, item.releaseDate) }
             DetailCover(presentation.movieTitleWithoutYear(),
-                listOfNotNull(catalogReleaseYear(item.releaseDate) ?: presentation.movieYear(), item.genre)
-                    .joinToString(" · "), item.posterUrl, focused, click)
+                remember(item) { tileCaption(item) }, item.posterUrl, focused, click)
         }
     }
 }

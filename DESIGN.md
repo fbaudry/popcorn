@@ -168,6 +168,15 @@ exclude decorative glyphs from the spoken label. Missing artwork uses the tile s
 Omit unknown durations and finish times. Retain the focus outline without
 motion and distinguish selection from focus.
 
+### Film and series artwork
+
+Keep the outer geometry, zoom, square corners and remote targets. Fit portrait
+covers on the left of horizontal tiles, with the title and one caption on the
+right. At the reference collection size a 2:3 poster occupies about 85 × 127.
+Stack the poster above centered copy on narrow or single-poster home layouts.
+For landscapes, fill the card with a directional shade behind the copy.
+The mystery reveal, channel logos and playback backdrops have separate rules.
+
 ### Shelves and collections
 
 - Show up to two shelf rows with four complete cards per window. Preview

@@ -48,7 +48,7 @@ class HomeImagesTest {
         val shelf = HomeShelf("Films", cards, collection = cards)
         val images = HomeImages()
         images.reject(url)
-        assertEquals(listOf(other), images.preview(shelf, 0))
+        assertEquals(listOf(cards.last()), images.preview(shelf, 0))
         assertEquals(listOf(cards.last()), cards.illustrated().mosaic(0, null, images.failed))
         assertEquals(listOf(cards.last()), cards.illustrated().mosaic(0, cards.last(), images.failed))
         assertEquals(cards, shelf.collection)

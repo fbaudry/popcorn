@@ -2,6 +2,7 @@ package com.popcorn.live.ui.home
 
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.ColorImage
+import coil3.Image
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -18,6 +19,7 @@ import org.junit.rules.ExternalResource
 @OptIn(DelicateCoilApi::class)
 internal class HomeTestImages : ExternalResource() {
     private lateinit var loader: ImageLoader
+    var artwork: (String?) -> Image = { ColorImage(0xFF225588.toInt(), 16, 9) }
     var fail: suspend (String) -> Boolean = { false }
 
     override fun before() {
@@ -27,7 +29,7 @@ internal class HomeTestImages : ExternalResource() {
                 override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
                     val url = chain.request.data as? String
                     if (url != null && fail(url)) return ErrorResult(null, chain.request, IOException("Unavailable test image"))
-                    return SuccessResult(ColorImage(0xFF225588.toInt(), 16, 9), chain.request, DataSource.MEMORY)
+                    return SuccessResult(artwork(url), chain.request, DataSource.MEMORY)
                 }
             })
         }.build()

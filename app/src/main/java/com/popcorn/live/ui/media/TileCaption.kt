@@ -15,7 +15,7 @@ internal fun tileCaption(item: MediaItem, durationMillis: Long? = null): String 
     if (series && runtime != null) return "Ép. 1 · $runtime"
 
     val label = item.genre?.tileGenre() ?: if (series) "Série" else "Film"
-    val detail = runtime ?: catalogReleaseYear(item.releaseDate) ?: mediaTitlePresentation(item.name, null).movieYear()
+    val detail = runtime ?: catalogReleaseYear(item.releaseDate) ?: mediaTitlePresentation(item.name, null).tileYear()
     return if (detail == null) label else "$label · $detail"
 }
 
@@ -37,3 +37,18 @@ private fun String.tileGenre(): String? =
             else -> genre
         }
     }
+
+private val unfinishedYear = Regex("""\s+\(((?:19|20)\d{2})$""")
+private val qualityAfterYear = Regex("""\s+((?:19|20)\d{2})\s+SD$""")
+
+private fun MediaTitlePresentation.tileYear() =
+    movieYear() ?: unfinishedYear.find(title)?.groupValues?.get(1)
+
+internal fun String.tileHeading(release: String?): String {
+    val year = catalogReleaseYear(release)
+    val noYear = titleYear.replace(this, "").replace(unfinishedYear, "")
+    val quality = qualityAfterYear.find(noYear)
+    return if (quality != null && quality.groupValues[1] == year) {
+        noYear.substring(0, quality.range.first).trim().ifEmpty { this }
+    } else noYear.trim().ifEmpty { this }
+}

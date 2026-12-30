@@ -45,12 +45,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.media.MediaTile
+import com.popcorn.live.ui.media.TileFormat
+import com.popcorn.live.ui.media.tileHeading
+import com.popcorn.live.ui.media.tileCaption
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -69,11 +74,12 @@ internal fun Copy(
     color: Color = TextPrimary,
     lines: Int = 1,
     weight: FontWeight = FontWeight.SemiBold,
+    textAlign: TextAlign = TextAlign.Unspecified,
 ) {
     Text(
         text, modifier, style = MaterialTheme.typography.titleLarge, fontSize = size.sp,
         lineHeight = (size * 1.12f).sp, letterSpacing = (-size * .035f).sp, fontWeight = weight,
-        color = color, maxLines = lines, overflow = TextOverflow.Ellipsis,
+        color = color, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = textAlign,
     )
 }
 
@@ -219,13 +225,23 @@ internal fun HomePoster(
             Doorway(shelf, drift)
             return@HomeButton
         }
+        if (card is HomeCard.Title || card is HomeCard.Resume) {
+            val format = when {
+                rail -> TileFormat.Shelf
+                fullHeight -> TileFormat.Hero
+                wide -> TileFormat.Wide
+                else -> TileFormat.Compact
+            }
+            HomeMediaTile(card, format, images, drift, paired)
+            if (card is HomeCard.Resume && card.progress.durationMillis > 0) {
+                ProgressLine(card.progress.positionMillis.toFloat() / card.progress.durationMillis,
+                    Modifier.align(Alignment.BottomStart))
+            }
+            return@HomeButton
+        }
         val door = card == HomeCard.Pairing || card is HomeCard.More || card == HomeCard.Browse
         if (door && images == null) Box(Modifier.fillMaxSize().background(Gold))
         else Artwork(card.image, drift = drift, images = images)
-        if (paired && card is HomeCard.Title) {
-            val label = if (card.item.kind == MediaKind.Series) "Votre série" else "Votre film"
-            Copy("✦  $label", 14, Modifier.align(Alignment.TopStart).padding(10.dp).background(Gold).padding(6.dp), FocusText)
-        }
         Column(
             Modifier.align(if (door) Alignment.Center else Alignment.BottomStart)
                 .padding(if (wide) 14.dp else 11.dp),
@@ -234,11 +250,32 @@ internal fun HomePoster(
             Copy(card.title, if (wide && !rail) 26 else 20,
                 color = if (door && images == null) FocusText else TextPrimary, lines = if (rail) 2 else 3)
             Copy(card.caption, if (wide && !rail) 18 else 15, color = if (door && images == null) FocusText else TextSecondary, weight = FontWeight.Medium)
-            if (card is HomeCard.Resume && card.progress.durationMillis > 0) {
-                ProgressLine(card.progress.positionMillis.toFloat() / card.progress.durationMillis)
-            }
         }
     }
+}
+
+@Composable
+internal fun HomeMediaTile(
+    card: HomeCard,
+    format: TileFormat,
+    images: HomeImages?,
+    drift: State<Float>? = null,
+    paired: Boolean = false,
+) {
+    val item = (card as? HomeCard.Title)?.item
+    val title = remember(item, card.title) {
+        if (item == null) card.title else card.title.tileHeading(item.releaseDate)
+    }
+    val caption = remember(card) {
+        if (card is HomeCard.Title) tileCaption(card.item, card.durationMillis) else card.caption
+    }
+    val agreement = when {
+        !paired -> null
+        item?.kind == MediaKind.Series -> "Votre série"
+        else -> "Votre film"
+    }
+    MediaTile(card.image, title, caption, format, drift,
+        agreement = agreement, onFailure = images?.let { it::reject })
 }
 
 internal fun miniatures(cards: List<HomeCard>): List<HomeCard> =
@@ -261,7 +298,7 @@ internal fun Doorway(shelf: HomeShelf, focus: State<Float>? = null) {
                             translationX = if (row.size == 1) 0f else size.width * delta * (2 * x - 1)
                             translationY = if (rows.size == 1) 0f else size.height * delta * (2 * y - 1)
                         }.background(Color(0xFF5D4B37))) {
-                            if (card.image != null) AsyncImage(card.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            if (card.image != null) AsyncImage(card.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                         }
                     }
                 }

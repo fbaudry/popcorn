@@ -499,7 +499,7 @@ private fun SearchMatch(row: CatalogSearchResult, kind: CatalogSearchKind, revis
             val mediaKind = if (kind == CatalogSearchKind.Movies) MediaKind.Movies else MediaKind.Series
             val url = row.imageUrl ?: rememberLoadedMediaCard(mediaKind, row.key.substringAfterLast(':').toIntOrNull(), revision).item?.posterUrl
             if (url.isNullOrBlank()) Box(art.background(Color(0xFF222A38)))
-            else AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = art)
+            else AsyncImage(url, null, contentScale = ContentScale.Fit, modifier = art)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(row.title, color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold,

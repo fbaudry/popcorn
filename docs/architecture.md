@@ -157,6 +157,15 @@ Automatic refreshes reuse Live data for one hour and Séries data for six hours.
 Manual refresh bypasses these intervals. Once Live is ready, Popcorn also
 refreshes stale VOD catalogs without opening their screens.
 
+[MediaTile](../app/src/main/java/com/popcorn/live/ui/media/MediaTile.kt) uses
+one Coil request sized from the outer card constraints. FIT bounds the decode
+and the painter supplies the aspect ratio. A provisional 2:3 slot holds the
+caption in place while a poster loads. The inner artwork never changes the
+request size. Portraits use Inside to avoid enlarging small sources. Panoramas
+use Crop under a fixed scrim. Four reusable gradients are selected by title
+without bitmap readback. The parent owns focus, zoom, clicks and progress.
+See [artwork framing](home-mosaic.md#cadrage-des-affiches).
+
 The initial Live tiles, recent playback and the first VOD posters are preloaded
 into the same Coil disk cache used by the screens. The warmup then fetches catalog
 artwork one request at a time, with up to 144 VOD posters per catalog during backfill,

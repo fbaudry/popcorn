@@ -56,4 +56,14 @@ class TileCaptionTest {
         assertEquals("Film · 2025", tileCaption(item.copy(genre = "inconnu ".repeat(100))))
         assertEquals("Film", tileCaption(movie.copy(genre = "VF | 4K | https://example.invalid/path")))
     }
+
+    @Test
+    fun keepsSignificantDigitsAndOnlyRemovesConfirmedSuffixesFromTheHeading() {
+        assertEquals("Le phare", "Le phare (2007".tileHeading(null))
+        assertEquals("Film · 2007", tileCaption(movie.copy(name = "Le phare (2007")))
+        assertEquals("Le phare", "Le phare 1994 SD".tileHeading("1994-06-02"))
+        assertEquals("Le phare 1994 SD", "Le phare 1994 SD".tileHeading("2001"))
+        assertEquals("Le phare 2049", "Le phare 2049".tileHeading("2017"))
+        assertEquals("1984", "1984".tileHeading(null))
+    }
 }

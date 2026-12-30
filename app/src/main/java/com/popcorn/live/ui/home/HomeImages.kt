@@ -39,8 +39,8 @@ internal class HomeImages(val placeholder: Painter? = null) {
         HomeStation(channel, icon)
     }
 
-    fun preview(shelf: HomeShelf, left: Int): List<String> = shelf.cards.asSequence()
-        .drop(left).mapNotNull { available(it.image) }.take(5).toList()
+    fun preview(shelf: HomeShelf, left: Int): List<HomeCard> = shelf.cards.asSequence()
+        .drop(left).filter { available(it.image) != null }.take(5).toList()
 }
 
 internal fun List<HomeCard.Title>.illustrated() = filter { homeImageUrl(it.image) != null }

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgrammeGuide
+import com.popcorn.live.ui.media.TileFormat
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextSecondary
@@ -155,8 +156,12 @@ internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Bool
                 .wrapContentHeight(Alignment.Top, unbounded = true).height(CardHeight),
             horizontalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            covers.forEach { url ->
-                Artwork(url, Modifier.width(CardWidth).fillMaxHeight(), images = images)
+            covers.forEach { card ->
+                Box(Modifier.width(CardWidth).fillMaxHeight()) {
+                    if (card is HomeCard.Title || card is HomeCard.Resume) {
+                        HomeMediaTile(card, TileFormat.Shelf, images)
+                    } else Artwork(card.image, images = images)
+                }
             }
         }
     }

@@ -6,9 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -37,18 +35,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.popcorn.live.ui.components.cinemaTileFocus
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -148,27 +143,11 @@ internal fun DetailCover(
         }.cinemaTileFocus(active, inset = 0.dp, zoom = 1.061f).clipToBounds()
             .background(Brush.horizontalGradient(listOf(Color(0xFF2C394C), Color(0xFF151B29)))),
     ) {
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(imageUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = drift.value
-                scaleY = scaleX
-            })
-        }
-        Box(Modifier.matchParentSize().background(
-            Brush.verticalGradient(.32f to Color(0x0E070B12), .75f to Color(0xBA080D17), .98f to Color(0xFC080C14)),
-        ))
+        MediaTile(imageUrl, title, subtitle.orEmpty(), TileFormat.Shelf, drift)
         if (badge != null) {
             Text(badge, Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color(0xC9080B13))
                 .padding(horizontal = 8.dp, vertical = 3.dp), color = TextPrimary, fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1)
-        }
-        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = TextPrimary, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-.035).em, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = Color(0xFFE6EDF6), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
         }
         if (progress != null) {
             MovieProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp))

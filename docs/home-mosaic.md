@@ -9,6 +9,12 @@ Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut r
 
 Le zoom des boutons, des logos de chaînes et des affiches de la dernière rangée garde leur bord inférieur aligné. Une affiche seule grandit moins pour laisser le titre visible.
 
+## Cadrage des affiches
+
+Une tuile horizontale conserve toute la jaquette à gauche et réserve la partie droite au titre et à une courte légende. Un visuel paysage remplit la tuile. Un dégradé latéral protège alors le texte. Les petites cases de l’accueil et la grande case unique empilent l’affiche et le titre. Dans le mode À deux, le badge reste du côté du texte.
+
+Les rangées, leurs aperçus et les grilles utilisent ce cadrage. Les images absentes ou illisibles ne suppriment aucun titre du catalogue. Sur la mosaïque, une jaquette en échec laisse sa place à une autre affiche disponible. Le billet mystère conserve son propre dévoilement. Les commandes et les positions de focus restent les mêmes.
+
 ## Titres de découverte
 
 Le casting et les suggestions partagent une sélection de 80 films et 80 séries au maximum. Le choix de langue du profil est prioritaire, avec le français par défaut. Les premiers emplacements de chaque format favorisent cette langue et les avis positifs. Les autres langues et les titres sans indice restent accessibles. Ni le pays ni la rubrique ne garantissent une piste audio.
