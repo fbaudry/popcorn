@@ -101,7 +101,7 @@ internal fun rememberPremierePage(
     // Preserve the grid order while OK toggles a channel or records an opinion.
     val stationDraft = remember(draft.prefs, draft.interests, draft.clubs, draft.sports) { draft }
     // A provider can have tens of thousands of streams. Ignore intermediate taste edits.
-    val needStations = flow.step in listOf("channels", "casting", "pace", "ticket", "reveal")
+    val needStations = flow.step in listOf("channels", "casting", "pace", "display", "ticket", "reveal")
     val result = rememberStations(live, stationDraft.takeIf { needStations })
     val stations = result.orEmpty()
     val casting = flow.step == "casting"

@@ -101,7 +101,7 @@ lands on the large live tile. Avoid a separate hero above the three columns.
 
 | À découvrir | Guide TV | Ciné & séries |
 | --- | --- | --- |
-| A mystery ticket above **Mon envie** and **Autre idée** | A live preview, programme information and up to four distinct channel shortcuts | One to four posters with shared outer edges |
+| One to four discovery posters, or the optional mystery ticket above **Mon envie** and **Autre idée** | A live preview, programme information and up to four distinct channel shortcuts | One to four posters with shared outer edges |
 | ↓ Discovery shelves | ↓ Programme guide | ↓ Film and series shelves |
 
 At the bottom of a column, ↓ opens the section shown above. OK on the
@@ -109,7 +109,11 @@ heading opens the same section. ↑ from a heading reaches search. Preview
 the active section below the tiles so the viewer can see where ↓ leads.
 Keep the footer hints visible and update them when the Back action changes.
 
-- **À découvrir** hides the title and artwork until the first OK. The next
+- **À découvrir** defaults to posters from its own shelves for a new profile.
+  Share the Cinema grid and zoom. OK opens details and holding OK opens feedback.
+  Keep **Séance mystère** for profiles saved before this choice existed. The
+  viewer can switch either way in **Mon univers → Ton accueil**.
+- **Séance mystère** hides the title and artwork until the first OK. The next
   OK opens the title’s details or resumes an existing viewing. **Mon envie**
   opens the mood picker. **Autre idée** rotates through suggestions. If no title
   qualifies, give access to the catalog and explain missing runtime data

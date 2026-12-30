@@ -21,6 +21,8 @@ internal data class Premiere(
     val learning: Boolean = true,
     val history: List<String> = emptyList(),
     val completed: Boolean = false,
+    // Profiles saved before this choice was introduced already use the mystery ticket.
+    val mysteryEnabled: Boolean = true,
 )
 
 internal fun MediaItem.premiereId() = "$kind:$id"

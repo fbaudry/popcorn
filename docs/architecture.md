@@ -23,8 +23,10 @@ catalog or a refresh error, the splash fades to [Première séance](premiere-sea
 for an unconfigured profile, or to **Accueil**. Film and series sync and artwork
 loading can continue in the background. Each catalog session owns a
 `PremiereSession`. An unfinished draft stays in memory. Confirmed preferences
-are stored per account and library owner. The opaque overlay suppresses drawing
-of the mosaic until its closing fade, while retaining layout and navigation state.
+are stored as JSON in `ProfilePreferences`, keyed by account and library owner.
+New drafts select discovery posters. A saved preference without `mysteryEnabled`
+keeps the mystery ticket. The opaque overlay suppresses drawing of the mosaic
+until its closing fade, while retaining layout and navigation state.
 
 `PopcornAppContent` switches between four sections:
 

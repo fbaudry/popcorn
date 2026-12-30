@@ -42,7 +42,7 @@ internal class PremiereSession(
 
     fun open(profile: ViewerProfile?, review: Boolean = false) {
         if (flow != null || (!review && selection != null)) return
-        val current = selection ?: Premiere(name = "Invité")
+        val current = selection ?: Premiere(name = "Invité", mysteryEnabled = false)
         flow = PremiereFlow(
             profile?.let { current.copy(name = it.name, theme = it.theme.ordinal) } ?: current,
             reviewing = review && selection != null,

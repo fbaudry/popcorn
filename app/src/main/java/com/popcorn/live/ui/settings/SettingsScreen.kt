@@ -130,7 +130,7 @@ internal fun SettingsScreen(
                     )
                     if (onPremiere != null) {
                         CinemaMenuTicket(
-                            "Mon univers", "Mes goûts, mes chaînes et mon billet", R.drawable.ic_settings_profiles,
+                            "Mon univers", "Mes goûts, mes chaînes et mon accueil", R.drawable.ic_settings_profiles,
                             onClick = onPremiere,
                             modifier = Modifier.fillMaxWidth().weight(1f),
                         )

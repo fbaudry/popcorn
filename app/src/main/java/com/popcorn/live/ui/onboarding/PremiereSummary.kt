@@ -118,6 +118,52 @@ private fun PremiereControls.Discovery(value: Int) {
     }
 }
 
+private fun discoveryLabel(mystery: Boolean) = if (mystery) "Séance mystère" else "Affiches à découvrir"
+
+@Composable
+internal fun PremiereControls.DiscoveryChoices(draft: Premiere) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(26.dp)) {
+        DiscoveryChoice(false, draft, Modifier.weight(1f).premiereEnter(2))
+        DiscoveryChoice(true, draft, Modifier.weight(1f).premiereEnter(3))
+    }
+}
+
+@Composable
+private fun PremiereControls.DiscoveryChoice(mystery: Boolean, draft: Premiere, modifier: Modifier) {
+    val selected = mystery == draft.mysteryEnabled
+    val command = if (mystery) "mystery" else "posters"
+    Frame(command, modifier.height(318.dp), picked = selected) {
+        Column(Modifier.fillMaxSize().background(if (selected) Color(0x16FFD68B) else Color(0x12FFFFFF))) {
+            // Reuse the local illustrations, even with no catalog or poster artwork yet.
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                if (mystery) {
+                    PremiereDecor(0, Modifier.fillMaxSize())
+                    Spacer(Modifier.matchParentSize().background(Color(0x700A0C19)))
+                    PremiereIcon("spark", 62.dp, PremiereGold)
+                } else {
+                    Row(Modifier.fillMaxSize(), Arrangement.spacedBy(5.dp)) {
+                        for (theme in 2..5) PremiereDecor(theme, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+            Column(Modifier.padding(24.dp, 20.dp), Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    PremiereText(
+                        discoveryLabel(mystery), 29f, Modifier.weight(1f),
+                        color = if (selected) PremiereGold else PremiereInk, tracking = -.04f,
+                    )
+                    if (selected) PremiereIcon("check", 28.dp, PremiereGold)
+                }
+                PremiereText(
+                    if (mystery) "Lis un indice. Appuie sur OK pour révéler le titre, puis de nouveau pour ouvrir sa fiche."
+                    else "Choisis ton film ou ta série parmi une à quatre affiches des rangées « À découvrir ».",
+                    20f, color = PremiereSoft, weight = FontWeight.Normal, height = 1.3f, lines = 3,
+                )
+            }
+        }
+    }
+}
+
 private val ticketInk = Color(0xFF291C12)
 
 private fun PremierePage.receipt(): List<Pair<String, String>> {
@@ -131,7 +177,7 @@ private fun PremierePage.receipt(): List<Pair<String, String>> {
         if (titles.isNotBlank()) add("heart" to titles)
         if (teams.isNotBlank()) add("trophy" to teams)
         add("tv" to listOfNotNull(channel, draft.pace).joinToString(" · "))
-        add("sliders" to "${draft.surprise} % de découverte")
+        add("sliders" to "${draft.surprise} % de découverte · ${discoveryLabel(draft.mysteryEnabled)}")
     }
 }
 

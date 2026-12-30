@@ -47,7 +47,7 @@ class PremiereFlowTest {
         f.keys("next", "pace:2")
         repeat(14) { f.moveRange(1) }
         assertEquals(100, f.draft.surprise)
-        f.keys("next", "review", "edit:casting", "film:Movies:47", "rate:remove", "next")
+        f.keys("next", "skip", "review", "edit:casting", "film:Movies:47", "rate:remove", "next")
         assertEquals("ticket", f.step)
         assertTrue(f.draft.ratings.isEmpty())
         f.keys("next")
@@ -67,6 +67,7 @@ class PremiereFlowTest {
         f.keys("later", "closeLater", "later")
         f.action("direct", channels, session::save)
         session.finish()
+        assertFalse(checkNotNull(decodePremiere(encoded)).mysteryEnabled)
         session.visited(sample)
         assertEquals(listOf("Series:1"), decodePremiere(encoded)?.history)
         val second = PremiereSession(encoded) { encoded = it }
@@ -81,6 +82,24 @@ class PremiereFlowTest {
         assertNull(decodePremiere("not a JSON object"))
         assertNull(decodePremiere("""{"completed":true,"prefs":[-1]}"""))
         assertNull(PremiereSession(null) {}.selection)
+    }
+
+    @Test fun changingTheWelcomeDisplayPreservesLegacyProfilesAndTheirOtherChoices() {
+        var stored = """{"name":"Lou","completed":true,"surprise":80,"history":["Series:1"]}"""
+        var expected = defaults.copy(completed = true, surprise = 80, history = listOf("Series:1"), mysteryEnabled = true)
+        for ((command, enabled) in listOf("posters" to false, "mystery" to true)) {
+            val session = PremiereSession(stored) { stored = it }
+            session.open(null)
+            assertNull(session.flow)
+            assertEquals(expected, session.selection)
+            session.open(null, review = true)
+            val review = checkNotNull(session.flow)
+            review.keys("edit:display", command, "next")
+            assertEquals(expected, decodePremiere(stored))
+            review.action("direct", channels, session::save)
+            expected = expected.copy(mysteryEnabled = enabled)
+            assertEquals(expected, decodePremiere(stored))
+        }
     }
 
     @Test fun spatialMovesIgnoreZoomAndPreferContinueToSkip() {

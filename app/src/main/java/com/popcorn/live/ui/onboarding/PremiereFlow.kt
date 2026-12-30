@@ -11,7 +11,7 @@ import com.popcorn.live.ui.onboarding.PremiereOptions as Options
 internal val stepLabels = linkedMapOf(
     "profile" to "Ton profil", "prefs" to "Langues et lecture", "interests" to "Tes univers",
     "genres" to "Tes genres", "sports" to "Tes sports", "channels" to "Tes chaînes",
-    "casting" to "Le casting", "pace" to "Tes habitudes",
+    "casting" to "Le casting", "pace" to "Tes habitudes", "display" to "Ton accueil",
 )
 
 internal fun Premiere.steps(): List<String> = buildList {
@@ -21,7 +21,7 @@ internal fun Premiere.steps(): List<String> = buildList {
     if ("Sport" in interests) add("sports")
     if (interests.isEmpty() || interests.any { it in listOf("Télévision", "Sport", "Musique") }) add("channels")
     if (fiction || "Documentaires" in interests) add("casting")
-    addAll(listOf("pace", "ticket", "reveal"))
+    addAll(listOf("pace", "display", "ticket", "reveal"))
 }
 
 private fun <T> List<T>.toggle(value: T) = if (value in this) this - value else this + value
@@ -85,7 +85,7 @@ internal class PremiereFlow(initial: Premiere, val reviewing: Boolean = false) {
     private var replaceText = true
 
     private fun go(target: String) {
-        lastFocus[step] = focus
+        if (step != "display") lastFocus[step] = focus
         modal = ""
         step = target
         hiding = false
@@ -98,6 +98,7 @@ internal class PremiereFlow(initial: Premiere, val reviewing: Boolean = false) {
             "channels" -> "channel:0"
             "casting" -> lockedCast.firstOrNull()?.let { "film:${it.premiereId()}" } ?: "next"
             "pace" -> "pace:${Options.paces.indexOf(draft.pace)}"
+            "display" -> if (draft.mysteryEnabled) "mystery" else "posters"
             "reveal" -> "finish"
             else -> "next"
         }
@@ -115,9 +116,10 @@ internal class PremiereFlow(initial: Premiere, val reviewing: Boolean = false) {
     }
 
     private fun editDone() {
+        val edited = step
         editing = false
         go("ticket")
-        if (reviewing) open("universe", "edit:profile")
+        if (reviewing) open("universe", "edit:$edited")
     }
 
     fun moveRange(direction: Int) {
@@ -223,6 +225,7 @@ internal class PremiereFlow(initial: Premiere, val reviewing: Boolean = false) {
             "film" -> open(command, "rate:love")
             "rate" -> { draft = old.withOpinion(arg, option); close() }
             "pace" -> draft = old.copy(pace = Options.paces[i])
+            "posters", "mystery" -> draft = old.copy(mysteryEnabled = op == "mystery")
             "learning" -> draft = old.copy(learning = !old.learning, history = emptyList())
         }
     }

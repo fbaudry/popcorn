@@ -833,6 +833,7 @@ private fun PopcornAppContent(
                                 resumes = resumes,
                                 media = homeMedia,
                                 premiereOpen = premiere.flow != null,
+                                mysteryEnabled = viewer?.mysteryEnabled ?: false,
                                 onOpinion = if (viewer == null) null else { item -> opinion = item },
                                 loadTicketRuntime = mediaCatalogRepository::ticketRuntime,
                                 visit = homeVisit,

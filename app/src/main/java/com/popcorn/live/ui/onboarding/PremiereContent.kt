@@ -63,6 +63,7 @@ internal fun PremiereContent(page: PremierePage, focused: String, onAction: (Str
                         "channels" -> Channels(page)
                         "casting" -> Casting(page)
                         "pace" -> Pace(page.draft)
+                        "display" -> DiscoveryChoices(page.draft)
                         "ticket" -> Ticket(page)
                     }
                 }
@@ -183,6 +184,8 @@ private fun PremiereControls.Heading(page: PremierePage) {
         "casting" -> "Le casting" to "Un coup de cœur, une envie ou un titre à écarter ? À toi de choisir."
         "pace" -> "À chacun son rythme" to
             "Ce que tu aimes reste ta base. Choisis la place que tu laisses à l’imprévu."
+        "display" -> "Que veux-tu voir sur l’accueil ?" to
+            "Choisis la présentation de l’espace « À découvrir ». Tu pourras la modifier dans « Mon univers »."
         "ticket" -> "Ton billet est prêt, ${page.draft.name}." to "Voici ce que Popcorn a retenu de tes choix."
         else -> return
     }
@@ -217,12 +220,13 @@ private fun PremiereControls.Footer(page: PremierePage) {
         "sports" -> "Tes équipes et compétitions"
         "channels" -> "${draft.channels.size} / 4 chaînes"
         "casting" -> if (draft.ratings.isEmpty()) "Tous les avis sont modifiables" else "${draft.ratings.size} avis"
+        "display" -> "Appuie sur OK pour choisir"
         else -> null
     }
     val cta = when {
         page.step == "ticket" -> "Lancer ma séance"
         page.editing -> "Enregistrer"
-        page.step == "pace" -> "Voir mon billet"
+        page.step == "display" -> "Voir mon billet"
         else -> "Continuer"
     }
     val index = when (page.step) {
@@ -233,6 +237,7 @@ private fun PremiereControls.Footer(page: PremierePage) {
         "channels" -> 2 + page.channels.size.coerceAtMost(12)
         "genres" -> 14
         "pace" -> 5
+        "display" -> 4
         else -> 3
     }
     Row(

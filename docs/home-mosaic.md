@@ -2,7 +2,8 @@
 
 Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut rejoint le titre cliquable, puis la recherche, les paramètres et le profil. Bas au bord de chaque colonne ouvre les rangées correspondantes ou le guide TV. Retour ferme le sélecteur d’envie ou les rangées avant de lancer la première chaîne disponible.
 
-- **À découvrir** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. Maintenir OK explique le choix et permet de donner un avis. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions. Dans « À deux », chacun choisit une envie. Le classement privilégie les titres correspondant aux deux envies, puis à l’une d’elles. Sans genre correspondant, les propositions restent accessibles.
+- **À découvrir** propose une à quatre affiches issues de ses propres rangées. OK ouvre la fiche du film ou de la série. Maintenir OK permet de donner un avis. Les nouveaux profils démarrent avec les affiches. Les anciens conservent leur billet. Le choix se modifie dans **Paramètres → Mon univers → Ton accueil**.
+- **Séance mystère** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. Maintenir OK explique le choix et permet de donner un avis. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions. Dans « À deux », chacun choisit une envie. Le classement privilégie les titres correspondant aux deux envies, puis à l’une d’elles. Sans genre correspondant, les propositions restent accessibles.
 - **Guide TV** privilégie la première épingle à la sortie de [Première séance](premiere-seance.md). Ensuite viennent la dernière chaîne regardée, les épingles et les chaînes du pays choisi. Les chaînes récentes et le catalogue complètent la sélection. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
 - **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
 
@@ -30,6 +31,8 @@ Les sélections éditoriales et les reprises conservent leurs identifiants, leur
 ## Données et limites
 
 Le billet et la mosaïque lisent les aperçus Room de 80 films et 80 séries au maximum, sans modifier les filtres des catalogues. Les favoris sont lus séparément. Les suggestions locales dépendent des genres du fournisseur. Les durées et heures de fin ne sont pas déduites d’une fiche incomplète. Les chaînes récentes supplémentaires disparaissent au changement de session. Les rubriques utilisent les index locaux de la [base média v6](architecture.md#persistence), sans requête réseau de classement.
+
+Quand les affiches sont actives, la sélection alterne les rangées et leurs titres à chaque retour. Elle privilégie les contenus absents de « Ciné & séries ». Si toutes les affiches disponibles sont déjà à droite, une seule est déplacée à gauche pour éviter un doublon. Sans affiche utilisable, une entrée illustrée ouvre les rangées. La sélection examine au plus 16 adresses distinctes dans les aperçus de gauche pour limiter les essais en cas de panne. Un titre écarté de l’accueil reste accessible dans les catalogues.
 
 ## Validation
 
