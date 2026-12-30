@@ -14,6 +14,22 @@ class TileCaptionTest {
     private val series = movie.copy(kind = MediaKind.Series)
 
     @Test
+    fun galleryShowsTheTypeFirstKnownGenreAndReleaseYearEvenWhenTheTitleDisagrees() {
+        val film = movie.copy(name = "Le phare (2022)", genre = "N/A | ADVENTURE / Action", releaseDate = "2026-03-12")
+        val show = series.copy(name = "|FR| Le phare (2020) UHD VF", genre = "comédia", releaseDate = "?")
+        assertEquals("Film · Aventure · 2026", galleryCaption(film))
+        assertEquals("Série · Comédie · 2020", galleryCaption(show))
+    }
+
+    @Test
+    fun galleryOmitsUnknownFieldsWithoutRepeatingTheTypeOrGuessingFromTitleDigits() {
+        assertEquals("Film", galleryCaption(movie))
+        assertEquals("Série", galleryCaption(series.copy(name = "Le phare 2049", genre = "VF | 4K")))
+        assertEquals("Film · 2007", galleryCaption(movie.copy(name = "Le phare (2007")))
+        assertEquals("Série · SF", galleryCaption(series.copy(genre = "Science-fiction")))
+    }
+
+    @Test
     fun prefersTheFirstKnownGenreAndMovieRuntimeOverTheYear() {
         val item = movie.copy(genre = "Thriller, Action / Comédie", releaseDate = "2025-01-30")
         assertEquals("Thriller · 1 h 48", tileCaption(item, 108 * 60_000L))

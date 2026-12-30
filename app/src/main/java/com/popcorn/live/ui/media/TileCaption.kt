@@ -19,6 +19,12 @@ internal fun tileCaption(item: MediaItem, durationMillis: Long? = null): String 
     return if (detail == null) label else "$label · $detail"
 }
 
+internal fun galleryCaption(item: MediaItem): String {
+    val type = if (item.kind == MediaKind.Series) "Série" else "Film"
+    val year = catalogReleaseYear(item.releaseDate) ?: mediaTitlePresentation(item.name, null).tileYear()
+    return listOfNotNull(type, item.genre?.tileGenre(), year).joinToString(" · ")
+}
+
 // Preserve the provider's genre order, but never display arbitrary catalogue text.
 private fun String.tileGenre(): String? =
     splitToSequence(',', ';', '/', '|', '·', '&', '\n').firstNotNullOfOrNull { part ->
