@@ -286,7 +286,7 @@ class LiveViewModelTest {
     }
 
     @Test
-    fun allChannelsShowsFranceFirstWithOneTilePerStationAndKeepsTheOtherCountries() = runTest {
+    fun allChannelsKeepsProviderOrderWithOneTilePerStationAcrossCountries() = runTest {
         withMainDispatcher { dispatcher ->
             val viewModel = LiveViewModel(
                 repository = repositoryWith(
@@ -313,7 +313,7 @@ class LiveViewModelTest {
                 listOf("Toutes les chaînes", "Favoris", "BE| Belgique", "|FR| France HEVC SD", "|FR| France HD"),
                 viewModel.uiState.value.menuItems.map { it.title },
             )
-            assertEquals(listOf(3, 2, 4), viewModel.uiState.value.visibleChannels.map { it.streamId })
+            assertEquals(listOf(4, 3, 2), viewModel.uiState.value.visibleChannels.map { it.streamId })
             viewModel.onMenuItemSelected(CatalogMenuIds.category("sd"))
             advanceUntilIdle()
 
@@ -334,9 +334,115 @@ class LiveViewModelTest {
             advanceUntilIdle()
 
             val all = viewModel.uiState.value
-            assertEquals(listOf(3, 2, 4), all.visibleChannels.map { it.streamId })
+            assertEquals(listOf(4, 3, 2), all.visibleChannels.map { it.streamId })
             assertEquals(listOf(3, 1, 5), all.variantsByChannelId.getValue(3).map { it.channel.streamId })
             assertEquals(listOf("HD", "SD", "HEVC"), all.sourcesByStreamId.getValue(3).map { it.qualityLabel })
+        }
+    }
+
+    @Test
+    fun profileCountryUnitesBouquetsWithoutLosingTheirIdsThemesOrFavoriteSources() = runTest {
+        withMainDispatcher { dispatcher ->
+            val useThemes = MutableStateFlow(false)
+            val categories = listOf(
+                LiveCategory("BE", "France", 0),
+                LiveCategory("fr:01", "Belgique", 1),
+                LiveCategory("other", "Belgique", 2),
+            )
+            val channels = listOf(
+                LiveChannel(1, "Réseau HD", "BE", null, "live", null, 0),
+                LiveChannel(2, "Réseau SD", "fr:01", null, "live", null, 1),
+                LiveChannel(3, "Sports", "fr:01", null, "live", null, 2, popcornCategory = "Sport"),
+                LiveChannel(4, "Réseau HD", "other", null, "live", null, 3),
+                LiveChannel(5, "Première", "other", null, "live", null, 4, popcornCategory = "Généralistes"),
+            )
+            val viewModel = LiveViewModel(
+                repositoryWith(categories, channels, CatalogMetadata(System.currentTimeMillis())),
+                fakeUserLibraryRepository(favorites = mapOf(LibraryItemKind.Live to setOf("2"))),
+                dispatcher,
+                popcornCategories = useThemes,
+            )
+            viewModel.setViewerCountry("Belgique")
+            advanceUntilIdle()
+            val state = viewModel.uiState
+            val country = state.value.menuItems[2]
+            assertEquals(CatalogMenuIds.FAVORITES, state.value.selectedMenuItemId)
+            assertEquals(listOf(2), state.value.visibleChannels.map { it.streamId })
+            assertEquals(listOf(5, 4, 3), state.value.nationalChannels.map { it.streamId })
+            assertEquals(
+                listOf("Toutes les chaînes", "Favoris", "Belgique", "France", "Belgique · 1", "Belgique · 2"),
+                state.value.menuItems.map { it.title },
+            )
+            assertEquals(categories.map { it.id }, state.value.menuItems.mapNotNull { it.categoryId })
+            viewModel.onMenuItemSelected(country.id)
+            advanceUntilIdle()
+            assertEquals(listOf(4, 3, 5), state.value.visibleChannels.map { it.streamId })
+            assertEquals(2, state.value.favoriteSourceId(4))
+            assertEquals(4, state.value.guideStationId(2))
+            assertEquals(1, state.value.guideStationId(1))
+            fun programmeIds(menu: String) = channels.filter { state.value.matchesLiveMenu(menu, it) }.map { it.streamId }
+            assertEquals(listOf(2, 3, 4, 5), programmeIds(country.id))
+            assertEquals(listOf(2, 4), programmeIds(CatalogMenuIds.FAVORITES))
+            assertEquals(listOf(2, 3), programmeIds(CatalogMenuIds.category("fr:01")))
+            assertEquals(listOf(3), programmeIds(CatalogMenuIds.theme("Sport")))
+            assertEquals(listOf(1, 2, 3, 4, 5), programmeIds(CatalogMenuIds.ALL))
+            assertEquals(listOf(4, 2), state.value.sourcesByStreamId.getValue(4).map { it.channel.streamId })
+            assertEquals(listOf(4), viewModel.searchResults("Réseau", country.id).first().items.map { it.streamId })
+
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("fr:01"))
+            advanceUntilIdle()
+            assertEquals(listOf(2, 3), state.value.visibleChannels.map { it.streamId })
+            viewModel.onMenuItemSelected(country.id)
+            useThemes.value = true
+            advanceUntilIdle()
+            assertEquals(country.id, state.value.selectedMenuItemId)
+            assertEquals(listOf("Belgique", "Généralistes", "Sport"), state.value.menuItems.drop(2).map { it.title })
+            viewModel.setViewerCountry("FR")
+            advanceUntilIdle()
+            assertEquals(CatalogMenuIds.ALL, state.value.selectedMenuItemId)
+            assertEquals(CatalogMenuIds.category("BE"), state.value.menuItems[2].id)
+            assertEquals(listOf(1), state.value.nationalChannels.map { it.streamId })
+            assertEquals(listOf(1, 4, 3, 5), state.value.allChannels.map { it.streamId })
+        }
+    }
+
+    @Test
+    fun missingOrAmbiguousCountryKeepsOriginalOrderAndSingleMatchMovesOnlyItsOwnFilter() = runTest {
+        withMainDispatcher { dispatcher ->
+            val categories = listOf(
+                LiveCategory("CH", "01", 0),
+                LiveCategory("BE", "France / Belgique", 1),
+                LiveCategory("3", "", 2),
+                LiveCategory("country:FR", "TV · Suisse", 3),
+            )
+            val viewModel = LiveViewModel(
+                repositoryWith(
+                    categories, categories.mapIndexed { i, c ->
+                        LiveChannel(i + 1, "Réseau", c.id, null, "live", null, i, popcornLanguage = "fra")
+                    },
+                    CatalogMetadata(System.currentTimeMillis()),
+                ),
+                fakeUserLibraryRepository(), dispatcher,
+            )
+            val state = viewModel.uiState
+            for (missing in listOf(null, "Autre pays", "France", "BE", "Luxembourg")) {
+                viewModel.setViewerCountry(missing)
+                advanceUntilIdle()
+                assertEquals(categories.map { it.id }, state.value.menuItems.mapNotNull { it.categoryId })
+                assertTrue(state.value.nationalChannels.isEmpty())
+                assertEquals(listOf(1, 2, 3, 4), state.value.allChannels.map { it.streamId })
+            }
+            viewModel.onMenuItemSelected(CatalogMenuIds.category("3"))
+            viewModel.setViewerCountry("Suisse")
+            advanceUntilIdle()
+            assertEquals("3", state.value.selectedCategoryId)
+            assertEquals(listOf(3), state.value.visibleChannels.map { it.streamId })
+            assertEquals(listOf("country:FR", "CH", "BE", "3"), state.value.menuItems.mapNotNull { it.categoryId })
+            assertEquals(listOf(4), state.value.nationalChannels.map { it.streamId })
+            viewModel.setViewerCountry(null)
+            advanceUntilIdle()
+            assertEquals(categories.map { it.id }, state.value.menuItems.mapNotNull { it.categoryId })
+            assertEquals("3", state.value.selectedCategoryId)
         }
     }
 
@@ -407,7 +513,7 @@ class LiveViewModelTest {
                 results.items.map { it.streamId to it.name },
             )
             val state = viewModel.uiState.value
-            assertEquals(listOf(3, 2, 7, 6), state.allChannels.map { it.streamId })
+            assertEquals(listOf(7, 3, 2, 6), state.allChannels.map { it.streamId })
             assertEquals(listOf(3, 1, 4), state.sourcesByStreamId.getValue(4).map { it.channel.streamId })
             assertEquals(listOf(2, 5), state.sourcesByStreamId.getValue(2).map { it.channel.streamId })
             assertTrue(state.visibleChannels.isEmpty())
