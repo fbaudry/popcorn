@@ -31,6 +31,20 @@ interface MediaCatalogStore {
 
     suspend fun cachedSeriesPreview(limit: Int): List<MediaItem> = emptyList()
 
+    // A missing index falls back to the ordinary preview. The selector only sees lightweight rows.
+    suspend fun sampledCards(
+        kind: MediaKind,
+        language: String?,
+        select: (List<MediaItem>, Map<String, List<String>>) -> List<Int>,
+    ): List<MediaItem>? = null
+
+    fun categoryRevision(kind: MediaKind): Flow<Long> =
+        metadata(kind).map { it.lastSuccessfulRefreshAt ?: 0L }.distinctUntilChanged()
+
+    suspend fun categoryPreview(kind: MediaKind, categoryId: String, limit: Int): List<MediaItem> = emptyList()
+
+    suspend fun categorySamples(kind: MediaKind, categoryIds: List<String>): Map<String, List<MediaItem>> = emptyMap()
+
     suspend fun item(kind: MediaKind, id: Int): MediaItem? =
         items(kind).first().firstOrNull { it.id == id }
 
@@ -59,11 +73,27 @@ class MediaCatalogRepository(
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) {
     internal val moviePages = store as? MoviePages
+    internal val seriesPages = store as? SeriesPages
     private val writeErrors = MediaKind.entries.associateWith { MutableStateFlow<String?>(null) }
     private val refreshMutexes = MediaKind.entries.associateWith { Mutex() }
     private val completedRefreshes = MediaKind.entries.associateWith { MutableStateFlow(0) }
 
-    fun categories(kind: MediaKind): Flow<List<MediaCategory>> = store.categories(kind)
+    fun categories(kind: MediaKind): Flow<List<MediaCategory>> = store.categories(kind).map { entries ->
+        // A missing label is displayable. A missing key cannot identify a filter or a cursor.
+        entries.filter { it.id.isNotBlank() }.distinctBy { it.id }
+    }
+
+    internal fun categoryRevision(kind: MediaKind): Flow<Long> = store.categoryRevision(kind)
+
+    internal suspend fun categoryPreview(kind: MediaKind, categoryId: String, limit: Int = 8): List<MediaItem> =
+        if (limit <= 0) emptyList() else readPreviewOr(emptyList()) {
+            store.categoryPreview(kind, categoryId, limit.coerceAtMost(8))
+        }
+
+    internal suspend fun categorySamples(kind: MediaKind, categoryIds: List<String>): Map<String, List<MediaItem>> =
+        if (categoryIds.isEmpty()) emptyMap() else readPreviewOr(emptyMap()) {
+            store.categorySamples(kind, categoryIds.asSequence().distinct().take(64).toList())
+        }
 
     internal fun observeItems(kind: MediaKind): Flow<MediaCatalogRead> = flow {
         val refreshes = completedRefreshes.getValue(kind)
@@ -136,15 +166,25 @@ class MediaCatalogRepository(
         }
     }
 
-    internal suspend fun cachedPreview(kind: MediaKind, limit: Int): List<MediaItem> = try {
+    internal suspend fun cachedPreview(kind: MediaKind, limit: Int): List<MediaItem> = readPreviewOr(emptyList()) {
         when (kind) {
             MediaKind.Movies -> store.cachedMoviePreview(limit)
             MediaKind.Series -> store.cachedSeriesPreview(limit)
         }
+    }
+
+    internal suspend fun sampledCards(
+        kind: MediaKind,
+        language: String?,
+        select: (List<MediaItem>, Map<String, List<String>>) -> List<Int>,
+    ): List<MediaItem>? = readPreviewOr(null) { store.sampledCards(kind, language, select) }
+
+    private suspend inline fun <T> readPreviewOr(fallback: T, read: () -> T): T = try {
+        read()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        emptyList()
+        fallback
     }
 
     suspend fun movieDetails(movie: MediaItem): MovieDetails {

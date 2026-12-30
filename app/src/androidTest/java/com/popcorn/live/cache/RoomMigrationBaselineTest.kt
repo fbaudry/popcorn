@@ -114,7 +114,7 @@ class RoomMigrationBaselineTest {
             store.prepareMovies()
             store.prepareProgrammeTitles(MediaKind.Series)
             assertEquals(MediaMetadataEntity("movies", 100, "Hors ligne", 1, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
-            assertEquals(MediaMetadataEntity("series", 110, null, 0, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
+            assertEquals(MediaMetadataEntity("series", 110, null, 1, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
             val hits = store.open(MovieScope(1, query = "depart")).page(null, 0)
             assertEquals(listOf(41, 42), hits?.items?.map { it.id })
             assertEquals(listOf(41, 42), store.editions(42).map { it.id })
@@ -137,9 +137,7 @@ class RoomMigrationBaselineTest {
             )
             db.execSQL("INSERT INTO movie_index VALUES (2,0,'b','ete 2019',NULL,NULL),(1,1,'a','fr ete 2019 hd',NULL,NULL)")
         }
-        mediaHelper.runMigrationsAndValidate(
-            MEDIA_DATABASE_NAME, 4, true, PopcornMediaDatabase.MIGRATION_2_3, PopcornMediaDatabase.MIGRATION_3_4,
-        ).close()
+        migrateMedia()
         withMediaDatabase { db ->
             val store = RoomMediaCatalogStore(db)
             suspend fun match(title: String): Pair<MediaKind, Int>? {
@@ -177,7 +175,7 @@ class RoomMigrationBaselineTest {
             db.execSQL("INSERT INTO movie_index VALUES (42,0,'a','ete',NULL,NULL)")
             db.execSQL("INSERT INTO programme_titles VALUES ('movies','ete',42), ('series','ancien',42)")
         }
-        mediaHelper.runMigrationsAndValidate(MEDIA_DATABASE_NAME, 4, true, PopcornMediaDatabase.MIGRATION_3_4).close()
+        migrateMedia()
         withMediaDatabase { db ->
             val store = RoomMediaCatalogStore(db)
             assertNull(store.programmeCandidates(MediaKind.Series, "ancien"))
@@ -192,15 +190,70 @@ class RoomMigrationBaselineTest {
     }
 
     @Test
+    fun mediaVersionFourKeepsGenresAndReadyIndexesForOfflineBrowsing() = runBlocking {
+        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 4).use { db ->
+            db.execSQL("INSERT INTO media_metadata VALUES ('movies', 100, 'Hors ligne', 8, 1, 1)")
+            db.execSQL(
+                """INSERT INTO media_items (kind,id,name,categoryId,genre,sortOrder,lastUpdatedAtMillis)
+                    VALUES ('movies',42,'Été','a','Comédie',1,100)""",
+            )
+            db.execSQL("INSERT INTO movie_index VALUES (42,0,'a','ete',NULL,NULL)")
+            db.execSQL("INSERT INTO programme_titles VALUES ('movies','ete',42)")
+        }
+        migrateMedia()
+        withMediaDatabase { db ->
+            val store = RoomMediaCatalogStore(db)
+            assertEquals(MediaMetadataEntity("movies", 100, "Hors ligne", 8, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
+            val genres = mutableMapOf<Int, String?>()
+            db.mediaBrowseDao().scanTitles(MediaKind.Movies) { genres[it.id] = it.genre }
+            assertEquals(mapOf(42 to "Comédie"), genres)
+            assertEquals(42, store.open(MovieScope(8)).page(null, 0)?.items?.single()?.id)
+            val candidate = db.mediaBrowseDao().programmeCandidates("movies", "ete").single()
+            assertEquals(42, candidate.id)
+            assertNull(candidate.genre)
+        }
+    }
+
+    @Test
+    fun mediaVersionFiveIndexesExistingSeriesOfflineWithoutRebuildingMoviesOrGuide() = runBlocking {
+        mediaHelper.createDatabase(MEDIA_DATABASE_NAME, 5).use { db ->
+            db.execSQL("INSERT INTO media_metadata VALUES ('movies',100,NULL,9,1,1), ('series',80,'Hors ligne',0,0,1)")
+            db.execSQL("INSERT INTO media_categories VALUES ('series','s:1','Été',1,80), ('series','s:2','Été',2,80)")
+            db.execSQL(
+                """INSERT INTO media_items (kind,id,name,categoryId,sortOrder,lastUpdatedAtMillis) VALUES
+                    ('movies',42,'Été','s:1',1,100),
+                    ('series',42,'Les roses','s:1',2,80),
+                    ('series',43,'Alpha','s:1',2,80),
+                    ('series',3,'alpha','s:1',2,80),
+                    ('series',4,'Été','s:2',1,80)""",
+            )
+            db.execSQL("INSERT INTO movie_index VALUES (42,0,'s:1','ete',NULL,NULL)")
+            db.execSQL("INSERT INTO programme_titles VALUES ('movies','ete',42), ('series','les roses',42)")
+        }
+        migrateMedia()
+        repeat(2) {
+            withMediaDatabase { db ->
+                val store = RoomMediaCatalogStore(db)
+                assertEquals(MediaMetadataEntity("movies", 100, null, 9, 1, 1), db.mediaCatalogDao().currentMetadata("movies"))
+                assertEquals(MediaMetadataEntity("series", 80, "Hors ligne", 1, 0, 1), db.mediaCatalogDao().currentMetadata("series"))
+                assertEquals(listOf("s:1", "s:2"), store.categories(MediaKind.Series).first().map { it.id })
+                assertEquals(42, store.programmeCandidates(MediaKind.Series, "les roses")?.single()?.id)
+                assertEquals("Été", store.categoryPreview(MediaKind.Movies, "s:1", 8).single().name)
+                assertEquals(listOf(4, 3, 43, 42), store.cachedSeriesPreview(80).map { it.id })
+                assertEquals(listOf(3, 43, 42), store.categoryPreview(MediaKind.Series, "s:1", 8).map { it.id })
+                assertEquals(3, store.openSeries(1, "s:1", null).total)
+            }
+        }
+    }
+
+    @Test
     fun userLibrarySchemaVersionOnePreservesRowsUnderLegacyOwner() = runBlocking {
         userHelper.createDatabase(USER_DATABASE_V1_NAME, 1).use { database ->
             database.execSQL("INSERT INTO favorites VALUES ('series', '42', 100)")
             database.execSQL("INSERT INTO playback_progress VALUES ('series', 'episode-1', '42', 'Une histoire', NULL, 'mp4', 90000, 2400000, 200)")
             database.execSQL("INSERT INTO last_playback VALUES ('live', '7', 300)")
         }
-        userHelper.runMigrationsAndValidate(
-            USER_DATABASE_V1_NAME, 3, true, PopcornUserDatabase.MIGRATION_1_2, PopcornUserDatabase.MIGRATION_2_3,
-        ).close()
+        migrateUser(USER_DATABASE_V1_NAME)
 
         withUserDatabase(USER_DATABASE_V1_NAME) { database ->
             val dao = database.userLibraryDao()
@@ -224,9 +277,7 @@ class RoomMigrationBaselineTest {
             database.execSQL("INSERT INTO last_playback VALUES ('live', '8', 301)")
             database.execSQL("INSERT INTO watched_episodes VALUES ('episode-2', '43', 401)")
         }
-        userHelper.runMigrationsAndValidate(
-            USER_DATABASE_V2_NAME, 3, true, PopcornUserDatabase.MIGRATION_2_3,
-        ).close()
+        migrateUser(USER_DATABASE_V2_NAME)
 
         val chloeId = ProfileId.Chloe.storageKey
         val florianId = ProfileId.Florian.storageKey
@@ -261,12 +312,52 @@ class RoomMigrationBaselineTest {
         }
     }
 
+    @Test
+    fun userVersionThreePreservesProfileOwnershipAndDistinctWatchedSeries() = runBlocking {
+        userHelper.createDatabase(USER_DATABASE_V3_NAME, 3).use { db ->
+            db.execSQL("INSERT INTO favorites VALUES ('chloe', 'series', '42', 100)")
+            db.execSQL("INSERT INTO playback_progress VALUES ('florian', 'movies', '51', NULL, 'Un film', NULL, NULL, 125000, 5400000, 201)")
+            db.execSQL("INSERT INTO last_playback VALUES ('chloe', 'live', '7', 300)")
+            db.execSQL(
+                """INSERT INTO watched_episodes VALUES
+                    ('chloe','a','42',400), ('chloe','b','42',401), ('florian','a','43',402)""",
+            )
+        }
+        migrateUser(USER_DATABASE_V3_NAME)
+        withUserDatabase(USER_DATABASE_V3_NAME) { db ->
+            val dao = db.userLibraryDao()
+            val chloe = ProfileId.Chloe.storageKey
+            val florian = ProfileId.Florian.storageKey
+            assertFalse(dao.hasPendingLegacy())
+            assertEquals(FavoriteEntity(chloe, "series", "42", 100L), dao.favorite(chloe, "series", "42"))
+            assertNull(dao.favorite(florian, "series", "42"))
+            assertEquals(
+                PlaybackProgressEntity(florian, "movies", "51", null, "Un film", null, null, 125_000L, 5_400_000L, 201L),
+                dao.progress(florian, "movies", "51"),
+            )
+            assertEquals(LastPlaybackEntity(chloe, "live", "7", 300L), dao.observeLastPlayback(chloe, "live").first())
+            assertEquals(setOf("a", "b"), dao.observeWatchedEpisodeIds(chloe).first().toSet())
+            assertEquals(listOf("42"), dao.observeWatchedSeriesIds(chloe).first())
+            assertEquals(listOf("43"), dao.observeWatchedSeriesIds(florian).first())
+        }
+    }
+
+    private fun migrateMedia() {
+        mediaHelper.runMigrationsAndValidate(
+            MEDIA_DATABASE_NAME, PopcornMediaDatabase.VERSION, true, *PopcornMediaDatabase.migrations,
+        ).close()
+    }
+
+    private fun migrateUser(name: String) {
+        userHelper.runMigrationsAndValidate(
+            name, PopcornUserDatabase.VERSION, true, *PopcornUserDatabase.migrations,
+        ).close()
+    }
+
     private suspend fun withMediaDatabase(test: suspend (PopcornMediaDatabase) -> Unit) {
         val database = Room.databaseBuilder(
             ApplicationProvider.getApplicationContext(), PopcornMediaDatabase::class.java, MEDIA_DATABASE_NAME,
-        ).addMigrations(
-            PopcornMediaDatabase.MIGRATION_1_2, PopcornMediaDatabase.MIGRATION_2_3, PopcornMediaDatabase.MIGRATION_3_4,
-        ).build()
+        ).addMigrations(*PopcornMediaDatabase.migrations).build()
         try {
             test(database)
         } finally {
@@ -277,7 +368,7 @@ class RoomMigrationBaselineTest {
     private suspend fun withUserDatabase(name: String, test: suspend (PopcornUserDatabase) -> Unit) {
         val database = Room.databaseBuilder(
             ApplicationProvider.getApplicationContext(), PopcornUserDatabase::class.java, name,
-        ).addMigrations(PopcornUserDatabase.MIGRATION_1_2, PopcornUserDatabase.MIGRATION_2_3).build()
+        ).addMigrations(*PopcornUserDatabase.migrations).build()
         try {
             test(database)
         } finally {
@@ -290,5 +381,6 @@ class RoomMigrationBaselineTest {
         const val MEDIA_DATABASE_NAME = "migration-media.db"
         const val USER_DATABASE_V1_NAME = "migration-user-v1.db"
         const val USER_DATABASE_V2_NAME = "migration-user-v2.db"
+        const val USER_DATABASE_V3_NAME = "migration-user-v3.db"
     }
 }

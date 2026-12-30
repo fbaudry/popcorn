@@ -31,11 +31,23 @@ data class LiveUiState(
     val blockingError: String? = null,
     val allChannels: List<LiveChannel> = emptyList(),
     val sourcesByStreamId: Map<Int, List<LiveChannelVariant>> = emptyMap(),
+    val channelsById: Map<Int, LiveChannel> = emptyMap(),
+    val nationalChannels: List<LiveChannel> = emptyList(),
+    val countryMenuByCategoryId: Map<String, String> = emptyMap(),
 ) {
     // Favorites saved before grouping may refer to a different quality of the same station.
     internal fun favoriteSourceId(streamId: Int): Int? {
         if (streamId in favoriteChannelIds) return streamId
         return sourcesByStreamId[streamId]?.firstOrNull { it.channel.streamId in favoriteChannelIds }?.channel?.streamId
+    }
+
+    // Programme matches include secondary qualities even when the guide shows one row per station.
+    internal fun matchesLiveMenu(menuId: String, channel: LiveChannel): Boolean = when (menuId) {
+        CatalogMenuIds.ALL -> true
+        CatalogMenuIds.FAVORITES -> favoriteSourceId(channel.streamId) != null
+        CatalogMenuIds.category(channel.categoryId) -> true
+        countryMenuByCategoryId[channel.categoryId] -> true
+        else -> channel.popcornCategory?.let(CatalogMenuIds::theme) == menuId
     }
 
     val isInitialCatalogLoading: Boolean

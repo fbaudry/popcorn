@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -28,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +55,8 @@ import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.sourceLabels
+import com.popcorn.live.ui.live.LiveFavoriteColor
+import com.popcorn.live.ui.live.favoriteActionLabel
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.CinemaFocus
 import com.popcorn.live.ui.theme.LiveRed
@@ -91,6 +93,11 @@ data class LiveChannelControls(
     val onLoadProgrammeWindow: (List<Int>) -> Unit = {},
     val sources: List<LiveChannelVariant> = emptyList(),
     val onSourceSelected: (LiveChannel) -> Unit = {},
+    val isFavorite: Boolean = false,
+    val onFavoriteToggled: (() -> Unit)? = null,
+    val onSearch: (() -> Unit)? = null,
+    val favorites: List<LiveZapChannel> = emptyList(),
+    val onFavoriteSelected: (Int) -> Unit = {},
 )
 
 data class LiveZapChannel(
@@ -100,7 +107,7 @@ data class LiveZapChannel(
     val programme: String? = null,
 )
 
-internal enum class PlayerControlsFocus { Play, Previous, Next, Zapper, Source, Tracks }
+internal enum class PlayerControlsFocus { Play, Previous, Next, Zapper, Source, Tracks, Favorite }
 
 @Composable
 internal fun PlayerLayer(
@@ -164,6 +171,7 @@ internal fun LivePlaybackOverlay(
     val nextFocus = remember { FocusRequester() }
     val sourceFocus = remember { FocusRequester() }
     val tracksFocus = remember { FocusRequester() }
+    val favoriteFocus = remember { FocusRequester() }
     val sourceLabel = remember(controls.sources, controls.currentStreamId) {
         val index = controls.sources.indexOfFirst { it.channel.streamId == controls.currentStreamId }
         controls.sources.sourceLabels().getOrNull(index)
@@ -175,6 +183,7 @@ internal fun LivePlaybackOverlay(
             PlayerControlsFocus.Next -> if (controls.canChangeChannel) nextFocus else playFocus
             PlayerControlsFocus.Source -> if (onOpenSources != null) sourceFocus else playFocus
             PlayerControlsFocus.Tracks -> if (onTrackSelection != null) tracksFocus else playFocus
+            PlayerControlsFocus.Favorite -> if (controls.onFavoriteToggled != null) favoriteFocus else playFocus
         }.requestFocus()
     }
     val current = controls.currentProgram
@@ -210,6 +219,15 @@ internal fun LivePlaybackOverlay(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            controls.onFavoriteToggled?.let { toggle ->
+                PlayerCommand(favoriteActionLabel(controls.isFavorite), toggle, Modifier.focusRequester(favoriteFocus)) { tint ->
+                    Text(
+                        if (controls.isFavorite) "★" else "☆",
+                        color = if (controls.isFavorite) LiveFavoriteColor else tint,
+                        fontSize = 25.sp,
+                    )
+                }
+            }
             if (controls.canChangeChannel) {
                 PlayerCommand("Chaîne précédente", controls.onPreviousChannel, Modifier.focusRequester(previousFocus)) {
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null, Modifier.size(24.dp), tint = it)
@@ -245,8 +263,12 @@ internal fun LivePlaybackOverlay(
                 }
             }
             Spacer(Modifier.weight(1f))
+            controls.onSearch?.let { search ->
+                PlayerCommand("Rechercher", search) { Icon(Icons.Rounded.Search, null, Modifier.size(23.dp), tint = it) }
+            }
             if (onTrackSelection != null) TracksCommand(onTrackSelection, Modifier.focusRequester(tracksFocus))
         }
+        FavoriteStrip(controls)
     }
 }
 
