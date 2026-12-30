@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android TV · Vue en direct</title>
+<style>
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body { margin: 0; background: #0d0e11; color: #f7f7f9; font: 14px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+         min-height: 100dvh; display: grid; place-items: center }
+  main { width: min(96vw, calc((100dvh - 128px) * 16 / 9)); min-width: min(96vw, 320px) }
+  header, footer, section, span, button { display: flex; align-items: center }
+  header, footer { justify-content: space-between; gap: 12px }
+  header { margin-bottom: 16px; flex-wrap: wrap }
+  nav { display: flex; padding: 3px; border-radius: 12px; background: #1c1e24; border: 1px solid #33363f }
+  nav button { padding: 7px 18px; border-radius: 9px; font-weight: 550; color: #b1b5bf }
+  nav button[aria-pressed=true] { color: #16171a; background: #edeef2 }
+  #real[aria-pressed=true] { background: #ffce90 }
+  #mask { color: #ffce90; font-weight: 600 }
+  .panel { display: grid; justify-items: center; align-content: center; gap: 12px; aspect-ratio: 16/9;
+             background: #15161a; border: 1px solid #303139; border-radius: 8px; padding: 16px; text-align: center }
+  .panel h1 { margin: 0; font-size: clamp(18px, 2.6vw, 29px); letter-spacing: -.5px }
+  .panel p { margin: 0; max-width: 46ch; color: #bfc2cc; line-height: 1.5 }
+  .panel button { margin-top: 6px; border-radius: 9px; padding: 11px 18px; font-weight: 600; background: #ffce90; color: #221909 }
+  #retry { background: #edeef2 }
+  button:disabled { opacity: .6; cursor: default }
+  strong { font-size: clamp(16px, 2.1vw, 22px); letter-spacing: -.4px }
+  footer, button { font: 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #b1b5bf }
+  header div { text-align: right; font-variant-numeric: tabular-nums }
+  #fps { color: #b1b5bf; display: block; min-height: 15px; margin-top: 3px }
+  #state { justify-content: flex-end; font-size: 13px; font-weight: 550; gap: 8px }
+  #state::before { content: ''; border-radius: 50%; width: 8px; height: 8px; background: #ffb454 }
+  #state.live::before { background: #57df98 }
+  canvas { background: #000; display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; outline: 1px solid #292c33; border-radius: 6px }
+  canvas:fullscreen { border-radius: 0 }
+  footer { margin-top: 16px; flex-wrap: wrap }
+  section { gap: 10px 20px; flex-wrap: wrap }
+  section span { gap: 4px; white-space: nowrap }
+  kbd { display: inline-grid; place-items: center; min-width: 25px; height: 24px; padding: 0 6px;
+        background: #1c1e24; color: #f1f2f5; font: 500 13px -apple-system, BlinkMacSystemFont, sans-serif;
+        border: 1px solid #393c44; border-radius: 5px; box-shadow: 0 1px #34363c }
+  kbd:last-child { margin-right: 3px }
+  kbd.pressed { color: #141518; background: #f4f4f6; border-color: #fff; box-shadow: none }
+  button { background: none; border: 0; cursor: pointer; padding: 5px 0; color: #e0e1e6; gap: 5px }
+  button:hover { text-decoration: underline }
+  :focus-visible { outline: 2px solid #c2c8d6; outline-offset: 3px }
+  #notice { color: #ffb454; margin-top: 10px }
+  #notice:empty { display: none }
+  @media(max-width: 820px) {
+    main { width: min(96vw, calc((100dvh - 175px) * 16 / 9)) }
+    section { gap: 10px 14px }
+    footer { font-size: 12px }
+  }
+</style>
+<main data-view="">
+  <header>
+    <strong>Android TV</strong>
+    <nav id="switch" aria-label="Environnement" hidden>
+      <button id="demo" aria-pressed="true">Démo</button>
+      <button id="real" aria-pressed="false">Réel</button>
+    </nav>
+    <button id="mask" hidden>Masquer le Réel</button>
+    <div><span id="state" role="status">Connexion…</span><small id="fps"></small></div>
+  </header>
+  <canvas id="tv" width="1280" height="720" role="img" aria-label="Écran de l’émulateur Android TV" tabindex="0" aria-describedby="keys"></canvas>
+  <section id="privacy" class="panel" aria-labelledby="private-title" hidden>
+    <h1 id="private-title">Connexion privée</h1>
+    <p>La vidéo et la télécommande sont suspendues. Saisis tes identifiants dans la fenêtre Android de ton Mac.</p>
+    <p>Une fois connecté, quitte l’écran de saisie avant d’afficher le Réel ici.</p>
+    <button id="reveal">Afficher le Réel</button>
+  </section>
+  <section id="offline" class="panel" aria-labelledby="offline-title" hidden>
+    <h1 id="offline-title">Démo indisponible</h1>
+    <p>Relance l’émulateur Démo sur ton Mac, puis réessaie. Tu peux aussi choisir Réel pour ouvrir la connexion privée.</p>
+    <button id="retry">Réessayer la Démo</button>
+  </section>
+  <footer>
+    <section id="keys" aria-label="Raccourcis clavier">
+      <span><kbd id="left">←</kbd><kbd id="up">↑</kbd><kbd id="down">↓</kbd><kbd id="right">→</kbd> Naviguer</span>
+      <span><kbd id="ok">Entrée</kbd> Valider</span>
+      <span><kbd id="back">⌫</kbd> Retour</span>
+      <span><kbd id="play">Espace</kbd> Lecture / pause</span>
+    </section>
+    <button id="full">Plein écran ↗</button>
+  </footer>
+  <div id="notice" role="alert"></div>
+</main>
+<script type="module" src="./player.mjs"></script>
+</html>
