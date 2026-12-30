@@ -1,5 +1,10 @@
 package com.popcorn.live.ui.home
 
+import com.popcorn.live.catalog.MediaItem
+import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.ui.media.mediaTitlePresentation
+import com.popcorn.live.ui.navigation.AppSection
+import com.popcorn.live.ui.navigation.catalogReleaseYear
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.sports.SportsPhase
@@ -16,6 +21,31 @@ internal sealed interface HomeCard {
     val title: String
     val caption: String
     val image: String?
+
+    data class Title(val item: MediaItem, val durationMillis: Long? = null) : HomeCard {
+        val section = if (item.kind == MediaKind.Movies) AppSection.Movies else AppSection.Series
+        override val key = "${item.kind}/${item.id}"
+        override val title = mediaTitlePresentation(item.name, item.releaseDate).title
+        override val image = item.posterUrl
+        override val caption = listOfNotNull(
+            if (item.kind == MediaKind.Movies) "Film" else "Série",
+            catalogReleaseYear(item.releaseDate),
+        ).joinToString(" · ")
+    }
+
+    data object Pairing : HomeCard {
+        override val key = "pair"
+        override val title = "Choisir ensemble"
+        override val caption = "Une envie par personne"
+        override val image = null
+    }
+
+    data class More(val section: AppSection) : HomeCard {
+        override val key = "more/$section"
+        override val title = "Tout voir"
+        override val caption = section.title
+        override val image = null
+    }
 
     data class Channel(
         val channel: LiveChannel,

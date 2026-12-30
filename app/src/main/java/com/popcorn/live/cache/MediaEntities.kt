@@ -56,6 +56,17 @@ internal val MediaMetadataEntity.hasProgrammeTitles: Boolean
 @Entity(tableName = "programme_titles", primaryKeys = ["kind", "title", "id"])
 internal data class ProgrammeTitleEntity(val kind: String, val title: String, val id: Int)
 
+// SQLite assigns positions starting at 1 in the order of the INSERT ... SELECT.
+@Entity(
+    tableName = "series_index",
+    primaryKeys = ["position"],
+    indices = [
+        Index(value = ["categoryId", "position"]),
+        Index(value = ["id"], unique = true),
+    ],
+)
+internal data class SeriesIndexEntity(val position: Int, val categoryId: String, val id: Int)
+
 // These tables contain only films. The account is scoped by the database file.
 @Entity(
     tableName = "movie_index",

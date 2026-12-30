@@ -3,7 +3,9 @@ package com.popcorn.live.cache
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.catalog.programmeTitleKey
@@ -20,16 +22,18 @@ internal const val TITLE_COLUMNS = """
     sortOrder
 """
 
+internal const val GENRE_COLUMN = "CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre"
+
 private const val CARD_COLUMNS = """
     $TITLE_COLUMNS,
     CASE WHEN length(CAST(posterUrl AS BLOB)) <= 8192 THEN posterUrl END AS posterUrl,
-    CASE WHEN length(CAST(genre AS BLOB)) <= 256 THEN genre END AS genre,
+    $GENRE_COLUMN,
     CASE WHEN length(CAST(rating AS BLOB)) <= 64 THEN rating END AS rating
 """
 
 @Dao
 abstract class MediaBrowseDao {
-    @Query("SELECT $TITLE_COLUMNS FROM media_items WHERE kind = :kind AND id > :afterId ORDER BY id LIMIT $TITLE_BATCH_SIZE")
+    @Query("SELECT $TITLE_COLUMNS, $GENRE_COLUMN FROM media_items WHERE kind = :kind AND id > :afterId ORDER BY id LIMIT $TITLE_BATCH_SIZE")
     protected abstract suspend fun titlesAfterId(kind: String, afterId: Long): List<MediaTitleRow>
 
     @Transaction
@@ -67,7 +71,7 @@ abstract class MediaBrowseDao {
     }
 
     @Query(
-        """SELECT $TITLE_COLUMNS FROM media_items WHERE kind = :kind AND id IN (
+        """SELECT $TITLE_COLUMNS, NULL AS genre FROM media_items WHERE kind = :kind AND id IN (
             SELECT id FROM programme_titles WHERE kind = :kind AND title = :title
         )""",
     )
@@ -81,8 +85,33 @@ abstract class MediaBrowseDao {
     )
     abstract suspend fun firstCards(kind: String, limit: Int): List<MediaCardRow>
 
-    @Query("SELECT $CARD_COLUMNS, NULL AS plot FROM media_items WHERE kind = 'movies' AND id IN (:ids)")
-    abstract suspend fun movieCards(ids: List<Int>): List<MediaCardRow>
+    @Query("SELECT $CARD_COLUMNS, NULL AS plot FROM media_items WHERE kind = :kind AND id IN (:ids)")
+    abstract suspend fun cards(kind: String, ids: List<Int>): List<MediaCardRow>
+
+    @Query("SELECT $TITLE_COLUMNS, $GENRE_COLUMN FROM media_items WHERE kind = :kind AND id IN (:ids)")
+    abstract suspend fun titles(kind: String, ids: List<Int>): List<MediaTitleRow>
+
+    @Query(
+        """SELECT CASE WHEN :kind = 'movies' THEN EXISTS(SELECT 1 FROM movie_index)
+                       ELSE EXISTS(SELECT 1 FROM series_index) END
+                  OR NOT EXISTS(SELECT 1 FROM media_items WHERE kind = :kind)""",
+    )
+    internal abstract suspend fun hasBrowseIndex(kind: String): Boolean
+
+    @Query("SELECT position FROM series_index WHERE id = :id AND (:category IS NULL OR categoryId = :category)")
+    internal abstract suspend fun seriesPosition(id: Int, category: String?): Int?
+
+    @Query("SELECT id, position FROM series_index WHERE id IN (:ids)")
+    internal abstract suspend fun seriesKeys(ids: List<Int>): List<SeriesKey>
+
+    @RawQuery
+    internal abstract suspend fun seriesCount(query: SupportSQLiteQuery): Int
+
+    @RawQuery
+    internal abstract suspend fun seriesIds(query: SupportSQLiteQuery): List<Int>
+
+    @RawQuery
+    internal abstract suspend fun previewKeys(query: SupportSQLiteQuery): List<PreviewKey>
 
     @Query(
         """
@@ -110,10 +139,11 @@ data class MediaTitleRow(
     val releaseDate: String?,
     val containerExtension: String?,
     val sortOrder: Int,
+    val genre: String? = null,
 ) {
     internal fun toDomain(kind: MediaKind) = MediaItem(
         id = id, kind = kind, name = name, categoryId = categoryId,
-        posterUrl = null, plot = null, genre = null, rating = null,
+        posterUrl = null, plot = null, genre = genre, rating = null,
         releaseDate = releaseDate, containerExtension = containerExtension, sortOrder = sortOrder,
     )
 }

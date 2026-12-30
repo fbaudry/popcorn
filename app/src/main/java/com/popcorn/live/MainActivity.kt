@@ -27,6 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
@@ -42,23 +44,39 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.MediaCatalogRepository
+import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.config.LivePreviewMode
 import com.popcorn.live.ui.config.ConfigScreen
 import com.popcorn.live.ui.config.ConfigViewModel
 import com.popcorn.live.ui.components.CatalogSearchAction
 import com.popcorn.live.ui.components.CatalogSearchKind
-import com.popcorn.live.ui.components.CatalogSearchResult
-import com.popcorn.live.ui.components.CatalogSearchRoute
+import com.popcorn.live.ui.components.CatalogSearchHost
+import com.popcorn.live.ui.components.ContextualSearchMatch
+import com.popcorn.live.ui.components.ContextualSearchScope
 import com.popcorn.live.ui.components.LocalCatalogSearch
-import com.popcorn.live.ui.components.SearchFocusArea
-import com.popcorn.live.ui.components.rememberCatalogSearchFocusState
+import com.popcorn.live.ui.navigation.TvNavigation
 import com.popcorn.live.ui.home.HomeScreen
+import com.popcorn.live.ui.home.HomeShelf
+import com.popcorn.live.ui.home.ticketRuntime
+import com.popcorn.live.ui.media.LocalMovieCollection
+import com.popcorn.live.ui.navigation.shelfCollection
+import com.popcorn.live.ui.navigation.mediaKeys
+import com.popcorn.live.ui.navigation.predicate
+import com.popcorn.live.ui.theme.TvCanvas
+import com.popcorn.live.ui.home.HomeMedia
+import com.popcorn.live.ui.home.HomeCard
+import com.popcorn.live.ui.home.Mood
+import com.popcorn.live.ui.media.MediaBrowseOptions
+import com.popcorn.live.ui.home.homeMedia
+import com.popcorn.live.ui.home.rememberHomePreviewFrame
+import com.popcorn.live.user.UserLibraryRepository
 import com.popcorn.live.ui.live.ChannelLogoColors
 import com.popcorn.live.ui.live.LiveChannelPreview
 import com.popcorn.live.ui.live.LivePreviewPlayback
 import com.popcorn.live.ui.live.LivePreviewRequest
 import com.popcorn.live.ui.live.LiveScreen
+import com.popcorn.live.ui.live.LiveGuideAnchor
 import com.popcorn.live.ui.live.LiveUiState
 import com.popcorn.live.ui.live.LiveViewModel
 import com.popcorn.live.ui.live.LocalChannelLogoColors
@@ -69,8 +87,6 @@ import com.popcorn.live.ui.media.LocalMediaCardLoader
 import com.popcorn.live.ui.media.MediaScreen
 import com.popcorn.live.ui.media.MoviesViewModel
 import com.popcorn.live.ui.media.MovieDetailsViewModel
-import com.popcorn.live.ui.media.movieResume
-import com.popcorn.live.ui.media.rememberMoviePreview
 import com.popcorn.live.ui.media.SeriesViewModel
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.navigation.AppSection
@@ -80,8 +96,6 @@ import com.popcorn.live.ui.navigation.CatalogSessionViewModel
 import com.popcorn.live.ui.navigation.WarmCatalogOnStartup
 import com.popcorn.live.ui.navigation.playbackQueue
 import com.popcorn.live.ui.navigation.withLiveSource
-import com.popcorn.live.ui.navigation.catalogReleaseYear
-import com.popcorn.live.ui.media.mediaTitlePresentation
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.ui.player.EpisodeControls
 import com.popcorn.live.ui.media.episodeDisplayTitle
@@ -90,9 +104,24 @@ import com.popcorn.live.ui.player.LiveRemoteInputState
 import com.popcorn.live.ui.player.LiveCatalogueOffer
 import com.popcorn.live.ui.player.LiveChannelControls
 import com.popcorn.live.ui.player.LiveZapChannel
+import com.popcorn.live.ui.player.LocalPremiere
 import com.popcorn.live.ui.player.PlaybackViewModel
 import com.popcorn.live.ui.player.PlayerScreen
+import com.popcorn.live.ui.onboarding.PremiereScreen
+import com.popcorn.live.ui.onboarding.PremiereFeedback
+import com.popcorn.live.ui.onboarding.PremiereSession
+import com.popcorn.live.ui.onboarding.premiereSport
+import com.popcorn.live.ui.home.CategoryVisits
+import com.popcorn.live.ui.home.LocalCategoryDirectory
+import com.popcorn.live.ui.home.rememberCategoryDirectory
+import com.popcorn.live.ui.home.rememberCategoryShelves
+import com.popcorn.live.ui.onboarding.PremiereOptions
+import com.popcorn.live.ui.onboarding.rememberPersonalMedia
+import com.popcorn.live.ui.onboarding.rememberPremierePage
+import com.popcorn.live.ui.onboarding.rememberStations
+import com.popcorn.live.ui.onboarding.viewerStations
 import com.popcorn.live.ui.profile.LocalCatalogProfile
+import com.popcorn.live.user.ProfileTheme
 import com.popcorn.live.ui.profile.ProfileHost
 import com.popcorn.live.ui.settings.SettingsScreen
 import com.popcorn.live.ui.settings.UpdateDialog
@@ -164,6 +193,15 @@ class MainActivity : ComponentActivity() {
                             settingsOpen = showSettings,
                         ) { catalog, profilePickerOpen ->
                             if (!startupFinished && profilePickerOpen) return@ProfileHost
+                            val profiles = checkNotNull(LocalCatalogProfile.current)
+                            val premiere = catalog.premiere
+                            LaunchedEffect(catalog) {
+                                if (premiere.selection == null) {
+                                    showSettings = false
+                                    premiere.open(profiles.profile)
+                                }
+                            }
+                            val onboarding = premiere.flow != null || premiere.selection == null
                             CatalogEntry(
                                 sync = sync,
                                 coldStart = coldStartAccount == activeServices.accountKey,
@@ -175,6 +213,8 @@ class MainActivity : ComponentActivity() {
                                 val liveState by catalog.live.uiState.collectAsStateWithLifecycle()
                                 PopcornAppContent(
                                     startup = startup,
+                                    navigation = catalog.navigation,
+                                    premiere = premiere,
                                     liveViewModel = catalog.live,
                                     liveState = liveState,
                                     moviesViewModelProvider = { catalog.movies },
@@ -182,23 +222,28 @@ class MainActivity : ComponentActivity() {
                                     seriesViewModelProvider = { catalog.series },
                                     playbackViewModel = catalog.playback,
                                     mediaCatalogRepository = catalog.services.mediaCatalogRepository,
+                                    library = catalog.library,
+                                    modalOpen = showSettings || onboarding || (availableUpdate != null && !updateHandled),
                                     onOpenSettings = { showSettings = true },
                                     homeUpdate = {
-                                        if (!showSettings && !updateHandled) {
+                                        if (!onboarding && !showSettings && !updateHandled) {
                                             availableUpdate?.let { release ->
                                                 UpdateDialog(container.updates, release) { updateHandled = true }
                                             }
                                         }
                                     },
                                     previewMode = previewMode,
-                                    profilePickerOpen = profilePickerOpen,
+                                    profilePickerOpen = profilePickerOpen || onboarding,
                                 )
                             }
-                            if (showSettings && !profilePickerOpen) {
-                                val profiles = checkNotNull(LocalCatalogProfile.current)
+                            if (showSettings && !profilePickerOpen && !onboarding) {
                                 val popcornCategories by catalog.popcornCategories.collectAsStateWithLifecycle()
                                 SettingsScreen(
                                     onManageProfiles = profiles.open,
+                                    onPremiere = {
+                                        showSettings = false
+                                        premiere.open(profiles.profile, review = true)
+                                    },
                                     profileName = profiles.profile?.name,
                                     popcornCategories = popcornCategories,
                                     onCategoriesChanged = catalog::setPopcornCategories,
@@ -248,7 +293,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PopcornAppContent(
+    navigation: TvNavigation,
     startup: StartupTransition?,
+    premiere: PremiereSession,
     liveViewModel: LiveViewModel,
     liveState: LiveUiState,
     moviesViewModelProvider: () -> MoviesViewModel,
@@ -256,13 +303,45 @@ private fun PopcornAppContent(
     seriesViewModelProvider: () -> SeriesViewModel,
     playbackViewModel: PlaybackViewModel,
     mediaCatalogRepository: MediaCatalogRepository,
+    library: UserLibraryRepository,
+    modalOpen: Boolean,
     onOpenSettings: () -> Unit,
     homeUpdate: @Composable () -> Unit,
     previewMode: LivePreviewMode,
     profilePickerOpen: Boolean,
 ) {
-    var selectedSection by rememberSaveable { mutableStateOf(AppSection.Home) }
+    var selectedSection by navigation::selectedSection
     val catalogStates = rememberSaveableStateHolder()
+    var guideAnchor by remember { mutableStateOf<LiveGuideAnchor?>(null) }
+    var homeGuideOpen by rememberSaveable { mutableStateOf(false) }
+    var detailsFromHome by navigation::detailsFromHome
+    var homeVisit by rememberSaveable { mutableIntStateOf(0) }
+    var recent by remember { mutableStateOf(emptyList<Int>()) }
+    LaunchedEffect(liveState.lastLiveChannel) {
+        liveState.lastLiveChannel?.streamId?.let { id ->
+            recent = (listOf(id) + recent.filterNot { it == id }).take(8)
+        }
+    }
+    val viewer = premiere.selection
+    val country = viewer?.prefs?.firstOrNull()?.let { PremiereOptions.prefChoices.first().getOrNull(it) }
+    LaunchedEffect(liveViewModel, country) { liveViewModel.setViewerCountry(country) }
+    var pinsFirst by remember(premiere) { mutableStateOf(false) }
+    var opinion by remember(premiere) { mutableStateOf<MediaItem?>(null) }
+    val candidates = rememberStations(liveState, viewer).orEmpty()
+    val homeChannels = remember(
+        liveState.allChannels, liveState.channelsById, liveState.sourcesByStreamId, liveState.lastLiveChannel,
+        liveState.nationalChannels, recent, viewer?.channels, candidates, pinsFirst,
+    ) {
+        viewerStations(liveState, recent, viewer, candidates, pinsFirst)
+    }
+    val homeContent = remember(mediaCatalogRepository, library) { homeMedia(mediaCatalogRepository, library) }
+    val sample by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
+    val directory = rememberCategoryDirectory(mediaCatalogRepository)
+    val categories = directory.names
+    val categoryRows = rememberCategoryShelves(mediaCatalogRepository, directory, viewer)
+    val categoryVisits = remember(mediaCatalogRepository, premiere) { CategoryVisits() }
+    val homeMedia = rememberPersonalMedia(sample, viewer, categories)
+    val homeWindow = remember { mutableStateOf<Rect?>(null) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
     val sportsPosters by liveViewModel.sportsPosters.collectAsStateWithLifecycle()
     val playback by playbackViewModel.selectedPlayback.collectAsStateWithLifecycle()
@@ -275,66 +354,127 @@ private fun PopcornAppContent(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     var previewRequest by remember { mutableStateOf<LivePreviewRequest?>(null) }
     var readyPreview by remember { mutableStateOf<LivePreviewPlayback?>(null) }
-    var catalogueOpenedFromLive by rememberSaveable { mutableStateOf(false) }
+    var catalogueOpenedFromLive by navigation::catalogueOpenedFromLive
     var liveOriginSection by rememberSaveable { mutableStateOf(AppSection.Live) }
     var liveQueue by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
-    var searchSection by rememberSaveable { mutableStateOf<AppSection?>(null) }
-    var searchInDetails by rememberSaveable { mutableStateOf(false) }
-    var searchMenu by rememberSaveable { mutableStateOf(CatalogMenuIds.ALL) }
-    var searchLanguage by rememberSaveable { mutableStateOf<String?>(null) }
-    var searchScopeLabel by rememberSaveable { mutableStateOf("") }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    val displayedSection = if (searchInDetails) searchSection ?: selectedSection else selectedSection
-    val searchFocus = rememberCatalogSearchFocusState()
+    var searchFromLivePlayer by navigation::searchFromLivePlayer
+    var shelfSnapshot by navigation::shelfSnapshot
+    var mixedDetails by navigation::mixedDetails
+    var shelfTitle by navigation::shelfTitle
+    var shelfMood by navigation::shelfMood
+    var shelfMenu by navigation::shelfMenu
+    var filteredKeys by navigation::filteredKeys
+    val displayedSection = if (navigation.search.inDetails) navigation.search.section ?: selectedSection else mixedDetails ?: selectedSection
     val searchTrigger = remember { FocusRequester() }
     var restoreSearchTrigger by remember { mutableStateOf(false) }
-    val searchVisible = searchSection != null && !searchInDetails && !catalogueOpenedFromLive && playback == null
+    val searchVisible = navigation.search.section != null && !navigation.search.inDetails && playback == null
     LaunchedEffect(profilePickerOpen, searchVisible) {
         if (profilePickerOpen || searchVisible) previewRequest = null
+    }
+    fun beginSearch(
+        shortcut: Boolean,
+        origin: AppSection = selectedSection,
+        scopedMenu: String? = null,
+        scopedLabel: String? = null,
+        source: HomeShelf? = null,
+    ) {
+        val fromItem = when (displayedSection) {
+            AppSection.Movies -> movieDetailsViewModelProvider().uiState.value.movie
+            AppSection.Series -> seriesViewModelProvider().uiState.value.selectedSeries
+            else -> null
+        }
+        navigation.openSearch(fromItem)
+        val collection = source ?: shelfSnapshot?.takeIf {
+            shelfTitle != null && scopedMenu == null && (origin == AppSection.Movies || origin == AppSection.Series)
+        }
+        navigation.search.keys = collection?.mediaKeys()
+        navigation.search.filteredKeys = filteredKeys.takeIf { source == null && navigation.search.keys != null }
+        navigation.search.mediaKindScope = source == null && scopedMenu != null && origin in listOf(AppSection.Movies, AppSection.Series)
+        navigation.search.focus.reset()
+        navigation.search.query = ""
+        navigation.search.inDetails = false
+        navigation.search.mood = Mood.Any
+        navigation.search.origin = origin
+        navigation.search.section = origin
+        navigation.search.shortcut = shortcut
+        navigation.search.menu = CatalogMenuIds.ALL
+        navigation.search.language = null
+        navigation.search.label = ""
+        navigation.search.filtered = false
+        when (origin) {
+            AppSection.Home -> {
+                navigation.search.menu = scopedMenu ?: CatalogMenuIds.ALL
+                navigation.search.label = scopedLabel.orEmpty()
+            }
+            AppSection.Live -> {
+                navigation.search.menu = scopedMenu ?: liveState.selectedMenuItemId
+                val label = scopedLabel ?: liveState.menuItems.firstOrNull { it.id == navigation.search.menu }?.title.orEmpty()
+                navigation.search.label = label.ifBlank { "Direct" }
+                navigation.search.filtered = navigation.search.menu != CatalogMenuIds.ALL
+            }
+            AppSection.Movies, AppSection.Series -> {
+                val viewModel = if (origin == AppSection.Movies) moviesViewModelProvider() else seriesViewModelProvider()
+                val state = viewModel.uiState.value
+                navigation.search.menu = scopedMenu ?: if (viewModel.isBrowsingResume) CatalogMenuIds.RESUME else state.selectedMenuItemId
+                navigation.search.language = state.selectedLanguage.takeIf { scopedMenu == null }
+                navigation.search.label = scopedLabel ?: if (navigation.search.menu == CatalogMenuIds.RESUME) "À reprendre" else {
+                    val kind = if (origin == AppSection.Movies) MediaKind.Movies else MediaKind.Series
+                    directory.find(kind, CatalogMenuIds.categoryId(navigation.search.menu))?.label
+                        ?: state.menuItems.firstOrNull { it.id == navigation.search.menu }?.title.orEmpty()
+                }
+                navigation.search.filtered = if (scopedMenu != null) false else {
+                    navigation.search.language != null || (navigation.search.menu != CatalogMenuIds.RESUME && state.browseFilteredIds != null)
+                }
+            }
+        }
+        if (navigation.search.keys != null) {
+            navigation.search.origin = AppSection.Home
+            navigation.search.menu = CatalogMenuIds.ALL
+            navigation.search.label = collection?.title.orEmpty()
+            navigation.search.language = null
+            navigation.search.filtered = navigation.search.filteredKeys != null
+        }
+        navigation.search.scope = when {
+            origin == AppSection.Home && scopedLabel == null && navigation.search.keys == null -> ContextualSearchScope.Everywhere
+            navigation.search.filtered -> ContextualSearchScope.Filtered
+            else -> ContextualSearchScope.Section
+        }
     }
     val openSearch = CatalogSearchAction(
         focus = searchTrigger,
         restoreFocus = restoreSearchTrigger && !searchVisible && playback == null,
         onFocusRestored = { restoreSearchTrigger = false },
-    ) {
-        searchFocus.reset()
-        searchQuery = ""
-        searchInDetails = false
-        searchSection = if (selectedSection == AppSection.Home) AppSection.Live else selectedSection
-        searchMenu = CatalogMenuIds.ALL
-        searchLanguage = null
-        searchScopeLabel = ""
-        when (selectedSection) {
-            AppSection.Home -> Unit
-            AppSection.Live -> {
-                searchMenu = liveState.selectedMenuItemId
-                searchScopeLabel = liveState.menuItems.firstOrNull { it.id == searchMenu }?.title.orEmpty()
+        openScoped = { kind, menu, label ->
+            val origin = when (kind) {
+                CatalogSearchKind.Live -> AppSection.Live
+                CatalogSearchKind.Movies -> AppSection.Movies
+                CatalogSearchKind.Series -> AppSection.Series
             }
-            AppSection.Movies, AppSection.Series -> {
-                val state = if (selectedSection == AppSection.Movies) {
-                    moviesViewModelProvider().uiState.value
-                } else seriesViewModelProvider().uiState.value
-                searchMenu = state.selectedMenuItemId
-                searchLanguage = state.selectedLanguage
-                searchScopeLabel = state.menuItems.firstOrNull { it.id == searchMenu }?.title.orEmpty()
-            }
-        }
-    }
-    val switchSearch: (CatalogSearchKind) -> Unit = { kind ->
-        searchFocus.reset()
-        searchSection = when (kind) {
-            CatalogSearchKind.Live -> AppSection.Live
-            CatalogSearchKind.Movies -> AppSection.Movies
-            CatalogSearchKind.Series -> AppSection.Series
-        }
-    }
+            beginSearch(shortcut = true, origin = origin, scopedMenu = menu, scopedLabel = label)
+        },
+        openWithShortcut = { beginSearch(shortcut = true) },
+    ) { beginSearch(shortcut = false) }
     val closeSearch: () -> Unit = {
-        searchSection = null
-        searchInDetails = false
-        restoreSearchTrigger = true
+        val restore = !navigation.search.shortcut
+        val from = navigation.closeSearch()
+        if (from != null) {
+            if (from.kind == MediaKind.Movies) {
+                val model = movieDetailsViewModelProvider()
+                if (model.uiState.value.movie?.id != from.id) model.selectMovie(from)
+            } else {
+                val model = seriesViewModelProvider()
+                if (model.uiState.value.selectedSeries?.id != from.id) model.onSeriesSelected(from)
+            }
+        } else if (searchFromLivePlayer) {
+            searchFromLivePlayer = false
+            playbackViewModel.restoreLivePlayback()
+        } else {
+            restoreSearchTrigger = restore
+        }
     }
 
     fun startLive(channel: LiveChannel, global: Boolean = false) {
+        pinsFirst = false
         liveOriginSection = selectedSection
         liveQueue = liveState.playbackQueue(channel, global)
         playbackViewModel.selectLiveChannel(channel)
@@ -343,6 +483,16 @@ private fun PopcornAppContent(
     val onSectionSelected: (AppSection) -> Unit = selectTab@{ section ->
         if (section == selectedSection) return@selectTab
         val previousSection = selectedSection
+        if (section == AppSection.Home && !detailsFromHome && shelfTitle == null) homeVisit++
+        mixedDetails = null
+        if (section == AppSection.Home || section == AppSection.Live) {
+            shelfTitle = null
+            filteredKeys = null
+            shelfMood = Mood.Any
+            shelfMenu = CatalogMenuIds.ALL
+        }
+        if (section != AppSection.Live) homeGuideOpen = false
+        detailsFromHome = false
         previewRequest = null
         selectedSection = section
         catalogueOpenedFromLive = false
@@ -356,14 +506,38 @@ private fun PopcornAppContent(
         }
     }
 
+    fun updateShelfFilters(options: MediaBrowseOptions) {
+        if (shelfMood != Mood.Any && options.shelfGenres.isEmpty()) {
+            shelfMood = Mood.Any
+            shelfTitle = null
+        }
+    }
+
+    fun openShelfSection(destination: AppSection) {
+        if (destination == selectedSection) return
+        if (destination == AppSection.Movies || destination == AppSection.Series) {
+            val model = if (destination == AppSection.Movies) moviesViewModelProvider() else seriesViewModelProvider()
+            model.setBrowseOptions(MediaBrowseOptions(shelfGenres = shelfMood.genreAliases))
+            model.selectLanguage(null)
+            model.onSearchChanged("")
+            val sameCategory = shelfSnapshot?.section == destination && CatalogMenuIds.categoryId(shelfMenu) != null
+            model.onMenuItemSelected(if (sameCategory || shelfMenu == CatalogMenuIds.FAVORITES) shelfMenu else CatalogMenuIds.ALL)
+        }
+        onSectionSelected(destination)
+    }
+
     // Registered before guide and detail callbacks so Back closes the innermost surface first.
     BackHandler(
         enabled = selectedSection != AppSection.Home && playback == null &&
-            searchSection == null && !profilePickerOpen && !catalogueOpenedFromLive,
+            navigation.search.section == null && !profilePickerOpen && !catalogueOpenedFromLive,
     ) { onSectionSelected(AppSection.Home) }
 
-    val returnToLiveAfterDetails: () -> Unit = {
-        if (catalogueOpenedFromLive) {
+    val returnAfterDetails: () -> Unit = {
+        if (mixedDetails != null) {
+            mixedDetails = null
+        } else if (detailsFromHome) {
+            onSectionSelected(AppSection.Home)
+        } else if (catalogueOpenedFromLive) {
             catalogueOpenedFromLive = false
             selectedSection = liveOriginSection
             playbackViewModel.restoreLivePlayback()
@@ -375,31 +549,60 @@ private fun PopcornAppContent(
     val fullscreenPreview = readyPreview?.takeIf {
         selectedPlayback != null && it.fullscreenKey == selectedPlayback.content.key
     }
+    // The muted Home background and Live previews share one native player and one decoder.
+    val backgroundId = homeChannels.firstOrNull()?.streamId
+    val atHome = displayedSection == AppSection.Home
+    val inCollection = shelfTitle != null && !navigation.search.inDetails &&
+        (displayedSection == AppSection.Movies || displayedSection == AppSection.Series)
+    // The rails and dashboard share the Home route. Only the dashboard exposes the video
+    // window. Leave an existing surface attached until the slide has finished, but never
+    // start a decoder behind the rails when returning from a movie collection.
+    val frame = rememberHomePreviewFrame(
+        homeWindow, backgroundId, readyPreview?.request?.streamId, atHome, inCollection,
+    )
+    val homePreview = if (
+        frame != null && startup == null && !searchVisible && !profilePickerOpen &&
+        !modalOpen && previewMode != LivePreviewMode.Off && backgroundId != null &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && readyPreview?.fullscreenKey == null
+    ) {
+        LivePreviewRequest(backgroundId, "", frame, frame)
+    } else null
     val activePreview = if (selectedPlayback != null) {
         fullscreenPreview?.request
     } else {
         // The click marks the player before Compose observes the new playback selection.
         readyPreview?.takeIf {
             it.fullscreenKey != null && it.fullscreenKey == playbackViewModel.selectedPlayback.value?.content?.key
-        }?.request ?: previewRequest.takeIf {
+        }?.request ?: homePreview ?: previewRequest.takeIf {
             selectedSection == AppSection.Live && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
         }
     }
     val mediaCardLoader = remember(mediaCatalogRepository) { mediaCatalogRepository::item }
     CompositionLocalProvider(
+        LocalCategoryDirectory provides directory,
+        LocalPremiere provides viewer,
         LocalCatalogSearch provides openSearch,
         LocalChannelLogoColors provides remember(liveViewModel) { ChannelLogoColors() },
         LocalMediaCardLoader provides mediaCardLoader,
     ) {
     val catalogInput = if (startup != null) Modifier.clearAndSetSemantics { } else Modifier
-    Box(Modifier.fillMaxSize().background(Color.Black).then(catalogInput)) {
+    // Keep the real mosaic laid out while the opaque wizard owns the screen.
+    // Resume drawing on the first frame of the closing fade.
+    Box(Modifier.fillMaxSize().drawWithContent {
+        if (premiere.flow?.leaving != false) drawContent()
+    }.background(Color.Black).then(catalogInput)) {
         // Keep the video surface mounted at the same position in the composition on OK.
         if (activePreview != null) {
-            key(activePreview.streamId) {
+            key(activePreview.streamId, homePreview != null || fullscreenPreview != null && atHome) {
                 LiveChannelPreview(
                     request = activePreview,
                     urls = playbackViewModel.liveUrlsFor(activePreview.streamId),
-                    mode = fullscreenPreview?.mode ?: previewMode,
+                    mode = when {
+                        fullscreenPreview != null -> fullscreenPreview.mode
+                        homePreview != null -> LivePreviewMode.Muted
+                        readyPreview?.fullscreenKey != null -> readyPreview?.mode ?: previewMode
+                        else -> previewMode
+                    },
                     fullscreen = fullscreenPreview != null,
                     remoteInput = liveRemoteInput,
                     onReadyChanged = { preview, isReady ->
@@ -407,7 +610,11 @@ private fun PopcornAppContent(
                         else if (readyPreview === preview) readyPreview = null
                     },
                     onFullscreenReached = {},
-                    modifier = Modifier.zIndex(if (fullscreenPreview == null) 1f else 0f),
+                    modifier = Modifier.zIndex(when {
+                        fullscreenPreview != null -> 0f
+                        homePreview != null -> -2f
+                        else -> 1f
+                    }),
                 )
             }
         }
@@ -461,7 +668,21 @@ private fun PopcornAppContent(
                 } else {
                     null
                 }
+                val favorites = remember(liveState.favoriteChannelIds, liveState.allChannels, liveState.sourcesByStreamId) {
+                    if (liveState.favoriteChannelIds.isEmpty()) emptyList() else {
+                        liveState.allChannels.filter { liveState.favoriteSourceId(it.streamId) != null }
+                    }
+                }
                 LiveChannelControls(
+                    favorites = remember(favorites, programmeGuides, now) {
+                        favorites.map { channel ->
+                            LiveZapChannel(channel.streamId, channel.name, channel.streamIcon,
+                                programmeGuides[channel.streamId]?.now(now)?.title)
+                        }
+                    },
+                    onFavoriteSelected = { id ->
+                        favorites.firstOrNull { it.streamId == id }?.let { startLive(it, global = true) }
+                    },
                     canChangeChannel = playQueue.size > 1,
                     onPreviousChannel = { playbackViewModel.switchLiveChannel(-1, playQueue) },
                     onNextChannel = { playbackViewModel.switchLiveChannel(1, playQueue) },
@@ -486,6 +707,20 @@ private fun PopcornAppContent(
                         )
                     },
                     currentStreamId = streamId,
+                    isFavorite = liveState.favoriteSourceId(streamId) != null,
+                    onFavoriteToggled = selectedPlayback.liveChannel?.let { channel ->
+                        { liveViewModel.toggleFavorite(channel) }
+                    },
+                    onSearch = {
+                        if (playbackViewModel.selectedPlayback.value?.content?.key == selectedPlayback.content.key &&
+                            playbackViewModel.parkLivePlayback()
+                        ) {
+                            val menu = if (selectedSection == AppSection.Live) liveState.selectedMenuItemId else CatalogMenuIds.ALL
+                            searchFromLivePlayer = true
+                            beginSearch(shortcut = true, origin = AppSection.Live, scopedMenu = menu)
+                            playbackViewModel.closePlayback()
+                        }
+                    },
                     onZapChannel = { id ->
                         playQueue.firstOrNull { it.streamId == id }?.let(playbackViewModel::selectLiveChannel)
                     },
@@ -504,7 +739,10 @@ private fun PopcornAppContent(
                     content = selectedPlayback.content,
                     urls = selectedPlayback.urls,
                     playingPreview = fullscreenPreview?.player,
-                    onBack = playbackViewModel::closePlayback,
+                    onBack = {
+                        if (selectedSection == AppSection.Home && navigation.search.section == null) homeVisit++
+                        playbackViewModel.closePlayback()
+                    },
                     liveRemoteInputState = liveRemoteInput,
                     liveChannelControls = liveChannelControls,
                     startPositionMillis = selectedPlayback.startPositionMillis,
@@ -519,7 +757,10 @@ private fun PopcornAppContent(
                         val ended = playbackViewModel.onPlaybackEnded(selectedPlayback, position, duration)
                         val target = selectedPlayback.progressTarget
                         if (ended && target?.kind == LibraryItemKind.Movies && displayedSection == AppSection.Movies) {
-                            target.itemId.toIntOrNull()?.let { movieDetailsViewModelProvider().onMovieEnded(it) }
+                            target.itemId.toIntOrNull()?.let {
+                                movieDetailsViewModelProvider().onMovieEnded(it)
+                                moviesViewModelProvider().onMovieEnded(it)
+                            }
                         }
                         ended
                     },
@@ -555,246 +796,329 @@ private fun PopcornAppContent(
             CatalogPages(
                 displayedSection,
                 catalogStates,
+                homeGuideOpen = homeGuideOpen,
+                fromShelf = shelfTitle != null && !navigation.search.inDetails && mixedDetails == null,
+                shelfOrigin = shelfSnapshot?.origin,
                 prepareLive = startup?.preparingNavigation == true && liveState.visibleChannels.isNotEmpty(),
             ) { page, active ->
-                when (page) {
-                    AppSection.Home -> {
-                        val ready = active && (startup == null || !liveState.isInitialCatalogLoading)
-                        if (ready) LaunchedEffect(liveViewModel) { liveViewModel.refreshSportsWhileVisible() }
-                        val resumes by playbackViewModel.homeResumes.collectAsStateWithLifecycle(initialValue = null)
-                        val last = liveState.lastLiveChannel
-                        val homeChannels = remember(liveState.visibleChannels, liveState.sourcesByStreamId, last) {
-                            val lastGroup = liveState.sourcesByStreamId[last?.streamId].orEmpty()
-                            liveState.visibleChannels.asSequence()
-                                .filterNot { it.streamId == last?.streamId }
-                                .filterNot { channel -> lastGroup.any { it.channel.streamId == channel.streamId } }
-                                .distinctBy { liveState.sourcesByStreamId[it.streamId]?.firstOrNull()?.channel?.streamId ?: it.streamId }
-                                .take(4).toList()
+                val collection = if (page == AppSection.Movies || page == AppSection.Series) {
+                    shelfCollection(
+                        shelfSnapshot?.takeIf { !navigation.search.inDetails && !detailsFromHome && (shelfTitle != null || !active) },
+                        library, { moviesViewModelProvider().completedMovies },
+                        select = { item ->
+                            premiere.visited(item)
+                            val destination = if (item.kind == MediaKind.Movies) AppSection.Movies else AppSection.Series
+                            if (destination != selectedSection) mixedDetails = destination
+                            if (destination == AppSection.Movies) movieDetailsViewModelProvider().selectMovie(item)
+                            else seriesViewModelProvider().onSeriesSelected(item)
+                        },
+                        toggleFavorite = { item ->
+                            if (item.kind == MediaKind.Movies) moviesViewModelProvider().toggleFavorite(item)
+                            else seriesViewModelProvider().toggleFavorite(item)
+                        },
+                        close = { onSectionSelected(AppSection.Home) },
+                        filtered = { if (active) filteredKeys = it },
+                    )
+                } else null
+                CompositionLocalProvider(LocalMovieCollection provides collection) {
+                    when (page) {
+                        AppSection.Home -> {
+                            val ready = active && (startup == null || !liveState.isInitialCatalogLoading)
+                            if (ready) LaunchedEffect(liveViewModel) { liveViewModel.refreshSportsWhileVisible() }
+                            val resumes by playbackViewModel.homeResumes.collectAsStateWithLifecycle(initialValue = null)
+                            val streamIds = homeChannels.map { it.streamId }
+                            if (ready) LaunchedEffect(streamIds) { liveViewModel.loadProgrammeWindow(streamIds) }
+                            HomeScreen(
+                                startup = startup,
+                                resumes = resumes,
+                                media = homeMedia,
+                                premiereOpen = premiere.flow != null,
+                                mysteryEnabled = viewer?.mysteryEnabled ?: false,
+                                onOpinion = if (viewer == null) null else { item -> opinion = item },
+                                loadTicketRuntime = mediaCatalogRepository::ticketRuntime,
+                                visit = homeVisit,
+                                categories = categoryRows,
+                                categoryVisits = categoryVisits,
+                                videoReady = homePreview != null && readyPreview?.request == homePreview,
+                                featured = remember(sportsPosters, viewer) { premiereSport(sportsPosters, viewer) },
+                                channels = homeChannels,
+                                sourcesByStreamId = liveState.sourcesByStreamId,
+                                guideFor = { programmeGuides[it] },
+                                now = rememberProgrammeClock(null),
+                                visible = ready && selectedPlayback == null && !modalOpen && !profilePickerOpen && !searchVisible,
+                                onPreviewBounds = { homeWindow.value = it },
+                                onShelfSearch = { shelf ->
+                                    beginSearch(true, shelf.section, shelf.menu, shelf.title, shelf)
+                                    navigation.search.mood = shelf.mood
+                                },
+                                onBrowseShelf = { shelf, destination ->
+                                    filteredKeys = null
+                                    shelfSnapshot = shelf
+                                    shelfTitle = shelf.title.takeIf {
+                                        CatalogMenuIds.categoryId(shelf.menu) != null ||
+                                            shelf.cards.any { it is HomeCard.Title || it is HomeCard.Resume }
+                                    }
+                                    shelfMood = shelf.mood
+                                    shelfMenu = shelf.menu
+                                    openShelfSection(destination)
+                                },
+                                onOpenGuide = {
+                                    homeGuideOpen = true
+                                    onSectionSelected(AppSection.Live)
+                                },
+                                onDetails = { item ->
+                                    premiere.visited(item)
+                                    shelfSnapshot = null
+                                    if (item.kind == MediaKind.Movies) {
+                                        onSectionSelected(AppSection.Movies)
+                                        movieDetailsViewModelProvider().selectMovie(item)
+                                    } else {
+                                        onSectionSelected(AppSection.Series)
+                                        seriesViewModelProvider().onSeriesSelected(item)
+                                    }
+                                    detailsFromHome = true
+                                },
+                                onSectionSelected = onSectionSelected,
+                                onOpenSettings = onOpenSettings,
+                                onPlayChannel = { channel ->
+                                    startLive(channel, global = true)
+                                    if (homePreview?.streamId == channel.streamId) {
+                                        playbackViewModel.selectedPlayback.value?.let { readyPreview?.promote(it) }
+                                    }
+                                },
+                                onResume = playbackViewModel::selectResume,
+                            )
+                            if (active && startup == null && !profilePickerOpen && !searchVisible && selectedPlayback == null) {
+                                homeUpdate()
+                            }
                         }
-                        val streamIds = listOfNotNull(last?.streamId) + homeChannels.map { it.streamId }
-                        if (ready) LaunchedEffect(streamIds) { liveViewModel.loadProgrammeWindow(streamIds) }
-                        HomeScreen(
-                            startup = startup,
-                            resumes = resumes,
-                            lastChannel = liveState.lastLiveChannel,
-                            featured = sportsPosters.firstOrNull { it.channel != null },
-                            channels = homeChannels,
-                            sourcesByStreamId = liveState.sourcesByStreamId,
-                            guides = programmeGuides,
-                            now = rememberProgrammeClock(null),
-                            visible = ready && selectedPlayback == null,
-                            onSectionSelected = onSectionSelected,
-                            onOpenSettings = onOpenSettings,
-                            onPlayChannel = { startLive(it) },
-                            onResume = playbackViewModel::selectResume,
-                        )
-                        if (active && startup == null && !profilePickerOpen && !searchVisible && selectedPlayback == null) {
-                            homeUpdate()
+                        AppSection.Live -> {
+                            if (active) LaunchedEffect(liveViewModel) { liveViewModel.refreshSportsWhileVisible() }
+                            LiveScreen(
+                                state = liveState,
+                                sportsPosters = sportsPosters,
+                                visible = active && selectedPlayback == null,
+                                selectedSection = page,
+                                onSectionSelected = onSectionSelected,
+                                onOpenSettings = onOpenSettings,
+                                onMenuItemSelected = liveViewModel::onMenuItemSelected,
+                                onSearchChanged = liveViewModel::onSearchChanged,
+                                onSearchEverywhere = liveViewModel::searchEverywhere,
+                                onRefresh = { liveViewModel.refresh() },
+                                onChannelSelected = { channel ->
+                                    startLive(channel)
+                                    if (previewRequest?.streamId == channel.streamId) {
+                                        playbackViewModel.selectedPlayback.value?.let { readyPreview?.promote(it) }
+                                    }
+                                },
+                                onPreviewRequestChanged = { previewRequest = it },
+                                previewMode = previewMode,
+                                onFavoriteToggled = liveViewModel::toggleFavorite,
+                                // Retain a snapshot during the return animation. The hidden guide
+                                // should not rebuild its rows for every channel loaded by Home.
+                                programmeGuides = if (active) programmeGuides else remember(liveViewModel) {
+                                    liveViewModel.programmeGuides.value
+                                },
+                                onLoadProgrammeWindow = liveViewModel::loadProgrammeWindow,
+                                homeGuideOpen = homeGuideOpen,
+                                guideAnchor = guideAnchor,
+                                onAnchorConsumed = { guideAnchor = null },
+                                onGuideSearch = { menu, label ->
+                                    // The guide restores either the search button or its programme cell.
+                                    beginSearch(shortcut = false, origin = AppSection.Live, scopedMenu = menu, scopedLabel = label)
+                                },
+                            )
                         }
-                    }
-                    AppSection.Live -> {
-                        if (active) LaunchedEffect(liveViewModel) { liveViewModel.refreshSportsWhileVisible() }
-                        LiveScreen(
-                            state = liveState,
-                            sportsPosters = sportsPosters,
-                            visible = active && selectedPlayback == null,
-                            selectedSection = page,
-                            onSectionSelected = onSectionSelected,
-                            onOpenSettings = onOpenSettings,
-                            onMenuItemSelected = liveViewModel::onMenuItemSelected,
-                            onSearchChanged = liveViewModel::onSearchChanged,
-                            onSearchEverywhere = liveViewModel::searchEverywhere,
-                            onRefresh = { liveViewModel.refresh() },
-                            onChannelSelected = { channel ->
-                                startLive(channel)
-                                if (previewRequest?.streamId == channel.streamId) {
-                                    playbackViewModel.selectedPlayback.value?.let { readyPreview?.promote(it) }
-                                }
-                            },
-                            onPreviewRequestChanged = { previewRequest = it },
-                            previewMode = previewMode,
-                            onFavoriteToggled = liveViewModel::toggleFavorite,
-                            programmeGuides = programmeGuides,
-                            onLoadProgrammeWindow = liveViewModel::loadProgrammeWindow,
-                        )
-                    }
 
-                    AppSection.Movies -> {
-                        val moviesViewModel = remember { moviesViewModelProvider() }
-                        if (active) LaunchedEffect(moviesViewModel) { moviesViewModel.refresh(silent = true) }
-                        val movieDetailsViewModel = remember { movieDetailsViewModelProvider() }
-                        val moviesState by moviesViewModel.uiState.collectAsStateWithLifecycle()
-                        val movieDetailsState by movieDetailsViewModel.uiState.collectAsStateWithLifecycle()
-                        MediaScreen(
-                            section = AppSection.Movies,
-                            kind = MediaKind.Movies,
-                            state = moviesState,
-                            selectedSection = page,
-                            onSectionSelected = onSectionSelected,
-                            onOpenSettings = onOpenSettings,
-                            onMenuItemSelected = moviesViewModel::onMenuItemSelected,
-                            onSearchChanged = moviesViewModel::onSearchChanged,
-                            onSearchEverywhere = moviesViewModel::searchEverywhere,
-                            onLanguageSelected = moviesViewModel::selectLanguage,
-                            onRefresh = { moviesViewModel.refresh() },
-                            loadFocusDetails = moviesViewModel::loadFocusDetails,
-                            onItemSelected = movieDetailsViewModel::selectMovie,
-                            movieDetailsState = movieDetailsState,
-                            onMoviePlay = { movie, fromBeginning ->
-                                playbackViewModel.selectMovie(
-                                    movie = movie,
-                                    progress = moviesState.progressByItemId[movie.id.toString()].takeUnless { fromBeginning },
-                                    backdropUrl = movieDetailsState.details?.takeIf { it.movie.id == movie.id }?.backdropUrl,
-                                )
-                            },
-                            onFavoriteToggled = moviesViewModel::toggleFavorite,
-                            onResumeSelected = playbackViewModel::selectResume,
-                            onBackFromDetails = {
-                                movieDetailsViewModel.clearSelection()
-                                searchInDetails = false
-                                returnToLiveAfterDetails()
-                            },
-                            onRetryMovieDetails = movieDetailsViewModel::retry,
-                            onEpisodeSelected = { _, _, _ -> },
-                        )
-                    }
+                        AppSection.Movies -> {
+                            val moviesViewModel = remember { moviesViewModelProvider() }
+                            if (active) LaunchedEffect(moviesViewModel) { moviesViewModel.refresh(silent = true) }
+                            val movieDetailsViewModel = remember { movieDetailsViewModelProvider() }
+                            val moviesState by moviesViewModel.uiState.collectAsStateWithLifecycle()
+                            val movieDetailsState by movieDetailsViewModel.uiState.collectAsStateWithLifecycle()
+                            MediaScreen(
+                                section = AppSection.Movies,
+                                kind = MediaKind.Movies,
+                                state = moviesState,
+                                selectedSection = page,
+                                onSectionSelected = ::openShelfSection,
+                                onOpenSettings = onOpenSettings,
+                                onMenuItemSelected = moviesViewModel::onMenuItemSelected,
+                                onSearchChanged = moviesViewModel::onSearchChanged,
+                                onSearchEverywhere = moviesViewModel::searchEverywhere,
+                                onLanguageSelected = moviesViewModel::selectLanguage,
+                                onPrepareBrowseOptions = moviesViewModel::prepareBrowseOptions,
+                                onFinishBrowseOptions = moviesViewModel::finishBrowseOptions,
+                                sourceShelfTitle = if (CatalogMenuIds.categoryId(shelfMenu) != null) null
+                                    else if (active) shelfTitle else shelfSnapshot?.title,
+                                startInResume = (if (active) shelfMenu else shelfSnapshot?.menu) == CatalogMenuIds.RESUME,
+                                onBrowseOptionsChanged = { options ->
+                                    updateShelfFilters(options)
+                                    moviesViewModel.setBrowseOptions(options)
+                                },
+                                onBrowseResumeRailChanged = moviesViewModel::setBrowseResumeRail,
+                                browseOptionsAvailable = true,
+                                onRefresh = { moviesViewModel.refresh() },
+                                loadFocusDetails = moviesViewModel::loadFocusDetails,
+                                onItemSelected = { premiere.visited(it); movieDetailsViewModel.selectMovie(it) },
+                                movieDetailsState = movieDetailsState,
+                                onMoviePlay = { movie, fromBeginning ->
+                                    playbackViewModel.selectMovie(
+                                        movie = movie,
+                                        progress = moviesState.progressByItemId[movie.id.toString()].takeUnless { fromBeginning },
+                                        backdropUrl = movieDetailsState.details?.takeIf { it.movie.id == movie.id }?.backdropUrl,
+                                    )
+                                },
+                                onFavoriteToggled = moviesViewModel::toggleFavorite,
+                                onResumeSelected = playbackViewModel::selectResume,
+                                onBackFromDetails = {
+                                    if (!movieDetailsViewModel.returnFromRelated()) {
+                                        movieDetailsViewModel.clearSelection()
+                                        if (navigation.search.inDetails) navigation.search.inDetails = false
+                                        else returnAfterDetails()
+                                    }
+                                },
+                                onRetryMovieDetails = movieDetailsViewModel::retry,
+                                onEpisodeSelected = { _, _, _ -> },
+                            )
+                        }
 
-                    AppSection.Series -> {
-                        val seriesViewModel = remember { seriesViewModelProvider() }
-                        val seriesState by seriesViewModel.uiState.collectAsStateWithLifecycle()
-                        val openSeries by seriesViewModel.openSeries.collectAsStateWithLifecycle()
-                        MediaScreen(
-                            section = AppSection.Series,
-                            kind = MediaKind.Series,
-                            state = seriesState,
-                            openSeries = openSeries,
-                            selectedSection = page,
-                            onSectionSelected = onSectionSelected,
-                            onOpenSettings = onOpenSettings,
-                            onMenuItemSelected = seriesViewModel::onMenuItemSelected,
-                            onSearchChanged = seriesViewModel::onSearchChanged,
-                            onSearchEverywhere = seriesViewModel::searchEverywhere,
-                            onLanguageSelected = seriesViewModel::selectLanguage,
-                            onRefresh = { seriesViewModel.refresh() },
-                            loadFocusDetails = seriesViewModel::loadFocusDetails,
-                            onItemSelected = seriesViewModel::onSeriesSelected,
-                            onFavoriteToggled = seriesViewModel::toggleFavorite,
-                            onResumeSelected = playbackViewModel::selectResume,
-                            onBackFromDetails = {
-                                seriesViewModel.clearSeriesSelection()
-                                searchInDetails = false
-                                returnToLiveAfterDetails()
-                            },
-                            onSeasonSelected = seriesViewModel::onSeasonSelected,
-                            onWatchedChanged = seriesViewModel::setEpisodeWatched,
-                            onRetryDetails = seriesViewModel::retrySeriesDetails,
-                            onEpisodeSelected = { series, episode, fromBeginning ->
-                                playbackViewModel.selectEpisode(
-                                    series = series,
-                                    episode = episode,
-                                    progress = seriesState.seriesViewing.progressByEpisodeId[episode.id].takeUnless { fromBeginning },
-                                    episodes = seriesState.seriesViewing.episodes,
-                                    backdropUrl = seriesState.seriesDetails?.takeIf { it.seriesId == series.id }?.backdropUrl,
-                                )
-                            },
-                        )
+                        AppSection.Series -> {
+                            val seriesViewModel = remember { seriesViewModelProvider() }
+                            val seriesState by seriesViewModel.uiState.collectAsStateWithLifecycle()
+                            val openSeries by seriesViewModel.openSeries.collectAsStateWithLifecycle()
+                            MediaScreen(
+                                section = AppSection.Series,
+                                kind = MediaKind.Series,
+                                state = seriesState,
+                                openSeries = openSeries,
+                                selectedSection = page,
+                                onSectionSelected = ::openShelfSection,
+                                onOpenSettings = onOpenSettings,
+                                onMenuItemSelected = seriesViewModel::onMenuItemSelected,
+                                onSearchChanged = seriesViewModel::onSearchChanged,
+                                onSearchEverywhere = seriesViewModel::searchEverywhere,
+                                onLanguageSelected = seriesViewModel::selectLanguage,
+                                onPrepareBrowseOptions = seriesViewModel::prepareBrowseOptions,
+                                onFinishBrowseOptions = seriesViewModel::finishBrowseOptions,
+                                sourceShelfTitle = if (CatalogMenuIds.categoryId(shelfMenu) != null) null
+                                    else if (active) shelfTitle else shelfSnapshot?.title,
+                                startInResume = (if (active) shelfMenu else shelfSnapshot?.menu) == CatalogMenuIds.RESUME,
+                                onBrowseOptionsChanged = { options ->
+                                    updateShelfFilters(options)
+                                    seriesViewModel.setBrowseOptions(options)
+                                },
+                                onBrowseResumeRailChanged = seriesViewModel::setBrowseResumeRail,
+                                browseOptionsAvailable = true,
+                                onRefresh = { seriesViewModel.refresh() },
+                                loadFocusDetails = seriesViewModel::loadFocusDetails,
+                                onItemSelected = { premiere.visited(it); seriesViewModel.onSeriesSelected(it) },
+                                onFavoriteToggled = seriesViewModel::toggleFavorite,
+                                onResumeSelected = playbackViewModel::selectResume,
+                                onBackFromDetails = {
+                                    seriesViewModel.clearSeriesSelection()
+                                    if (navigation.search.inDetails) navigation.search.inDetails = false
+                                    else returnAfterDetails()
+                                },
+                                onSeasonSelected = seriesViewModel::onSeasonSelected,
+                                onWatchedChanged = seriesViewModel::setEpisodeWatched,
+                                onRetryDetails = seriesViewModel::retrySeriesDetails,
+                                onEpisodeSelected = { series, episode, fromBeginning ->
+                                    playbackViewModel.selectEpisode(
+                                        series = series,
+                                        episode = episode,
+                                        progress = seriesState.seriesViewing.progressByEpisodeId[episode.id].takeUnless { fromBeginning },
+                                        episodes = seriesState.seriesViewing.episodes,
+                                        backdropUrl = seriesState.seriesDetails?.takeIf { it.seriesId == series.id }?.backdropUrl,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
         if (searchVisible) {
-            val section = searchSection
-            val useOriginFilters = section == selectedSection
-            val menu = if (useOriginFilters) searchMenu else CatalogMenuIds.ALL
-            val language = searchLanguage.takeIf { useOriginFilters }
-            val label = if (useOriginFilters) searchScopeLabel else ""
-            val expand = {
-                searchMenu = CatalogMenuIds.ALL
-                searchLanguage = null
-                searchScopeLabel = ""
-            }
-            if (section == AppSection.Live) {
-                val results = remember(searchQuery, menu) { liveViewModel.searchResults(searchQuery, menu) }
-                CatalogSearchRoute(
-                    kind = CatalogSearchKind.Live,
-                    query = searchQuery,
-                    scopeLabel = label,
-                    language = null,
-                    canExpand = menu != CatalogMenuIds.ALL,
-                    results = results,
-                    loadingCatalog = liveState.isInitialCatalogLoading || (liveState.blockingError != null && liveState.isRefreshing),
-                    catalogReadFailed = liveState.blockingError != null && !liveState.isRefreshing,
-                    focusState = searchFocus,
-                    itemKey = { it.streamId.toString() },
-                    itemRow = { channel ->
-                        val sources = liveState.sourcesByStreamId[channel.streamId].orEmpty()
-                        CatalogSearchResult(
-                            channel.streamId.toString(), channel.name, channel.streamIcon,
-                            channelSources = sources,
-                            metadata = listOfNotNull(
-                                if (sources.size > 1) "${sources.size} sources" else null,
-                                programmeGuides[channel.streamId]?.now(System.currentTimeMillis())?.title,
-                            ),
-                        )
+            val movies = remember { moviesViewModelProvider() }
+            val series = remember { seriesViewModelProvider() }
+            TvCanvas {
+                CatalogSearchHost(
+                    originKind = when (navigation.search.origin) {
+                        AppSection.Home -> null
+                        AppSection.Live -> CatalogSearchKind.Live
+                        AppSection.Movies -> CatalogSearchKind.Movies
+                        AppSection.Series -> CatalogSearchKind.Series
                     },
-                    onQueryChange = { searchQuery = it },
-                    onKindSelected = switchSearch,
-                    onRetry = { liveViewModel.refresh() },
-                    onExpand = expand,
-                    onItemSelected = { channel -> startLive(channel, global = menu == CatalogMenuIds.ALL) },
-                    onBack = closeSearch,
-                )
-            } else if (section == AppSection.Movies || section == AppSection.Series) {
-                val movies = section == AppSection.Movies
-                val viewModel = if (movies) moviesViewModelProvider() else seriesViewModelProvider()
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
-                val results = remember(viewModel, searchQuery, menu, language) {
-                    val restoreId = searchFocus.resultKey?.toIntOrNull().takeIf {
-                        movies && searchFocus.area == SearchFocusArea.Results
-                    }
-                    viewModel.searchResults(searchQuery, menu, language, restoreId)
-                }
-                val unavailable = state.blockingError != null || (state.catalogReadFailed && state.isCatalogPreview)
-                CatalogSearchRoute(
-                    kind = if (movies) CatalogSearchKind.Movies else CatalogSearchKind.Series,
-                    query = searchQuery,
-                    scopeLabel = label,
-                    language = language,
-                    canExpand = menu != CatalogMenuIds.ALL || language != null,
-                    results = results,
-                    loadingCatalog = (unavailable && state.isRefreshing) ||
-                        (state.categories.isEmpty() && state.metadata.lastSuccessfulRefreshAt == null && !unavailable),
-                    catalogReadFailed = unavailable && !state.isRefreshing,
-                    focusState = searchFocus,
-                    itemKey = { it.id.toString() },
-                    preview = { rememberMoviePreview(it, null, null, viewModel::loadFocusDetails) },
-                    cardRevision = state.movieRevision ?: state.metadata.lastSuccessfulRefreshAt,
-                    itemRow = { item ->
-                        val presentation = mediaTitlePresentation(item.name, item.releaseDate)
-                        CatalogSearchResult(
-                            key = item.id.toString(),
-                            title = presentation.title,
-                            imageUrl = item.posterUrl,
-                            versionLabels = presentation.versionLabels,
-                            metadata = listOfNotNull(catalogReleaseYear(item.releaseDate), item.genre),
-                            resumePositionMillis = if (movies) {
-                                item.movieResume(state.progressByItemId[item.id.toString()])?.positionMillis
-                            } else null,
-                        )
+                    mediaShelf = navigation.search.origin == AppSection.Home && navigation.search.label.isNotEmpty(),
+                    shelfMatches = remember(navigation.search.mood, navigation.search.keys) {
+                        navigation.search.keys?.predicate() ?: navigation.search.mood.takeUnless { it == Mood.Any }?.let { it::matches }
                     },
-                    onQueryChange = { searchQuery = it },
-                    onKindSelected = switchSearch,
-                    onRetry = { viewModel.refresh() },
-                    onExpand = expand,
-                    onItemSelected = { item ->
-                        if (movies) movieDetailsViewModelProvider().selectMovie(item)
-                        else seriesViewModelProvider().onSeriesSelected(item)
-                        searchInDetails = true
+                    filteredShelfMatches = remember(navigation.search.filteredKeys) { navigation.search.filteredKeys?.predicate() },
+                    mediaKindScope = navigation.search.mediaKindScope,
+                    originMenu = navigation.search.menu,
+                    originLabel = navigation.search.label,
+                    originLanguage = navigation.search.language,
+                    filtered = navigation.search.filtered,
+                    query = navigation.search.query,
+                    scope = navigation.search.scope,
+                    focusState = navigation.search.focus,
+                    liveViewModel = liveViewModel,
+                    liveState = liveState,
+                    movies = movies,
+                    series = series,
+                    guides = programmeGuides,
+                    onQueryChange = { navigation.search.query = it },
+                    onScopeSelected = { navigation.search.scope = it },
+                    onItemSelected = { entry ->
+                        when (entry) {
+                            is ContextualSearchMatch.Live -> {
+                                if (searchFromLivePlayer) {
+                                    searchFromLivePlayer = false
+                                    playbackViewModel.clearParkedLivePlayback()
+                                }
+                                val start = entry.programme?.startAtMillis
+                                if (start != null && start > System.currentTimeMillis()) {
+                                    navigation.clearSearch()
+                                    guideAnchor = LiveGuideAnchor(entry.channel.streamId, start)
+                                    homeGuideOpen = true
+                                    liveViewModel.onSearchChanged("")
+                                    onSectionSelected(AppSection.Live)
+                                } else {
+                                    startLive(entry.channel, global = navigation.search.scope != ContextualSearchScope.Filtered)
+                                }
+                            }
+                            is ContextualSearchMatch.Media -> {
+                                premiere.visited(entry.item)
+                                if (entry.item.kind == MediaKind.Movies) {
+                                    navigation.search.section = AppSection.Movies
+                                    movieDetailsViewModelProvider().apply {
+                                        clearSelection()
+                                        selectMovie(entry.item)
+                                    }
+                                } else {
+                                    navigation.search.section = AppSection.Series
+                                    series.onSeriesSelected(entry.item)
+                                }
+                                navigation.search.inDetails = true
+                            }
+                        }
                     },
                     onBack = closeSearch,
                 )
             }
         }
+    }
+    opinion?.let { item ->
+        if (viewer != null) PremiereFeedback(item, viewer, sample, categories, premiere::save) { opinion = null }
+    }
+    premiere.flow?.let { flow ->
+        val profile = checkNotNull(LocalCatalogProfile.current)
+        val page = rememberPremierePage(flow, liveState, sample, categories)
+        PremiereScreen(flow, page, ready = startup == null, onSave = { result ->
+            if (!flow.reviewing || result.channels != viewer?.channels) pinsFirst = true
+            profile.update(result.name, ProfileTheme.entries[result.theme])
+            premiere.save(result)
+        }, onExit = premiere::finish)
     }
     }
 }

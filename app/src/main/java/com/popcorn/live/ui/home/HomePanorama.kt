@@ -45,19 +45,6 @@ private val EdgeShade = Brush.verticalGradient(
 )
 
 @Composable
-internal fun HomePanorama(card: HomeCard, programmeImage: String?, reducedMotion: Boolean) {
-    val artwork = when (card) {
-        is HomeCard.Channel -> programmeImage ?: card.sport?.event?.imageUrl
-        is HomeCard.Resume -> card.image
-        HomeCard.Browse -> null
-    }
-    CinemaPanorama(
-        artwork, reducedMotion, artworkWidth = if (card is HomeCard.Resume) .72f else 1f,
-        selection = card.key, zapping = card is HomeCard.Channel,
-    )
-}
-
-@Composable
 internal fun CinemaPanorama(
     artwork: String?,
     reducedMotion: Boolean,
