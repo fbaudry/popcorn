@@ -61,6 +61,17 @@ class DiscoveryPostersTest {
     }
 
     @Test
+    fun tinyCatalogSharesItsPostersAcrossColumnsWithoutRepeatingAnImage() {
+        val titles = listOf(title(1), title(2))
+        val discovery = discoveryPosters(listOf(HomeShelf("Petit catalogue", titles)), titles, 0) { true }
+        assertEquals(titles.take(1), discovery)
+        assertEquals(titles.drop(1), cinemaPosters(titles, discovery))
+        assertTrue(cinemaPosters(titles.take(1), discovery).isEmpty())
+        assertEquals(titles, cinemaPosters(titles, null))
+        assertTrue(cinemaPosters(listOf(title(3, image = " ${titles[0].image} ")), discovery).isEmpty())
+    }
+
+    @Test
     fun missingAndFailedPostersAreSkippedAndRetriesStayBounded() {
         val empty = HomeShelf("Vide", listOf(HomeCard.Browse, title(1, image = null), title(2, image = "  ")))
         assertTrue(discoveryPosters(emptyList(), emptyList(), 0) { error("No shelf") }.isEmpty())

@@ -22,15 +22,25 @@ internal fun discoveryPosters(
             val row = rows[(start + offset) % rows.size]
             if (depth >= row.size) continue
             val card = row[(visit.mod(row.size) + depth) % row.size]
-            val image = card.image
+            val image = card.image?.trim()
             if (image.isNullOrBlank() || !checked.getOrPut(image) { available(image) }) continue
-            if (picks.any { it.key == card.key || it.image == image }) {
+            if (picks.any { it.key == card.key || it.image?.trim() == image }) {
                 if (overlap == null) overlap = card
-            } else if (selected.none { it.key == card.key || it.image == image }) {
+            } else if (selected.none { it.key == card.key || it.image?.trim() == image }) {
                 selected += card
                 if (selected.size == discoveryTargets.size) return selected
             }
         }
     }
     return selected.ifEmpty { listOfNotNull(overlap) }
+}
+
+// The last illustrated title on a small catalog can only be shown on one side.
+// Keep it in discovery and let the other column open its shelves.
+internal fun cinemaPosters(
+    candidates: List<HomeCard.Title>,
+    discovery: List<HomeCard.Title>?,
+): List<HomeCard.Title> {
+    val reserved = discovery?.singleOrNull() ?: return candidates
+    return candidates.filterNot { it.key == reserved.key || it.image?.trim() == reserved.image?.trim() }
 }

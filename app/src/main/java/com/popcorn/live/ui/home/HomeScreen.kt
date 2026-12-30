@@ -147,17 +147,18 @@ internal fun HomeScreen(
     }
     val ticket = choices.getOrNull(ticketIndex)
     val revealed = ticket != null && ticket.key == revealedKey
-    val picks = remember(illustrated, visit, rotations, ticket?.key, rejected) {
+    val candidates = remember(illustrated, visit, rotations, ticket?.key, rejected) {
         illustrated.mosaic(visit + rotations, ticket, rejected)
     }
     val discoverShelves = remember(timed, previous, mood, first, second) {
         homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } })
     }
-    val discovery = remember(mysteryEnabled, discoverShelves, picks, visit, rotations, rejected) {
-        if (mysteryEnabled) null else discoveryPosters(discoverShelves, picks, visit + rotations) {
+    val discovery = remember(mysteryEnabled, discoverShelves, candidates, visit, rotations, rejected) {
+        if (mysteryEnabled) null else discoveryPosters(discoverShelves, candidates, visit + rotations) {
             images.available(it) != null
         }.take(posterCount(visit + rotations + 1))
     }
+    val picks = remember(candidates, discovery) { cinemaPosters(candidates, discovery) }
     val navigation = remember(shortcuts.size, picks.size, profile != null, discovery?.size) {
         HomeNavigation(shortcuts.size, picks.size, profile != null, discovery?.size)
     }
