@@ -32,6 +32,9 @@ class RoomUserLibraryStore(
     override fun watchedEpisodeIds(): Flow<Set<String>> =
         dao.observeWatchedEpisodeIds(profileId).map { it.toSet() }
 
+    override fun watchedSeriesIds(): Flow<Set<String>> =
+        dao.observeWatchedSeriesIds(profileId).map { it.toSet() }
+
     override suspend fun setEpisodeWatched(seriesId: String, episodeId: String, watched: Boolean) {
         dao.setEpisodeWatched(WatchedEpisodeEntity(profileId, episodeId, seriesId, clock()), watched)
     }
