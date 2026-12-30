@@ -77,6 +77,7 @@ internal fun ColumnScope.DiscoveryDeck(
     now: Long,
     target: TargetModifier,
     images: HomeImages,
+    matchesMood: Boolean,
     onTicket: () -> Unit,
     onOpinion: (() -> Unit)?,
     onChoose: () -> Unit,
@@ -90,7 +91,7 @@ internal fun ColumnScope.DiscoveryDeck(
         ticket == null && mood == Mood.Short -> "Aucun épisode de 30 min maxi avec une durée connue"
         ticket == null -> "Explorer les catalogues"
         revealed -> ticket.title
-        item != null && mood != Mood.Short && !mood.matches(item) -> "Une autre envie ?"
+        item != null && mood != Mood.Short && !matchesMood -> "Une autre envie ?"
         else -> hint ?: genre ?: "Un titre surprise à découvrir…"
     }
     val clue = when {

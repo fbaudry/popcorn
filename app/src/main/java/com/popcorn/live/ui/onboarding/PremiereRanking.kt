@@ -148,6 +148,12 @@ private fun MediaItem.premiereTags(category: CategoryClues?): PremiereTags {
 internal fun MediaItem.premiereMatches(label: String, categoryName: String? = null): Boolean =
     premiereTags(categoryName?.let(::categoryClues)).matches(kind, label)
 
+internal fun premiereGenreLabels(normalized: String, exact: Boolean): Set<String> {
+    if (exact) return genres.filterValues { normalized in it }.keys + themes.filterValues { normalized in it }.keys
+    val tags = genreTags(normalized)
+    return tags.genres.toSet() + tags.themes
+}
+
 private data class MediaClue(
     val item: MediaItem,
     val title: String,

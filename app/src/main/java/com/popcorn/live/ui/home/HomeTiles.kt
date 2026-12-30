@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
@@ -221,7 +222,10 @@ internal fun HomePoster(
         val door = card == HomeCard.Pairing || card is HomeCard.More || card == HomeCard.Browse
         if (door && images == null) Box(Modifier.fillMaxSize().background(Gold))
         else Artwork(card.image, drift = drift, images = images)
-        if (paired) Copy("✦  Votre film", 14, Modifier.align(Alignment.TopStart).padding(10.dp).background(Gold).padding(6.dp), FocusText)
+        if (paired && card is HomeCard.Title) {
+            val label = if (card.item.kind == MediaKind.Series) "Votre série" else "Votre film"
+            Copy("✦  $label", 14, Modifier.align(Alignment.TopStart).padding(10.dp).background(Gold).padding(6.dp), FocusText)
+        }
         Column(
             Modifier.align(if (door) Alignment.Center else Alignment.BottomStart)
                 .padding(if (wide) 14.dp else 11.dp),

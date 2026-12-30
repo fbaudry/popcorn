@@ -89,10 +89,18 @@ internal enum class Mood(val label: String, private vararg val genres: String) {
 internal val pairMoods = listOf(Mood.Escape, Mood.Laugh, Mood.Thrill, Mood.Feel)
 internal val ticketMoods = listOf(Mood.Escape, Mood.Laugh, Mood.Thrill, Mood.Short, Mood.Any)
 
-internal fun List<HomeCard.Title>.suggestions(first: Mood, second: Mood = Mood.Any): List<HomeCard.Title> {
+internal fun List<HomeCard.Title>.suggestions(
+    first: Mood,
+    second: Mood = Mood.Any,
+    moods: HomeMoods = HomeMoods(this),
+): List<HomeCard.Title> {
     if (first == Mood.Any && second == Mood.Any) return this
-    val byScore = groupBy { card -> listOf(first, second).count { it.matches(card.item) } }
-    return byScore[2] ?: byScore[1].takeIf { second != Mood.Any } ?: this
+    val left = filter { moods.matches(it, first) }
+    if (second == Mood.Any || first == second) return left.ifEmpty { this }
+    val both = left.filter { moods.matches(it, second) }
+    if (both.isNotEmpty()) return both
+    val right = filter { moods.matches(it, second) }
+    return interleave(left, right).ifEmpty { this }
 }
 
 private val posterCounts = intArrayOf(2, 3, 4, 2, 1, 3, 2, 4)
@@ -137,6 +145,7 @@ internal fun homeShelves(
     mood: Mood,
     pair: Pair<Mood, Mood>?,
     categories: List<HomeShelf> = emptyList(),
+    moods: HomeMoods = HomeMoods(if (discover) media.mixed else emptyList()),
 ): List<HomeShelf> = buildList {
     fun shelf(
         title: String,
@@ -146,13 +155,14 @@ internal fun homeShelves(
         menu: String = CatalogMenuIds.ALL,
         genre: Mood = Mood.Any,
         paged: Boolean = false,
+        paired: Boolean = false,
     ) {
         if (cards.isNotEmpty()) add(HomeShelf(
             title, cards.take(if (cards.first() == HomeCard.Pairing) 9 else 8) + HomeCard.More(section),
             if (mixed) AppSection.Home else section, menu, genre,
             if (paged) emptyList() else cards.filter { it is HomeCard.Title || it is HomeCard.Resume },
             discover = discover,
-            paired = pair != null && cards.first() == HomeCard.Pairing,
+            paired = paired,
         ))
     }
     if (discover) {
@@ -165,26 +175,33 @@ internal fun homeShelves(
             }
         } else {
             if (mood != Mood.Any) {
-                val selected = media.mixed.filter { mood.matches(it.item) }
+                val selected = media.mixed.filter { moods.matches(it, mood) }
                 shelf("${mood.label} maintenant", selected, selected.firstOrNull()?.section ?: AppSection.Movies,
                     mixed = true, genre = mood)
             }
             val choices = media.movies.ifEmpty { media.series }
-            val picks = pair?.let { choices.suggestions(it.first, it.second) } ?: choices
+            val picks = pair?.let { choices.suggestions(it.first, it.second, moods) } ?: choices
+            val agreement = pair != null && picks.firstOrNull()?.let {
+                moods.matches(it, pair.first) && moods.matches(it, pair.second)
+            } == true
             val title = when {
                 pair == null && media.movies.isEmpty() -> "À deux · Deux envies, une série"
                 pair == null -> "À deux · Deux envies, un film"
-                picks.firstOrNull()?.item?.let { pair.first.matches(it) && pair.second.matches(it) } == true ->
-                    "À deux · " + listOf(pair.first.label, pair.second.label).distinct().joinToString(" + ")
-                else -> "À deux · Les idées les plus proches"
+                agreement -> "À deux · " + listOf(pair.first.label, pair.second.label).distinct().joinToString(" + ")
+                picks.none(moods::hasClue) -> "À deux · Aucun indice pour ces envies"
+                picks.none { moods.matches(it, pair.first) || moods.matches(it, pair.second) } -> "À deux · D’autres idées"
+                picks.any { moods.matches(it, pair.first) } && picks.any { moods.matches(it, pair.second) } ->
+                    "À deux · Une idée chacun"
+                else -> "À deux · Une envie sur deux"
             }
-            if (picks.isNotEmpty()) shelf(title, listOf(HomeCard.Pairing) + picks, picks.first().section)
+            if (picks.isNotEmpty()) shelf(title, listOf(HomeCard.Pairing) + picks, picks.first().section, paired = agreement)
             shelf("Un épisode en 30 min maxi", short, AppSection.Series)
             shelf("Des films en 90 min maxi", media.underMinutes(MediaKind.Movies, 90, previous), AppSection.Movies)
             if (mood == Mood.Any) shelf("À découvrir", media.mixed, media.mixed.firstOrNull()?.section ?: AppSection.Movies, mixed = true)
             for (genre in pairMoods.filter { it != mood }) {
-                val titles = media.mixed.filter { genre.matches(it.item) }
-                shelf(genre.label, titles, titles.firstOrNull()?.section ?: AppSection.Movies, mixed = true, genre = genre)
+                val titles = media.mixed.filter { moods.matches(it, genre) }
+                shelf(genre.label, titles.variedAfter(lastOrNull()), titles.firstOrNull()?.section ?: AppSection.Movies,
+                    mixed = true, genre = genre)
             }
         }
     } else {

@@ -68,7 +68,9 @@ import com.popcorn.live.ui.startup.StartupTransition
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun HomeScreen(
@@ -132,12 +134,17 @@ internal fun HomeScreen(
         request = null
     }
     val timed = remember(media, runtimes, previous) { media.withTicketRuntimes(runtimes, previous) }
+    val directory = LocalCategoryDirectory.current
+    var moods by remember(media.mixed, directory) { mutableStateOf(HomeMoods(emptyList())) }
+    LaunchedEffect(media.mixed, directory) {
+        moods = withContext(Dispatchers.Default) { HomeMoods(media.mixed, directory.names) }
+    }
     val illustrated = remember(timed.mixed) { timed.mixed.illustrated() }
-    val choices = remember(timed, previous, mood, rejected, mysteryEnabled) {
+    val choices = remember(timed, previous, mood, rejected, mysteryEnabled, moods) {
         if (!mysteryEnabled) return@remember emptyList<HomeCard>()
         if (mood == Mood.Short) timed.underMinutes(MediaKind.Series, 30, previous)
             .filter { images.available(it.image) != null }
-        else illustrated.filterNot { it.image?.trim() in rejected }.suggestions(mood)
+        else illustrated.filterNot { it.image?.trim() in rejected }.suggestions(mood, moods = moods)
     }
     // Keep an already revealed ticket when an earlier image fails. A replacement stays hidden.
     var revealedKey by rememberSaveable(profileId, mysteryEnabled) { mutableStateOf<String?>(null) }
@@ -150,8 +157,8 @@ internal fun HomeScreen(
     val candidates = remember(illustrated, visit, rotations, ticket?.key, rejected) {
         illustrated.mosaic(visit + rotations, ticket, rejected)
     }
-    val discoverShelves = remember(timed, previous, mood, first, second) {
-        homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } })
+    val discoverShelves = remember(timed, previous, mood, first, second, moods) {
+        homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } }, moods = moods)
     }
     val discovery = remember(mysteryEnabled, discoverShelves, candidates, visit, rotations, rejected) {
         if (mysteryEnabled) null else discoveryPosters(discoverShelves, candidates, visit + rotations) {
@@ -168,7 +175,6 @@ internal fun HomeScreen(
     var open by rememberSaveable { mutableStateOf(false) }
     val discover = rememberSaveable(saver = HomePlaces.Saver) { HomePlaces() }
     val cinema = rememberSaveable(saver = HomePlaces.Saver) { HomePlaces() }
-    val directory = LocalCategoryDirectory.current
     var browsing by remember { mutableStateOf(false) }
     val rows = categoryVisits.rows(categories)
     val cinemaShelves = remember(media, previous, rows) { homeShelves(false, media, previous, Mood.Any, null, rows) }
@@ -319,6 +325,7 @@ internal fun HomeScreen(
                                         MoodGrid(mood, ::chooseMood)
                                     } else DiscoveryDeck(
                                         ticket, revealed, mood, now, targetModifier, images,
+                                        matchesMood = ticket !is HomeCard.Title || moods.matches(ticket, mood),
                                         onOpinion = if (ticket is HomeCard.Title && onOpinion != null) {
                                             { onOpinion(ticket.item) }
                                         } else null,
