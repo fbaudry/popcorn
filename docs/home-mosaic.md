@@ -11,7 +11,11 @@ Le zoom des boutons, des logos de chaînes et des affiches de la dernière rang�
 
 ## Cadrage des affiches
 
-Une tuile horizontale conserve toute la jaquette à gauche et réserve la partie droite au titre et à une courte légende. Un visuel paysage remplit la tuile. Un dégradé latéral protège alors le texte. Les petites cases de l’accueil et la grande case unique empilent l’affiche et le titre. Dans le mode À deux, le badge reste du côté du texte.
+Une tuile horizontale conserve toute la jaquette à gauche et réserve la partie droite au titre et à une courte légende. Un visuel paysage remplit la tuile. Un dégradé latéral protège alors le texte. La grande case unique empile l’affiche et le titre. Dans le mode À deux, le badge reste du côté du texte.
+
+Avec trois ou quatre affiches, **Galerie** réserve les petites cases de **Ciné & séries** et **À découvrir** aux images entières. À trois, la grande tuile du haut conserve son texte. Les flèches changent la sélection. Son titre et son type apparaissent sous les colonnes, avec le genre et l’année disponibles. « ↓ Explorer » reste visible, même pour les titres longs. En quittant les affiches pour le titre de la colonne, on retrouve le nom de la rangée.
+
+![Galerie avec quatre affiches sur un catalogue fictif](readme/galerie.webp)
 
 Les rangées, leurs aperçus et les grilles utilisent ce cadrage. Les images absentes ou illisibles ne suppriment aucun titre du catalogue. Sur la mosaïque, une jaquette en échec laisse sa place à une autre affiche disponible. Le billet mystère conserve son propre dévoilement. Les commandes et les positions de focus restent les mêmes.
 

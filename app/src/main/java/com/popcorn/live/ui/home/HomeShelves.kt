@@ -1,6 +1,8 @@
 package com.popcorn.live.ui.home
 
 import android.view.KeyEvent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -50,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgrammeGuide
 import com.popcorn.live.ui.media.TileFormat
+import com.popcorn.live.ui.media.galleryCaption
+import com.popcorn.live.ui.media.tileHeading
 import com.popcorn.live.ui.navigation.catalogDisplayTitle
 import com.popcorn.live.ui.theme.FocusText
 import com.popcorn.live.ui.theme.TextSecondary
@@ -74,6 +78,7 @@ private fun PeekFrame(
     caption: String,
     cue: String,
     shown: Boolean,
+    selectedPoster: (() -> HomeCard.Title?)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -86,14 +91,47 @@ private fun PeekFrame(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Copy(caption, 24, Modifier.widthIn(max = 775.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(.24f)))
+            // Reserve the down cue first, even for long titles and enlarged text.
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val selection = if (shown) selectedPoster?.invoke() else null
+                val label = Modifier.widthIn(max = 775.dp)
+                if (selection == null) Copy(caption, 24, label) else GalleryLabel(selection, label)
+                Box(Modifier.weight(1f).height(1.dp).background(Color.White.copy(.24f)))
+            }
             Copy(cue, 17, color = Honey)
         }
         Box(Modifier.fillMaxSize()) {
             content()
             Box(Modifier.fillMaxSize().background(PeekShade))
         }
+    }
+}
+
+@Composable
+private fun GalleryLabel(card: HomeCard.Title, modifier: Modifier) {
+    val title = remember(card) { card.title.tileHeading(card.item.releaseDate) }
+    val metadata = remember(card) { galleryCaption(card.item) }
+    // Replace the copy immediately. Only the new line moves, never the posters
+    // or the rail. Repeated keys cancel the previous animation.
+    val reduced = reducedHomeMotion()
+    val reveal = remember(card.key, reduced) { Animatable(if (reduced) 1f else 0f) }
+    if (!reduced) LaunchedEffect(reveal) {
+        reveal.animateTo(1f, tween(215, easing = LinearOutSlowInEasing))
+    }
+    Row(
+        modifier.graphicsLayer {
+            alpha = .54f + .46f * reveal.value
+            translationY = 2.56.dp.toPx() * (1f - reveal.value)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+        horizontalArrangement = Arrangement.spacedBy(17.6.dp),
+    ) {
+        Copy(title, 25, Modifier.weight(1f, fill = false).alignByBaseline(), weight = FontWeight.Bold)
+        Copy(metadata, 17, Modifier.widthIn(max = 335.dp).alignByBaseline(), Color(0xFFD3D7E3))
     }
 }
 
@@ -137,7 +175,14 @@ private fun PeekProgramme(programme: LiveProgramme?, modifier: Modifier, current
 }
 
 @Composable
-internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Boolean, open: Boolean, images: HomeImages) {
+internal fun ShelfPeek(
+    shelves: List<HomeShelf>,
+    places: HomePlaces,
+    shown: Boolean,
+    open: Boolean,
+    images: HomeImages,
+    selectedPoster: () -> HomeCard.Title?,
+) {
     // The blurred bottom edge does not have to follow the cursor while browsing full rows.
     val (first, left) = remember(shelves, places, open) {
         val shelf = shelves[places.row(shelves)]
@@ -145,7 +190,7 @@ internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Bool
     }
     val noun = if (first.discover) "sélection" else "rubrique"
     val count = if (shelves.size == 1) "1 $noun" else "les ${shelves.size} ${noun}s"
-    PeekFrame(first.title, "↓  Explorer $count", shown) {
+    PeekFrame(first.title, "↓  Explorer $count", shown, selectedPoster) {
         val covers = remember(first, left, images, images.failed) { images.preview(first, left) }
         if (covers.isEmpty()) {
             Artwork(null, images = images)

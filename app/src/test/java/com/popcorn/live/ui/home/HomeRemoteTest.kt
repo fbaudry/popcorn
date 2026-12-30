@@ -19,7 +19,9 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.core.view.allViews
+import androidx.core.view.drawToBitmap
 import androidx.test.platform.app.InstrumentationRegistry
+import coil3.ColorImage
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveProgramme
 import com.popcorn.live.catalog.LiveProgrammeGuide
@@ -46,6 +48,83 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeRemoteTest {
     @get:Rule internal val testImages = HomeTestImages()
+
+    @Test
+    fun galleryKeepsTheWholePosterNamedAndTheDownCueBesideTheFocusedTitle() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val requests = mutableListOf<String>()
+        testImages.artwork = { url ->
+            if (url != null) requests.add(url)
+            ColorImage(0xFF225588.toInt(), 200, 300)
+        }
+        val movies = (1..10).map {
+            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Le voyage $it " + "dans la montagne ".repeat(5).trim(),
+                "1", "https://example.test/$it.jpg", null, "Aventure", null, "2026", null, it))
+        }
+        val opened = mutableListOf<String>()
+        fun settle() = looper.idleFor(Duration.ofMillis(610))
+        fun press(key: Int) {
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+            settle()
+        }
+        try {
+            activity.setContent {
+                PopcornTheme {
+                    HomeScreen(
+                        startup = null, resumes = emptyList(), featured = null, channels = emptyList(),
+                        sourcesByStreamId = emptyMap(), guideFor = { null }, now = 0L,
+                        visible = true, media = HomeMedia(movies), visit = 2, videoReady = false,
+                        onOpenGuide = {}, onSectionSelected = {}, onOpenSettings = {},
+                        onPlayChannel = {}, onResume = {}, onDetails = { opened += it.name },
+                    )
+                }
+            }
+            controller.windowFocusChanged(true)
+            settle()
+            val root = activity.window.decorView.allViews.filterIsInstance<RootForTest>().single()
+            val caption = "Film · Aventure · 2026"
+            fun checkSelection() {
+                val focus = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true).single {
+                    SemanticsProperties.Focused in it.config && it.config[SemanticsProperties.Focused]
+                }
+                assertTrue(SemanticsProperties.Text !in focus.config)
+                val description = focus.config[SemanticsProperties.ContentDescription].single()
+                assertTrue(description.endsWith(", $caption"))
+                val title = description.removeSuffix(", $caption")
+                // The newly mounted preview is placed on first draw in Robolectric.
+                activity.window.decorView.drawToBitmap().recycle()
+                settle()
+                val labels = root.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).filter {
+                    SemanticsProperties.Text in it.config && it.boundsInRoot.center.y in 405f..440f
+                }.associate { it.config[SemanticsProperties.Text].first().text to it.boundsInRoot }
+                val cue = labels.entries.single { it.key.startsWith("↓  Explorer") }.value
+                assertTrue(labels.getValue(title).right < labels.getValue(caption).left)
+                assertTrue(labels.getValue(caption).right < cue.left && cue.right <= 960f)
+                press(KEYCODE_DPAD_CENTER)
+                assertEquals(title, opened.last())
+            }
+            press(KEYCODE_DPAD_RIGHT)
+            checkSelection()
+            // Let the background shelf preparation finish before counting focus-only requests.
+            settle()
+            val before = requests.toList()
+            assertTrue(before.isNotEmpty())
+            for (key in listOf(KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_LEFT)) {
+                press(key)
+                checkSelection()
+            }
+            assertEquals(4, opened.distinct().size)
+            assertEquals(before, requests)
+        } finally {
+            controller.windowFocusChanged(false)
+            controller.pause().stop().destroy()
+            settle()
+        }
+    }
 
     @Test
     fun lateImageFailuresPreserveDirectFocusMysteryAndUnfilteredShelves() {

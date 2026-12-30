@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -59,7 +58,7 @@ private val bottomShade = Brush.verticalGradient(
     .28f to Color.Transparent, .72f to Color(0xCE070B17), 1f to Color(0xFA070B17),
 )
 
-internal enum class TileFormat { Shelf, Gallery, Wide, Compact, Hero }
+internal enum class TileFormat { Shelf, Gallery, Wide, Cover, Hero }
 
 internal fun posterWidth(width: Int, height: Int, aspect: Float): Int =
     (height * aspect).roundToInt().coerceIn(0, (width * .40f).roundToInt())
@@ -106,18 +105,30 @@ internal fun MediaTile(
         source.isSpecified && source.width > 0 && source.height > 0 -> source.width / source.height
         else -> 2f / 3f
     }
+    val tone = title.hashCode().mod(backings.size)
+    val surface = modifier.fillMaxSize().then(resolver).clipToBounds()
+        .background(if (aspect == 0f) emptyBacking else backings[tone])
+    // The small home cells share a visible caption below the deck. Keep each
+    // button named even when it isn't selected, and fit the entire poster.
+    if (format == TileFormat.Cover) {
+        if (painter != null && !failed) {
+            Image(painter, "$title, $caption", surface, contentScale = ContentScale.Fit)
+        } else {
+            Box(surface, contentAlignment = Alignment.Center) {
+                Copy(title, 17, Modifier.padding(9.dp), lines = 3, textAlign = TextAlign.Center)
+            }
+        }
+        return
+    }
     val landscape = aspect > 1f
-    val compact = format == TileFormat.Compact
-    val stacked = compact || format == TileFormat.Hero
+    val stacked = format == TileFormat.Hero
     val large = format == TileFormat.Wide || format == TileFormat.Hero
     val titleSize = when {
-        compact -> 17
         large -> 25
         landscape || agreement != null -> 20
         format == TileFormat.Gallery -> 23
         else -> 21
     }
-    val tone = title.hashCode().mod(backings.size)
     val secondary = when {
         landscape -> Color(0xFFEEE2D5)
         tone == 1 -> Color(0xFFF8D3C3)
@@ -125,8 +136,7 @@ internal fun MediaTile(
     }
 
     Layout(
-        modifier = modifier.fillMaxSize().then(resolver).clipToBounds()
-            .background(if (aspect == 0f) emptyBacking else backings[tone]),
+        modifier = surface,
         content = {
             Box {
                 if (painter != null) {
@@ -140,29 +150,16 @@ internal fun MediaTile(
                 }
             }
             Column(
-                labelMotion.padding(horizontal = if (compact) 9.dp else 14.dp, vertical = if (compact) 7.dp else 9.dp),
+                labelMotion.padding(horizontal = 14.dp, vertical = 9.dp),
                 horizontalAlignment = if (stacked && !landscape) Alignment.CenterHorizontally else Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(if (compact || agreement != null) 4.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (agreement != null) 4.dp else 8.dp),
             ) {
                 if (agreement != null) Copy(agreement, 14,
                     Modifier.background(Gold).padding(horizontal = 6.dp, vertical = 3.dp), FocusText)
-                val lines = if (compact || agreement != null) 2 else 3
-                // Both posters in a row keep the same height when one title wraps.
-                if (compact && !landscape) {
-                    Box(Modifier.heightIn(min = 38.dp), contentAlignment = Alignment.Center) {
-                        Copy(title, titleSize, lines = lines, color = titleColor, weight = FontWeight.Bold,
-                            textAlign = TextAlign.Center)
-                    }
-                } else {
-                    Copy(title, titleSize, lines = lines, color = titleColor, weight = FontWeight.Bold,
-                        textAlign = if (stacked && !landscape) TextAlign.Center else TextAlign.Start)
-                }
+                Copy(title, titleSize, lines = if (agreement != null) 2 else 3, color = titleColor,
+                    weight = FontWeight.Bold, textAlign = if (stacked && !landscape) TextAlign.Center else TextAlign.Start)
                 if (caption.isNotBlank()) {
-                    val size = when {
-                        compact -> 14
-                        large -> 17
-                        else -> 15
-                    }
+                    val size = if (large) 17 else 15
                     Copy(caption, size, color = captionColor ?: secondary, weight = FontWeight.Medium)
                 }
             }

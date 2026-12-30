@@ -41,6 +41,27 @@ class HomeMosaicTest {
     }
 
     @Test
+    fun galleryTracksTheFocusedColumnAndDropsStaleCaptionsWhenArtworkChanges() {
+        val left = (1..4).map { title(it) }
+        val right = (5..8).map { title(it) }
+        for (size in 0..4) {
+            val discovery = left.take(size)
+            val cinema = right.take(size)
+            for (i in posters.indices) {
+                assertEquals(discovery.getOrNull(i)?.takeIf { size >= 3 },
+                    gallerySelection(discoveryTargets[i], discovery, cinema))
+                assertEquals(cinema.getOrNull(i)?.takeIf { size >= 3 },
+                    gallerySelection(posters[i], discovery, cinema))
+            }
+        }
+        for (target in HomeTarget.entries - posters - discoveryTargets) {
+            assertNull(gallerySelection(target, left, right))
+        }
+        assertNull(gallerySelection(HomeTarget.Discovery1, null, right))
+        assertEquals(right[2], gallerySelection(HomeTarget.Film2, null, right.drop(1)))
+    }
+
+    @Test
     fun twoMoodsPreferAnIntersectionBeforeTryingEitherAndFallback() {
         val drama = title(1, "Drame")
         val comedy = title(2, "Comédie")

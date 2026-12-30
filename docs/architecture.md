@@ -161,8 +161,11 @@ refreshes stale VOD catalogs without opening their screens.
 one Coil request sized from the outer card constraints. FIT bounds the decode
 and the painter supplies the aspect ratio. A provisional 2:3 slot holds the
 caption in place while a poster loads. The inner artwork never changes the
-request size. Portraits use Inside to avoid enlarging small sources. Panoramas
-use Crop under a fixed scrim. Four reusable gradients are selected by title
+request size. Cards with text use Inside for portraits and Crop under a fixed
+scrim for panoramas. Small home covers use Fit for either orientation. The
+preview line reads the current focus target and the same poster lists as the
+grid, so moving focus needs no artwork or metadata request. The buttons retain
+their accessible titles. Four reusable gradients are selected by title
 without bitmap readback. The parent owns focus, zoom, clicks and progress.
 See [artwork framing](home-mosaic.md#cadrage-des-affiches).
 

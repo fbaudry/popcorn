@@ -54,6 +54,7 @@ import coil3.compose.AsyncImage
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.media.MediaTile
 import com.popcorn.live.ui.media.TileFormat
+import com.popcorn.live.ui.media.galleryCaption
 import com.popcorn.live.ui.media.tileHeading
 import com.popcorn.live.ui.media.tileCaption
 import com.popcorn.live.ui.theme.FocusText
@@ -214,11 +215,11 @@ internal fun HomePoster(
     val rail = shelf != null
     val zoom = when {
         rail -> 1.061f
+        !wide -> 1.047f
         // Leave room above a bottom-anchored tile, including the single full-height poster.
         fullHeight -> 1.026f
         pivot != TransformOrigin.Center -> 1.055f
-        wide -> 1.052f
-        else -> 1.071f
+        else -> 1.052f
     }
     HomeButton(modifier, onClick, zoom, pivot, onLongClick) { drift ->
         if (card is HomeCard.More && shelf != null && shelf.doorwayCards.isNotEmpty()) {
@@ -230,7 +231,7 @@ internal fun HomePoster(
                 rail -> TileFormat.Shelf
                 fullHeight -> TileFormat.Hero
                 wide -> TileFormat.Wide
-                else -> TileFormat.Compact
+                else -> TileFormat.Cover
             }
             HomeMediaTile(card, format, images, drift, paired)
             if (card is HomeCard.Resume && card.progress.durationMillis > 0) {
@@ -266,8 +267,12 @@ internal fun HomeMediaTile(
     val title = remember(item, card.title) {
         if (item == null) card.title else card.title.tileHeading(item.releaseDate)
     }
-    val caption = remember(card) {
-        if (card is HomeCard.Title) tileCaption(card.item, card.durationMillis) else card.caption
+    val caption = remember(card, format) {
+        when {
+            card !is HomeCard.Title -> card.caption
+            format == TileFormat.Cover -> galleryCaption(card.item)
+            else -> tileCaption(card.item, card.durationMillis)
+        }
     }
     val agreement = when {
         !paired -> null

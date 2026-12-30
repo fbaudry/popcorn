@@ -360,7 +360,8 @@ internal fun HomeScreen(
                     HomeSections(
                         column, open, visible && !choosing, startup == null && !premiereOpen,
                         travel, discoverShelves, cinemaShelves,
-                        discover, cinema, channels, guideFor, now, images, ::close,
+                        discover, cinema, channels, guideFor, now, images,
+                        { gallerySelection(target.value, discovery, picks) }, ::close,
                         if (directory.choices.isEmpty()) null else ({ browsing = true }),
                     ) { shelf, card ->
                         when (card) {
@@ -458,6 +459,7 @@ private fun HomeSections(
     guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
     images: HomeImages,
+    selectedPoster: () -> HomeCard.Title?,
     onBack: () -> Unit,
     onCategories: (() -> Unit)?,
     onClick: (HomeShelf, HomeCard) -> Unit,
@@ -476,8 +478,8 @@ private fun HomeSections(
             .then(travel.layer(HomeLayer.Peek)),
     ) {
         GuidePeek(channels, guideFor, now, shown = side == 1)
-        if (side == 0 || discoverDepth > 0) ShelfPeek(discoverShelves, discover, side == 0, open, images)
-        if (side == 2 || cinemaDepth > 0) ShelfPeek(cinemaShelves, cinema, side == 2, open, images)
+        if (side == 0 || discoverDepth > 0) ShelfPeek(discoverShelves, discover, side == 0, open, images, selectedPoster)
+        if (side == 2 || cinemaDepth > 0) ShelfPeek(cinemaShelves, cinema, side == 2, open, images, selectedPoster)
     }
     fun panel(index: Int) = Modifier.fillMaxSize()
         .then(inactiveHomeLayer(!open || side != index))

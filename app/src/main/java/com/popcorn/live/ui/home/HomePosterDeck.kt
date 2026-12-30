@@ -15,6 +15,18 @@ import com.popcorn.live.catalog.MediaItem
 
 internal fun posterGap(count: Int) = if (count == 3) 17.41.dp else HomeGap
 
+// Use the very same lists as the D-pad grid, including after a failed cover
+// has been replaced. One- and two-poster decks keep their own labels.
+internal fun gallerySelection(
+    target: HomeTarget,
+    discovery: List<HomeCard.Title>?,
+    cinema: List<HomeCard.Title>,
+): HomeCard.Title? = when (target.column) {
+    0 -> discovery?.takeIf { it.size >= 3 }?.getOrNull(discoveryTargets.indexOf(target))
+    2 -> cinema.takeIf { it.size >= 3 }?.getOrNull(posters.indexOf(target))
+    else -> null
+}
+
 /** Both poster columns use the focus grid as the source of their layout. */
 @Composable
 internal fun ColumnScope.PosterDeck(
@@ -46,6 +58,7 @@ internal fun ColumnScope.PosterDeck(
                     card, target(cell).weight(1f).fillMaxHeight(), cells.size == 1, images = images,
                     fullHeight = rows.size == 1,
                     pivot = when {
+                        y == 0 && cells.size == 2 -> TransformOrigin(.5f, 0f)
                         y != rows.lastIndex -> TransformOrigin.Center
                         cards.size == 3 -> TransformOrigin(x.toFloat(), 1f)
                         else -> BottomCenter
