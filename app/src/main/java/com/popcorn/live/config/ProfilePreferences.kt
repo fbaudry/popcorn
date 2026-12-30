@@ -15,6 +15,13 @@ class ProfilePreferences(context: Context) {
         Context.MODE_PRIVATE,
     )
 
+    internal fun premiere(accountKey: String, owner: LibraryOwner): String? =
+        preferences.getString("premiere.v1.$accountKey.${owner.storageKey}", null)
+
+    internal fun savePremiere(accountKey: String, owner: LibraryOwner, value: String) {
+        preferences.edit { putString("premiere.v1.$accountKey.${owner.storageKey}", value) }
+    }
+
     fun usesPopcornCategories(accountKey: String, owner: LibraryOwner): Boolean =
         preferences.getBoolean("popcorn_categories.$accountKey.${owner.storageKey}", false)
 

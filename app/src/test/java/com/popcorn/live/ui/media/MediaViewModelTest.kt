@@ -6,21 +6,30 @@ import com.popcorn.live.catalog.MediaCatalogStore
 import com.popcorn.live.catalog.MediaCategory
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
+import com.popcorn.live.catalog.MovieAnchor
+import com.popcorn.live.catalog.MovieBrowseSnapshot
+import com.popcorn.live.catalog.MovieList
+import com.popcorn.live.catalog.MoviePage
+import com.popcorn.live.catalog.MoviePages
+import com.popcorn.live.catalog.MovieRevision
+import com.popcorn.live.catalog.MovieScope
+import com.popcorn.live.catalog.SeriesPages
 import com.popcorn.live.test.fakeUserLibraryRepository
 import com.popcorn.live.ui.navigation.CatalogMenuIds
 import com.popcorn.live.user.LibraryItemKind
 import com.popcorn.live.user.PlaybackProgress
 import com.popcorn.live.user.UserLibraryRepository
-import com.popcorn.live.xtream.XtreamSeriesEpisodeDto
 import com.popcorn.live.xtream.XtreamAccountResponseDto
 import com.popcorn.live.xtream.XtreamApi
 import com.popcorn.live.xtream.XtreamLiveCategoryDto
 import com.popcorn.live.xtream.XtreamLiveStreamDto
 import com.popcorn.live.xtream.XtreamMediaCategoryDto
 import com.popcorn.live.xtream.XtreamSeriesDto
+import com.popcorn.live.xtream.XtreamSeriesEpisodeDto
 import com.popcorn.live.xtream.XtreamSeriesInfoResponseDto
 import com.popcorn.live.xtream.XtreamVodInfoResponseDto
 import com.popcorn.live.xtream.XtreamVodStreamDto
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -38,12 +48,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertFalse
 import org.junit.Test
-import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaViewModelTest {
@@ -274,14 +283,17 @@ class MediaViewModelTest {
             assertEquals(listOf(first), viewModel.uiState.value.visibleItems)
 
             val search = async { viewModel.searchResults("autre", CatalogMenuIds.ALL, null).first() }
+            val contextualSearch = async { viewModel.contextualSearchResults("autre", CatalogMenuIds.ALL).first() }
             advanceUntilIdle()
             assertFalse(search.isCompleted)
+            assertFalse(contextualSearch.isCompleted)
 
             roomRead.complete(Unit)
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.isCatalogPreview)
             assertEquals(listOf(first, second), viewModel.uiState.value.visibleItems)
             assertEquals(listOf(second), search.await().items)
+            assertEquals(listOf(second), contextualSearch.await().items)
 
             network.complete(Unit)
             advanceUntilIdle()
@@ -365,12 +377,196 @@ class MediaViewModelTest {
             assertTrue(viewModel.uiState.value.catalogReadFailed)
             assertNull(viewModel.uiState.value.blockingError)
 
+            val search = async { viewModel.contextualSearchResults("Film", CatalogMenuIds.ALL).first() }
+            advanceUntilIdle()
+            assertTrue(search.isCompleted)
+            assertTrue(search.await().items.isEmpty())
+            assertTrue(search.await().readFailed)
+
             viewModel.refresh()
             advanceUntilIdle()
 
             assertTrue(viewModel.uiState.value.visibleItems.isEmpty())
             assertFalse(viewModel.uiState.value.isCatalogPreview)
             assertFalse(viewModel.uiState.value.catalogReadFailed)
+            val recovered = viewModel.contextualSearchResults("Film", CatalogMenuIds.ALL).first()
+            assertTrue(recovered.items.isEmpty())
+            assertFalse(recovered.readFailed)
+        }
+    }
+
+    @Test
+    fun seriesWindowsSurviveDetailsAndOnlyExplicitSearchOrToolsReadAllTitles() = runTest {
+        withMainDispatcher { dispatcher ->
+            val kind = MediaKind.Series
+            val key = "category:02?"
+            val categories = listOf(
+                MediaCategory("2", "Drame", kind, 0), MediaCategory(key, "", kind, 1),
+                MediaCategory("", "Inutilisable", kind, 2),
+            )
+            val series = (0..199).map { id ->
+                val title = if (id == 199 || id == 0) "|ES| Dernier" else "|FR| Série $id"
+                MediaItem(id, kind, title, if (id == 0) "2" else key, null, null, "Drame", null, null, null, id)
+            }
+            val base = FakeMediaStore()
+            base.replaceCatalog(kind, categories, series, refreshedAtMillis = 1L)
+            var slowReads = 0
+            var opened = 0
+            val store = object : MediaCatalogStore by base, SeriesPages {
+                override fun items(kind: MediaKind) = base.items(kind).also { slowReads++ }
+                override suspend fun cachedSeriesPreview(limit: Int) = series.take(limit)
+                override suspend fun openSeries(revision: Long, category: String?, favorites: Set<Int>?): MovieList {
+                    opened++
+                    val rows = series.filter {
+                        (category == null || it.categoryId == category) && (favorites == null || it.id in favorites)
+                    }
+                    return object : MovieList {
+                        override val total = rows.size
+                        override val approximate = false
+                        override suspend fun page(anchor: MovieAnchor?, direction: Int): MoviePage {
+                            val start = when {
+                                anchor == null -> 0
+                                direction > 0 -> anchor.index + 1
+                                else -> (anchor.index - 40).coerceAtLeast(0)
+                            }
+                            val cards = rows.drop(start).take(40)
+                            return MoviePage(start, cards, emptyMap(), start > 0, start + cards.size < rows.size)
+                        }
+                    }
+                }
+            }
+            val firstOpen = CompletableDeferred<Unit>()
+            val history = PlaybackProgress(LibraryItemKind.Series, "a", "145", "Une série", null, "mp4", 95_000, 2_400_000, 1)
+            val model = SeriesViewModel(
+                MediaCatalogRepository(StaticMediaXtreamApi(details = { detailsFixture() }), store, clock = { 2L }),
+                fakeUserLibraryRepository(
+                    favorites = mapOf(LibraryItemKind.Series to setOf("197")),
+                    progress = mapOf(LibraryItemKind.Series to listOf(history, history.copy(itemId = "b", updatedAtMillis = 0))),
+                ),
+                dispatcher, firstOpen,
+            )
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.isCatalogPreview)
+            assertEquals(0, opened)
+            val menu = CatalogMenuIds.category(key)
+            model.onMenuItemSelected(menu)
+            firstOpen.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(key, model.uiState.value.selectedCategoryId)
+            assertEquals(listOf("2", key), model.uiState.value.categories.map { it.id })
+            assertEquals("Sans nom", model.uiState.value.menuItems.single { it.id == menu }.title)
+            assertEquals(199, model.uiState.value.movieNavigation?.total)
+            assertEquals(listOf(history), model.uiState.value.resumeItems)
+            assertEquals((1..40).toList(), model.uiState.value.moviePosters.map { it.id })
+            repeat(3) {
+                val state = model.uiState.value
+                state.movieNavigation!!.select(state.moviePosters.lastIndex, 1)
+                advanceUntilIdle()
+            }
+            val grid = model.uiState.value
+            assertEquals(40, grid.movieNavigation?.start)
+            assertEquals((41..160).toList(), grid.moviePosters.map { it.id })
+            model.onSeriesSelected(grid.moviePosters.first { it.id == 145 })
+            advanceUntilIdle()
+            assertEquals(145, model.uiState.value.selectedSeries?.id)
+            assertEquals("a", model.uiState.value.seriesViewing.primaryEpisode?.id)
+            model.clearSeriesSelection()
+            advanceUntilIdle()
+            assertEquals(grid.moviePosters, model.uiState.value.moviePosters)
+            assertEquals(1, opened)
+            model.selectFavorites()
+            advanceUntilIdle()
+            assertEquals(listOf(197), model.uiState.value.visibleItems.map { it.id })
+            model.onMenuItemSelected(menu)
+            advanceUntilIdle()
+            assertEquals(0, slowReads)
+            assertEquals(listOf(199), model.contextualSearchResults("dernier", menu).first().items.map { it.id })
+            model.prepareBrowseOptions()
+            advanceUntilIdle()
+            assertEquals(listOf("ES", "FR"), model.uiState.value.languageChoices)
+            model.selectLanguage("ES")
+            advanceUntilIdle()
+            assertEquals(listOf(199), model.uiState.value.visibleItems.map { it.id })
+            model.finishBrowseOptions()
+            model.selectLanguage(null)
+            advanceUntilIdle()
+            assertEquals(199, model.uiState.value.movieNavigation?.total)
+        }
+    }
+
+    @Test
+    fun largePagedPreviewCompletesBeforeOkWithoutRebuildingTheLegacyIndex() = runTest {
+        withMainDispatcher { dispatcher ->
+            val movies = List(78_793) { id ->
+                MediaItem(
+                    id, MediaKind.Movies, "Le Titre ${78_793 - id} (2024) - VF", "a", null, null,
+                    "Drame", null, "2024", "mp4", id,
+                )
+            }
+            val base = FakeMediaStore()
+            base.replaceCatalog(MediaKind.Movies, emptyList(), movies, 1L)
+            var slowReads = 0
+            var previews = 0
+            val finishIndex = CompletableDeferred<Unit>()
+            val store = object : MediaCatalogStore by base, MoviePages {
+                override val revisions = flowOf(MovieRevision(1, ready = true, hasCache = true))
+                override suspend fun prepareMovies() = Unit
+                override suspend fun languages() = emptyList<String>()
+                override suspend fun inLanguage(code: String, ids: List<Int>) = emptySet<Int>()
+                override suspend fun editions(id: Int) = emptyList<MediaItem>()
+                override fun items(kind: MediaKind) = base.items(kind).also { slowReads++ }
+                override suspend fun initialAlphabeticalPage(revision: Long): MoviePage {
+                    previews++
+                    return MoviePage(0, movies.takeLast(40).reversed(), emptyMap(), previous = false, next = true)
+                }
+                override suspend fun browseSnapshot(scope: MovieScope): MovieBrowseSnapshot {
+                    finishIndex.await()
+                    return MovieBrowseSnapshot(
+                        movies, emptyMap(), movies.associate { it.id to "le titre ${78_793 - it.id}" },
+                    )
+                }
+                override suspend fun open(scope: MovieScope) = object : MovieList {
+                    override val total = movies.size
+                    override val approximate = false
+                    override suspend fun page(anchor: MovieAnchor?, direction: Int) =
+                        MoviePage(0, movies.take(40), emptyMap(), previous = false, next = true)
+                }
+            }
+            val model = MoviesViewModel(
+                MediaCatalogRepository(StaticMediaXtreamApi(), store, clock = { 2L }),
+                fakeUserLibraryRepository(), dispatcher,
+            )
+            advanceUntilIdle()
+            assertEquals(40, model.uiState.value.moviePosters.size)
+            model.prepareBrowseOptions()
+            advanceUntilIdle()
+            assertEquals(0, previews)
+            model.setBrowseOptions(MediaBrowseOptions(order = MediaBrowseOrder.Title))
+            advanceUntilIdle()
+            val early = model.uiState.value
+            assertEquals(1, previews)
+            assertEquals(78_793, early.movieNavigation?.total)
+            assertEquals(40, early.moviePosters.size)
+            assertEquals(78_792, early.moviePosters.first().id)
+            assertNull(early.browseFacets)
+            model.setBrowseOptions(MediaBrowseOptions())
+            advanceUntilIdle()
+            assertEquals(0, model.uiState.value.moviePosters.first().id)
+            model.setBrowseOptions(MediaBrowseOptions(order = MediaBrowseOrder.Title))
+            advanceUntilIdle()
+            finishIndex.complete(Unit)
+            advanceUntilIdle()
+            val preview = model.uiState.value
+            assertEquals(early.moviePosters, preview.moviePosters.take(40))
+            assertEquals(MediaBrowseOrder.Title, preview.browseOptions.order)
+            assertEquals(78_793, preview.moviePosters.size)
+            assertEquals(78_792, preview.moviePosters.first().id)
+            assertEquals(mapOf("T" to 0), preview.browseFacets?.letterPositions)
+            assertEquals(0, slowReads)
+            model.setBrowseOptions(MediaBrowseOptions())
+            model.finishBrowseOptions()
+            advanceUntilIdle()
+            assertEquals(40, model.uiState.value.moviePosters.size)
         }
     }
 
@@ -393,6 +589,35 @@ class MediaViewModelTest {
             assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.selectedMenuItemId)
             assertEquals(CatalogMenuIds.ALL, viewModel.uiState.value.menuItems.first().id)
             assertEquals(listOf(1, 2), viewModel.uiState.value.visibleItems.map { it.id })
+        }
+    }
+
+    @Test
+    fun unseenMoviesRespectCompletionsInTheActiveSession() = runTest {
+        withMainDispatcher { dispatcher ->
+            val viewModel = MoviesViewModel(
+                repository = MediaCatalogRepository(
+                    api = StaticMediaXtreamApi(
+                        movies = listOf(movieDto("Premier film", 1), movieDto("Second film", 2)),
+                    ),
+                    store = FakeMediaStore(),
+                ),
+                userLibraryRepository = fakeUserLibraryRepository(),
+                dispatcher = dispatcher,
+            )
+
+            advanceUntilIdle()
+
+            viewModel.prepareBrowseOptions()
+            viewModel.onMovieEnded(1)
+            viewModel.setBrowseOptions(MediaBrowseOptions(unseen = true))
+            advanceUntilIdle()
+            assertEquals(listOf(2), viewModel.uiState.value.moviePosters.map { it.id })
+            viewModel.setBrowseOptions(MediaBrowseOptions())
+            viewModel.finishBrowseOptions()
+            advanceUntilIdle()
+            assertEquals(listOf(1, 2), viewModel.uiState.value.moviePosters.map { it.id })
+            assertNull(viewModel.uiState.value.browseFacets)
         }
     }
 
