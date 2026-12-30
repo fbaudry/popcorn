@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -160,19 +161,33 @@ internal fun HomeButton(
 }
 
 @Composable
-internal fun Artwork(image: String?, modifier: Modifier = Modifier, drift: State<Float>? = null) {
+internal fun Artwork(
+    image: String?,
+    modifier: Modifier = Modifier,
+    drift: State<Float>? = null,
+    images: HomeImages? = null,
+) {
     // Keep the shade fixed over the moving image without measuring two extra boxes.
     val surface = modifier.fillMaxSize().background(TileBase).drawWithContent {
         drawContent()
         drawRect(Shade)
     }
-    if (image.isNullOrBlank()) Box(surface)
-    else AsyncImage(
-        image, null, surface.then(if (drift == null || drift === StillArtwork) Modifier else Modifier.graphicsLayer {
+    val url = image?.trim()
+    if (url.isNullOrEmpty()) {
+        val decor = images?.placeholder
+        if (decor == null) Box(surface)
+        else Image(decor, null, surface, contentScale = ContentScale.Crop)
+        return
+    }
+    AsyncImage(
+        url, null, surface.then(if (drift == null || drift === StillArtwork) Modifier else Modifier.graphicsLayer {
             scaleX = drift.value
             scaleY = scaleX
         }),
         contentScale = ContentScale.Crop,
+        placeholder = images?.placeholder,
+        error = images?.placeholder,
+        onError = { images?.reject(url) },
     )
 }
 
@@ -184,6 +199,7 @@ internal fun HomePoster(
     shelf: HomeShelf? = null,
     paired: Boolean = false,
     fullHeight: Boolean = false,
+    images: HomeImages? = null,
     pivot: TransformOrigin = TransformOrigin.Center,
     onClick: () -> Unit,
 ) {
@@ -202,7 +218,8 @@ internal fun HomePoster(
             return@HomeButton
         }
         val door = card == HomeCard.Pairing || card is HomeCard.More || card == HomeCard.Browse
-        if (door) Box(Modifier.fillMaxSize().background(Gold)) else Artwork(card.image, drift = drift)
+        if (door && images == null) Box(Modifier.fillMaxSize().background(Gold))
+        else Artwork(card.image, drift = drift, images = images)
         if (paired) Copy("✦  Votre film", 14, Modifier.align(Alignment.TopStart).padding(10.dp).background(Gold).padding(6.dp), FocusText)
         Column(
             Modifier.align(if (door) Alignment.Center else Alignment.BottomStart)
@@ -210,8 +227,8 @@ internal fun HomePoster(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Copy(card.title, if (wide && !rail) 26 else 20,
-                color = if (door) FocusText else TextPrimary, lines = if (rail) 2 else 3)
-            Copy(card.caption, if (wide && !rail) 18 else 15, color = if (door) FocusText else TextSecondary, weight = FontWeight.Medium)
+                color = if (door && images == null) FocusText else TextPrimary, lines = if (rail) 2 else 3)
+            Copy(card.caption, if (wide && !rail) 18 else 15, color = if (door && images == null) FocusText else TextSecondary, weight = FontWeight.Medium)
             if (card is HomeCard.Resume && card.progress.durationMillis > 0) {
                 ProgressLine(card.progress.positionMillis.toFloat() / card.progress.durationMillis)
             }

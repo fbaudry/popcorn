@@ -89,15 +89,19 @@ internal val pairMoods = listOf(Mood.Escape, Mood.Laugh, Mood.Thrill, Mood.Feel)
 internal val ticketMoods = listOf(Mood.Escape, Mood.Laugh, Mood.Thrill, Mood.Short, Mood.Any)
 
 internal fun List<HomeCard.Title>.suggestions(first: Mood, second: Mood = Mood.Any): List<HomeCard.Title> {
+    if (first == Mood.Any && second == Mood.Any) return this
     val byScore = groupBy { card -> listOf(first, second).count { it.matches(card.item) } }
     return byScore[2] ?: byScore[1].takeIf { second != Mood.Any } ?: this
 }
 
-internal fun HomeMedia.mosaic(visit: Int, ticket: HomeCard?): List<HomeCard.Title> {
-    if (mixed.isEmpty()) return emptyList()
+internal fun List<HomeCard.Title>.mosaic(visit: Int, ticket: HomeCard?, failed: Set<String>): List<HomeCard.Title> {
     val counts = listOf(2, 3, 4, 2, 1, 3, 2, 4)
-    val pool = mixed.filterNot { it.title == ticket?.title }.ifEmpty { mixed }
-    return List(minOf(counts[visit % counts.size], pool.size)) { pool[(visit * 3 + it) % pool.size] }
+    val pool = filterNot { it.title == ticket?.title }
+    // A one-title catalog keeps its only poster, including after other URLs fail.
+    if (ticket != null && pool.none { it.image?.trim() !in failed }) {
+        return listOfNotNull(firstOrNull { it.title == ticket.title && it.image?.trim() !in failed })
+    }
+    return pool.rotatePosters(visit, counts[visit % counts.size], failed)
 }
 
 internal data class HomeShelf(

@@ -34,13 +34,13 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.popcorn.live.catalog.LiveChannel
-import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.LiveProgrammeGuide
-import com.popcorn.live.ui.components.ChannelLogo
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.components.PopcornBrand
 import com.popcorn.live.ui.live.programmeClockLabel
@@ -54,6 +54,7 @@ import com.popcorn.live.ui.theme.PopcornMotion
 import com.popcorn.live.ui.theme.TextSecondary
 
 internal typealias TargetModifier = (HomeTarget) -> Modifier
+internal val StationRowHeight = 90.5.dp
 
 @Composable
 internal fun HomeHeader(
@@ -95,8 +96,9 @@ internal fun HomeHeader(
 
 @Composable
 internal fun ColumnScope.GuideDeck(
-    channels: List<LiveChannel>,
-    sources: Map<Int, List<LiveChannelVariant>>,
+    current: LiveChannel?,
+    shortcuts: List<HomeStation>,
+    images: HomeImages,
     guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
     selected: State<HomeTarget>,
@@ -107,16 +109,17 @@ internal fun ColumnScope.GuideDeck(
     play: (LiveChannel) -> Unit,
     onBrowse: () -> Unit,
 ) {
-    val current = channels.firstOrNull()
     val programme = current?.let { guideFor(it.streamId) }?.now(now)
     val title = current?.let { catalogDisplayTitle(it.name) }
+    val backdrop = images.available(programme?.backdropUrl)
+    val logo = shortcuts.firstOrNull { it.channel.streamId == current?.streamId }?.logo
     HomeButton(
         target(HomeTarget.Broadcast).fillMaxWidth().weight(1f).then(startup?.firstCard ?: Modifier),
         { if (current != null) play(current) else onBrowse() },
         zoom = 1.046f,
     ) { drift ->
         if (videoReady) Box(Modifier.fillMaxSize().background(Shade))
-        PreviewFallback(videoReady) { Artwork(programme?.backdropUrl, drift = drift) }
+        PreviewFallback(videoReady) { Artwork(backdrop, drift = drift, images = images) }
         Column(Modifier.fillMaxSize()) {
             if (title != null) Row(
                 Modifier.padding(10.dp).background(Color.Black.copy(.7f)).padding(7.dp),
@@ -129,13 +132,9 @@ internal fun ColumnScope.GuideDeck(
             }
             // Only the space between the badge and the measured title is available for the logo.
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (current != null && programme?.backdropUrl.isNullOrBlank()) {
-                    PreviewFallback(videoReady) {
-                        ChannelLogo(
-                            current.name, current.streamIcon, Modifier.fillMaxHeight().fillMaxWidth(.65f),
-                            framed = false, sources = sources[current.streamId].orEmpty(),
-                        )
-                    }
+                if (backdrop == null && logo != null) PreviewFallback(videoReady) {
+                    AsyncImage(logo, null, Modifier.fillMaxHeight().fillMaxWidth(.65f),
+                        contentScale = ContentScale.Fit, onError = { images.reject(logo) })
                 }
             }
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -150,18 +149,19 @@ internal fun ColumnScope.GuideDeck(
             }
         }
     }
-    if (channels.isNotEmpty()) {
-        ProgrammeLine(channels, selected, guideFor, now)
-        Row(Modifier.fillMaxWidth().height(90.5.dp), horizontalArrangement = Arrangement.spacedBy(HomeGap)) {
-            channels.forEachIndexed { index, channel ->
+    if (current != null) ProgrammeLine(current, shortcuts, selected, guideFor, now)
+    if (shortcuts.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().height(StationRowHeight), horizontalArrangement = Arrangement.spacedBy(HomeGap)) {
+            shortcuts.forEachIndexed { index, (channel, icon) ->
                 HomeButton(
                     target(stations[index]).weight(1f).fillMaxHeight(),
                     { play(channel) }, zoom = 1.104f, pivot = BottomCenter,
                 ) {
-                    ChannelLogo(
-                        channel.name, channel.streamIcon,
+                    AsyncImage(
+                        icon, catalogDisplayTitle(channel.name),
                         Modifier.fillMaxSize().background(TileBase).padding(6.dp),
-                        cornerRadius = 0.dp, framed = false, sources = sources[channel.streamId].orEmpty(),
+                        placeholder = images.placeholder, error = images.placeholder,
+                        onError = { images.reject(icon) },
                     )
                 }
             }
@@ -184,15 +184,15 @@ private fun PreviewFallback(videoReady: Boolean, content: @Composable () -> Unit
 
 @Composable
 private fun ProgrammeLine(
-    channels: List<LiveChannel>,
+    current: LiveChannel,
+    shortcuts: List<HomeStation>,
     selected: State<HomeTarget>,
     guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
 ) {
-    val current = channels.first()
-    val hovered = channels.getOrNull(stations.indexOf(selected.value)) ?: channels.first()
+    val hovered = shortcuts.getOrNull(stations.indexOf(selected.value))?.channel ?: current
     val guide = guideFor(hovered.streamId)
-    val next = hovered == current
+    val next = hovered.streamId == current.streamId
     val show = if (next) guide?.next(now) else guide?.now(now)
     Row(Modifier.fillMaxWidth().height(51.2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         Copy(if (show == null) catalogDisplayTitle(hovered.name) else if (next) "À suivre" else programmeTimeRange(show), 15, color = Honey)

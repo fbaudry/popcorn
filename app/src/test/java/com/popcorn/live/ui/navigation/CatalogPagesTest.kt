@@ -20,6 +20,7 @@ import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.config.LivePreviewMode
 import com.popcorn.live.ui.home.HomeMedia
 import com.popcorn.live.ui.home.HomeScreen
+import com.popcorn.live.ui.home.HomeTestImages
 import com.popcorn.live.ui.home.HomeTravel
 import com.popcorn.live.ui.live.LiveScreen
 import com.popcorn.live.ui.live.LiveUiState
@@ -27,6 +28,7 @@ import com.popcorn.live.ui.theme.PopcornTheme
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -40,6 +42,8 @@ import org.robolectric.shadows.ShadowChoreographer
 @Config(sdk = [35], qualifiers = "w1280dp-h720dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CatalogPagesTest {
+    @get:Rule internal val testImages = HomeTestImages()
+
     @Test
     fun preparedLivePageLeavesHomeInteractiveAndGridAcceptsTheFirstArrow() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -113,7 +117,7 @@ class CatalogPagesTest {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
         val looper = Shadows.shadowOf(Looper.getMainLooper())
-        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", null, "live", null, it) }
+        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", "https://example.test/$it.png", "live", null, it) }
         val state = LiveUiState(allChannels = channels, visibleChannels = channels)
         var selected by mutableStateOf(AppSection.Home)
         var preparing by mutableStateOf(true)

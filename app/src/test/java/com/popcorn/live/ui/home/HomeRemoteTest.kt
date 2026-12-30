@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
@@ -28,8 +29,10 @@ import com.popcorn.live.ui.components.CatalogSearchAction
 import com.popcorn.live.ui.components.LocalCatalogSearch
 import com.popcorn.live.ui.theme.PopcornTheme
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -42,15 +45,123 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28, 35], qualifiers = "w960dp-h540dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeRemoteTest {
+    @get:Rule internal val testImages = HomeTestImages()
+
+    @Test
+    fun lateImageFailuresPreserveDirectFocusMysteryAndUnfilteredShelves() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val logo = CompletableDeferred<Boolean>()
+        val ticket = CompletableDeferred<Boolean>()
+        val poster = CompletableDeferred<Boolean>()
+        val previous = CompletableDeferred<Boolean>()
+        testImages.fail = { url ->
+            when (url.substringAfterLast('/')) {
+                "station.png" -> logo.await()
+                "2.jpg" -> ticket.await()
+                "4.jpg" -> poster.await()
+                "5.jpg" -> previous.await()
+                else -> false
+            }
+        }
+        val channels = listOf(
+            LiveChannel(1, "Direct", "1", null, "live", null, 1),
+            LiveChannel(2, "Autre", "1", "https://example.test/station.png", "live", null, 2),
+        )
+        val movies = (1..7).map {
+            val image = if (it == 1) null else "https://example.test/$it.jpg"
+            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", image, null, null, null, null, null, it))
+        }
+        val media = mutableStateOf(HomeMedia(movies.take(4)))
+        val events = mutableListOf<String>()
+        var bounds: Rect? = null
+        fun settle() = looper.idleFor(Duration.ofMillis(610))
+        fun press(vararg codes: Int) {
+            for (code in codes) {
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                settle()
+            }
+        }
+        try {
+            activity.setContent {
+                PopcornTheme {
+                    HomeScreen(
+                        startup = null, resumes = emptyList(), featured = null, channels = channels,
+                        sourcesByStreamId = emptyMap(), guideFor = { null }, now = 0L,
+                        visible = true, media = media.value, visit = 0, videoReady = true,
+                        onOpenGuide = { events += "guide" }, onSectionSelected = {}, onOpenSettings = {},
+                        onPlayChannel = { events += "live${it.streamId}" }, onResume = {},
+                        onDetails = { events += "film${it.id}" }, onPreviewBounds = { bounds = it },
+                    )
+                }
+            }
+            controller.windowFocusChanged(true)
+            settle()
+            val initial = checkNotNull(bounds)
+            press(KEYCODE_DPAD_DOWN, KEYCODE_DPAD_CENTER)
+            assertEquals(listOf("live2"), events)
+            logo.complete(true)
+            settle()
+            assertTrue(checkNotNull(bounds).bottom > initial.bottom)
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_DOWN)
+            assertEquals(listOf("live2", "live1", "guide"), events)
+            press(KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_DOWN)
+            poster.complete(true)
+            settle()
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals("film3", events.last())
+            press(KEYCODE_DPAD_LEFT, KEYCODE_DPAD_LEFT, KEYCODE_DPAD_CENTER)
+            ticket.complete(true)
+            settle()
+            // A replacement mystery stays hidden until the viewer explicitly reveals it.
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals(4, events.size)
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals(listOf("film3", "film3"), events.takeLast(2))
+            press(KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            assertEquals(6, events.size)
+            assertEquals("film3", events.last())
+            press(KEYCODE_DPAD_DOWN)
+            val root = activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            bitmap.recycle()
+            settle()
+            press(KEYCODE_DPAD_CENTER, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            assertEquals(listOf("film1", "film2"), events.takeLast(2))
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+            press(KEYCODE_DPAD_LEFT, KEYCODE_DPAD_CENTER)
+            assertEquals("live1", events.last())
+
+            // Losing an earlier poster must not replace a different, already revealed ticket.
+            media.value = HomeMedia(movies.drop(4))
+            settle()
+            press(KEYCODE_DPAD_LEFT, KEYCODE_DPAD_DOWN, KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_CENTER)
+            press(KEYCODE_DPAD_CENTER)
+            previous.complete(true)
+            settle()
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals("film6", events.last())
+        } finally {
+            controller.windowFocusChanged(false)
+            controller.pause().stop().destroy()
+            settle()
+        }
+    }
+
     @Test
     fun remoteRevealsTicketOpensGuideBrowsesRailsAndReturnsToDirect() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
         val looper = Shadows.shadowOf(Looper.getMainLooper())
-        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", null, "live", null, it) }
+        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", "https://example.test/$it.png", "live", null, it) }
         val movies = (1..12).map {
-            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", null, null, "Comédie", null, null, null, it))
+            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", "https://example.test/$it.jpg", null, "Comédie", null, null, null, it))
         }
         val events = mutableListOf<String>()
         val premiere = mutableStateOf(false)

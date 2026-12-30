@@ -26,6 +26,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -38,6 +39,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28, 35], qualifiers = "w1920dp-h1080dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeAlignmentTest {
+    @get:Rule internal val testImages = HomeTestImages()
+
     @Test
     fun lastRowKeepsItsBottomEdgeWhenFocused() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -45,9 +48,9 @@ class HomeAlignmentTest {
         val activity = controller.get()
         val looper = Shadows.shadowOf(Looper.getMainLooper())
         fun settle() = looper.idleFor(Duration.ofMillis(520))
-        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", null, "live", null, it) }
+        val channels = (1..4).map { LiveChannel(it, "Station $it", "1", "https://example.test/$it.png", "live", null, it) }
         val media = HomeMedia((1..6).map {
-            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", null, null, null, null, null, null, it))
+            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", "https://example.test/$it.jpg", null, null, null, null, null, it))
         })
         val width = mutableIntStateOf(1280)
         val visit = mutableIntStateOf(4)

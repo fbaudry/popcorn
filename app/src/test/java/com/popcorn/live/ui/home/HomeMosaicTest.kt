@@ -12,7 +12,7 @@ import org.junit.Test
 
 class HomeMosaicTest {
     private fun title(id: Int, genre: String? = null, kind: MediaKind = MediaKind.Movies) = HomeCard.Title(
-        MediaItem(id, kind, "Titre $id", "catalog", null, null, genre, null, null, null, id),
+        MediaItem(id, kind, "Titre $id", "catalog", "https://example.test/$id.jpg", null, genre, null, null, null, id),
     )
 
     @Test
@@ -32,12 +32,12 @@ class HomeMosaicTest {
     fun rotatingLayoutsKeepMysteryHiddenAndUseOnlyAvailableTitles() {
         val media = HomeMedia((1..8).map { title(it) }, listOf(title(9, kind = MediaKind.Series)))
         val ticket = media.movies.first()
-        val picks = (0..7).map { media.mosaic(it, ticket) }
+        val picks = (0..7).map { media.mixed.mosaic(it, ticket, emptySet()) }
         assertEquals(listOf(2, 3, 4, 2, 1, 3, 2, 4), picks.map { it.size })
         assertTrue(picks.all { it.distinct() == it && ticket !in it })
         assertTrue(picks.flatten().any { it.item.kind == MediaKind.Series })
-        assertTrue(HomeMedia().mosaic(0, null).isEmpty())
-        assertEquals(1, HomeMedia(listOf(ticket)).mosaic(2, ticket).size)
+        assertTrue(HomeMedia().mixed.mosaic(0, null, emptySet()).isEmpty())
+        assertEquals(1, listOf(ticket).mosaic(2, ticket, emptySet()).size)
     }
 
     @Test

@@ -136,7 +136,7 @@ private fun PeekProgramme(programme: LiveProgramme?, modifier: Modifier, current
 }
 
 @Composable
-internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Boolean, open: Boolean) {
+internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Boolean, open: Boolean, images: HomeImages) {
     // The blurred bottom edge does not have to follow the cursor while browsing full rows.
     val (first, left) = remember(shelves, places, open) {
         val shelf = shelves[places.row(shelves)]
@@ -145,21 +145,18 @@ internal fun ShelfPeek(shelves: List<HomeShelf>, places: HomePlaces, shown: Bool
     val noun = if (first.discover) "sélection" else "rubrique"
     val count = if (shelves.size == 1) "1 $noun" else "les ${shelves.size} ${noun}s"
     PeekFrame(first.title, "↓  Explorer $count", shown) {
+        val covers = remember(first, left, images, images.failed) { images.preview(first, left) }
+        if (covers.isEmpty()) {
+            Artwork(null, images = images)
+            return@PeekFrame
+        }
         Row(
             Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start, unbounded = true)
                 .wrapContentHeight(Alignment.Top, unbounded = true).height(CardHeight),
             horizontalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            first.cards.drop(left).take(5).forEach { card ->
-                Box(Modifier.width(CardWidth).fillMaxHeight()) {
-                    when {
-                        card is HomeCard.More && first.doorwayCards.isNotEmpty() -> Doorway(first)
-                        card == HomeCard.Pairing || card is HomeCard.More ->
-                            Copy(card.title, 17, Modifier.fillMaxSize().background(Gold).padding(10.dp), FocusText, 2)
-                        card.image != null -> Artwork(card.image)
-                        else -> Copy(card.title, 16, Modifier.fillMaxSize().background(TileBase).padding(10.dp), Color.White, 2)
-                    }
-                }
+            covers.forEach { url ->
+                Artwork(url, Modifier.width(CardWidth).fillMaxHeight(), images = images)
             }
         }
     }

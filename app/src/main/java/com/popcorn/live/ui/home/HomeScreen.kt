@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -49,6 +50,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import com.popcorn.live.R
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.LiveChannelVariant
 import com.popcorn.live.catalog.LiveProgrammeGuide
@@ -106,9 +110,18 @@ internal fun HomeScreen(
     var second by rememberSaveable { mutableStateOf<Mood?>(null) }
     var choosing by remember { mutableStateOf(false) }
     var turn by rememberSaveable { mutableIntStateOf(0) }
-    var revealed by rememberSaveable { mutableStateOf(false) }
     var rotations by rememberSaveable { mutableIntStateOf(0) }
     val profileId = profile?.profile?.id
+    val context = LocalContext.current
+    // Share a tile-sized local image across the deck, even when every remote URL fails.
+    val fallback = rememberAsyncImagePainter(remember(context) {
+        ImageRequest.Builder(context).data(R.drawable.connection_cinema).size(512, 288).build()
+    })
+    val images = remember(profileId, visit, fallback) { HomeImages(fallback) }
+    val rejected = images.failed
+    val shortcuts = remember(channels, sourcesByStreamId, images, rejected) {
+        images.stations(channels, sourcesByStreamId)
+    }
     var request by remember(profileId, media.movies, media.series) { mutableStateOf<HomeCard.Title?>(null) }
     var runtimes by remember(profileId, media.movies, media.series) { mutableStateOf<Map<String, Long?>>(emptyMap()) }
     LaunchedEffect(request, profileId) {
@@ -119,14 +132,25 @@ internal fun HomeScreen(
         request = null
     }
     val timed = remember(media, runtimes, previous) { media.withTicketRuntimes(runtimes, previous) }
-    val choices = remember(timed, previous, mood) {
+    val illustrated = remember(timed.mixed) { timed.mixed.illustrated() }
+    val choices = remember(timed, previous, mood, rejected) {
         if (mood == Mood.Short) timed.underMinutes(MediaKind.Series, 30, previous)
-        else timed.mixed.suggestions(mood)
+            .filter { images.available(it.image) != null }
+        else illustrated.filterNot { it.image?.trim() in rejected }.suggestions(mood)
     }
-    val ticket = choices.getOrNull(turn % choices.size.coerceAtLeast(1))
-    val picks = remember(media, visit, rotations, ticket?.key) { media.mosaic(visit + rotations, ticket) }
-    val navigation = remember(channels.size, picks.size, profile != null) {
-        HomeNavigation(channels.size, picks.size, profile != null)
+    // Keep an already revealed ticket when an earlier image fails. A replacement stays hidden.
+    var revealedKey by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
+    val ticketIndex = remember(choices, turn, revealedKey) {
+        val index = revealedKey?.let { key -> choices.indexOfFirst { it.key == key } } ?: -1
+        if (index >= 0) index else turn % choices.size.coerceAtLeast(1)
+    }
+    val ticket = choices.getOrNull(ticketIndex)
+    val revealed = ticket != null && ticket.key == revealedKey
+    val picks = remember(illustrated, visit, rotations, ticket?.key, rejected) {
+        illustrated.mosaic(visit + rotations, ticket, rejected)
+    }
+    val navigation = remember(shortcuts.size, picks.size, profile != null) {
+        HomeNavigation(shortcuts.size, picks.size, profile != null)
     }
     val target = rememberSaveable { mutableStateOf(HomeTarget.Broadcast) }
     val pendingTarget = remember { mutableStateOf<HomeTarget?>(null) }
@@ -179,17 +203,19 @@ internal fun HomeScreen(
         if (next == null) enter(selected.column) else requesters.getValue(next).requestFocus()
         return true
     }
-    // A real focus change already moved the native focus. Restore only after overlays or layout changes.
+    // Capture the intended cell before removing a failed poster or logo. Android may
+    // otherwise give focus to the first heading before the next frame.
+    val beforeLayout = remember(visible, search?.restoreFocus, open, choosing, navigation, premiereOpen) { target.value }
     LaunchedEffect(visible, search?.restoreFocus, open, choosing, navigation, premiereOpen) {
         if (premiereOpen && !open && !choosing) pendingTarget.value = HomeTarget.Broadcast
         if (!visible || premiereOpen || choosing) return@LaunchedEffect
         if (search?.restoreFocus == true) {
-            if (!open) target.value = HomeTarget.Search
+            if (!open) pendingTarget.value = HomeTarget.Search
             search.onFocusRestored()
         }
         if (!open) {
             withFrameNanos { }
-            val restore = navigation.resolve(pendingTarget.value ?: target.value)
+            val restore = navigation.resolve(pendingTarget.value ?: beforeLayout)
             pendingTarget.value = null
             requesters.getValue(restore).requestFocus()
         }
@@ -204,9 +230,9 @@ internal fun HomeScreen(
     fun chooseMood(choice: Mood) {
         if (mood != choice) discover.reset()
         mood = choice
-        turn = if (choice == Mood.Any) turn + 1 else 0
+        turn = if (choice == Mood.Any) ticketIndex + 1 else 0
         request = null
-        revealed = false
+        revealedKey = null
         pendingTarget.value = HomeTarget.Ticket
         choosing = false
     }
@@ -229,7 +255,12 @@ internal fun HomeScreen(
     )) {
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val bounds = remember(width, height) { homePreviewBounds(width, height) }
+        val bounds = remember(width, height, shortcuts.isEmpty()) {
+            val frame = homePreviewBounds(width, height)
+            // Without station shortcuts the broadcast tile takes over their full row.
+            if (shortcuts.isEmpty()) frame.copy(bottom = frame.bottom + StationRowHeight.value * width / 1280f)
+            else frame
+        }
         DisposableEffect(bounds, preview) {
             if (preview) motion.value(bounds)
             onDispose { if (preview) motion.value(null) }
@@ -272,7 +303,7 @@ internal fun HomeScreen(
                                     0 -> if (choosing && !open) {
                                         MoodGrid(mood, ::chooseMood)
                                     } else DiscoveryDeck(
-                                        ticket, revealed, mood, now, targetModifier,
+                                        ticket, revealed, mood, now, targetModifier, images,
                                         onOpinion = if (ticket is HomeCard.Title && onOpinion != null) {
                                             { onOpinion(ticket.item) }
                                         } else null,
@@ -282,7 +313,7 @@ internal fun HomeScreen(
                                                 revealed && ticket is HomeCard.Title -> onDetails(ticket.item)
                                                 revealed && ticket is HomeCard.Resume -> onResume(ticket.progress)
                                                 else -> {
-                                                    revealed = true
+                                                    revealedKey = ticket.key
                                                     if (ticket is HomeCard.Title && ticket.runtime() == null &&
                                                         ticket.key !in runtimes && loadTicketRuntime != null
                                                     ) request = ticket
@@ -294,14 +325,14 @@ internal fun HomeScreen(
                                             if (choices.size <= 1) enter(0)
                                             else {
                                                 request = null
-                                                turn++
-                                                revealed = false
+                                                turn = ticketIndex + 1
+                                                revealedKey = null
                                                 requesters.getValue(HomeTarget.Ticket).requestFocus()
                                             }
                                         },
                                     )
                                     1 -> GuideDeck(
-                                        channels, sourcesByStreamId, guideFor, now, target, canWatch, visible && !open,
+                                        channels.firstOrNull(), shortcuts, images, guideFor, now, target, canWatch, visible && !open,
                                         startup, targetModifier, onPlayChannel,
                                     ) { onSectionSelected(AppSection.Live) }
                                     2 -> navigation.columns[2].forEachIndexed { y, cells ->
@@ -314,7 +345,7 @@ internal fun HomeScreen(
                                                 HomePoster(
                                                     card ?: HomeCard.More(AppSection.Movies),
                                                     targetModifier(cell).weight(1f).fillMaxHeight(),
-                                                    cells.size == 1,
+                                                    cells.size == 1, images = images,
                                                     fullHeight = navigation.columns[2].size == 1,
                                                     pivot = when {
                                                         y != navigation.columns[2].lastIndex -> TransformOrigin.Center
@@ -332,7 +363,7 @@ internal fun HomeScreen(
                     HomeSections(
                         column, open, visible && !choosing, startup == null && !premiereOpen,
                         travel, discoverShelves, cinemaShelves,
-                        discover, cinema, channels, guideFor, now, ::close,
+                        discover, cinema, channels, guideFor, now, images, ::close,
                         if (directory.choices.isEmpty()) null else ({ browsing = true }),
                     ) { shelf, card ->
                         when (card) {
@@ -429,6 +460,7 @@ private fun HomeSections(
     channels: List<LiveChannel>,
     guideFor: (Int) -> LiveProgrammeGuide?,
     now: Long,
+    images: HomeImages,
     onBack: () -> Unit,
     onCategories: (() -> Unit)?,
     onClick: (HomeShelf, HomeCard) -> Unit,
@@ -447,8 +479,8 @@ private fun HomeSections(
             .then(travel.layer(HomeLayer.Peek)),
     ) {
         GuidePeek(channels, guideFor, now, shown = side == 1)
-        if (side == 0 || discoverDepth > 0) ShelfPeek(discoverShelves, discover, side == 0, open)
-        if (side == 2 || cinemaDepth > 0) ShelfPeek(cinemaShelves, cinema, side == 2, open)
+        if (side == 0 || discoverDepth > 0) ShelfPeek(discoverShelves, discover, side == 0, open, images)
+        if (side == 2 || cinemaDepth > 0) ShelfPeek(cinemaShelves, cinema, side == 2, open, images)
     }
     fun panel(index: Int) = Modifier.fillMaxSize()
         .then(inactiveHomeLayer(!open || side != index))

@@ -76,6 +76,7 @@ internal fun ColumnScope.DiscoveryDeck(
     mood: Mood,
     now: Long,
     target: TargetModifier,
+    images: HomeImages,
     onTicket: () -> Unit,
     onOpinion: (() -> Unit)?,
     onChoose: () -> Unit,
@@ -114,7 +115,8 @@ internal fun ColumnScope.DiscoveryDeck(
     HomeButton(target(HomeTarget.Ticket).fillMaxWidth().weight(1f), onTicket, zoom = 1.052f, onLongClick = onOpinion) { drift ->
         Column(Modifier.fillMaxSize().background(TileBase)) {
             Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                val image = if (revealed) ticket?.image ?: mood.artwork else mood.artwork
+                val poster = if (revealed) ticket?.image?.trim() else null
+                val image = poster ?: mood.artwork
                 AsyncImage(image, null, Modifier.fillMaxSize().graphicsLayer {
                     val progress = cover.value
                     val extra = if (revealed) 1f - progress else 0f
@@ -126,7 +128,8 @@ internal fun ColumnScope.DiscoveryDeck(
                         val radius = 6.dp.toPx() * extra
                         renderEffect = if (radius > .1f) BlurEffect(radius, radius) else null
                     }
-                }, contentScale = ContentScale.Crop)
+                }, contentScale = ContentScale.Crop, placeholder = images.placeholder, error = images.placeholder,
+                    onError = { if (poster != null) images.reject(poster) })
                 Column(Modifier.fillMaxSize().background(TicketShade).padding(horizontal = 19.dp, vertical = 15.dp),
                     verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
