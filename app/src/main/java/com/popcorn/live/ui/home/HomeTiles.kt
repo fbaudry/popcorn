@@ -274,7 +274,7 @@ internal fun HomeMediaTile(
         item?.kind == MediaKind.Series -> "Votre série"
         else -> "Votre film"
     }
-    MediaTile(card.image, title, caption, format, drift,
+    MediaTile(card.image, title, caption, format, drift = drift,
         agreement = agreement, onFailure = images?.let { it::reject })
 }
 

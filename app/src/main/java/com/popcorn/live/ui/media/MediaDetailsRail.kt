@@ -143,7 +143,7 @@ internal fun DetailCover(
         }.cinemaTileFocus(active, inset = 0.dp, zoom = 1.061f).clipToBounds()
             .background(Brush.horizontalGradient(listOf(Color(0xFF2C394C), Color(0xFF151B29)))),
     ) {
-        MediaTile(imageUrl, title, subtitle.orEmpty(), TileFormat.Shelf, drift)
+        MediaTile(imageUrl, title, subtitle.orEmpty(), TileFormat.Shelf, drift = drift)
         if (badge != null) {
             Text(badge, Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color(0xC9080B13))
                 .padding(horizontal = 8.dp, vertical = 3.dp), color = TextPrimary, fontSize = 15.sp,

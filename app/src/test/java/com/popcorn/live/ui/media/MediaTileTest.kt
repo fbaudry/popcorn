@@ -70,11 +70,10 @@ class MediaTileTest {
                 PopcornTheme {
                     density = LocalDensity.current.density
                     Box(Modifier.fillMaxSize()) {
-                        Box(Modifier.requiredSize(280.dp, 127.dp)) {
-                            MediaTile(current.value, "Le phare", "Thriller · 2025", TileFormat.Gallery, drift,
-                                agreement = if (selected.value) "Votre film" else null,
-                                onFailure = { errors.add(it) })
-                        }
+                        MediaTile(current.value, "Le phare", "Thriller · 2025", TileFormat.Gallery,
+                            modifier = Modifier.requiredSize(280.dp, 127.dp), drift = drift,
+                            agreement = if (selected.value) "Votre film" else null,
+                            onFailure = { errors.add(it) })
                     }
                 }
             }

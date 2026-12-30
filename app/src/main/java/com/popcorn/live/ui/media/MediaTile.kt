@@ -74,6 +74,7 @@ internal fun MediaTile(
     title: String,
     caption: String,
     format: TileFormat,
+    modifier: Modifier = Modifier,
     drift: State<Float>? = null,
     labelMotion: Modifier = Modifier,
     titleColor: Color = TextPrimary,
@@ -124,7 +125,7 @@ internal fun MediaTile(
     }
 
     Layout(
-        modifier = Modifier.fillMaxSize().then(resolver).clipToBounds()
+        modifier = modifier.fillMaxSize().then(resolver).clipToBounds()
             .background(if (aspect == 0f) emptyBacking else backings[tone]),
         content = {
             Box {
