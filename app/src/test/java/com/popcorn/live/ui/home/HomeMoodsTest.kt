@@ -4,6 +4,8 @@ import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.ui.navigation.AppSection
 import com.popcorn.live.ui.onboarding.CategoryNames
+import com.popcorn.live.ui.onboarding.Premiere
+import com.popcorn.live.ui.onboarding.withPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +18,21 @@ class HomeMoodsTest {
 
     private fun HomeMedia.discover(pair: Pair<Mood, Mood>?, categories: CategoryNames = emptyMap()) =
         homeShelves(true, this, emptyList(), Mood.Any, pair, moods = HomeMoods(mixed, categories))
+
+    @Test
+    fun changingDirectoryReplacesTheMoodIndexEvenWhenTheTitleOrderIsUnchanged() {
+        val movie = title(1)
+        val media = HomeMedia(listOf(movie))
+        val key = movie.item.kind to movie.item.categoryId
+        for (profile in listOf(null, Premiere())) {
+            val (before, comedy) = media.withPreferences(profile, mapOf(key to "Comédie"))
+            val (after, thriller) = media.withPreferences(profile, mapOf(key to "Thriller"))
+            assertEquals(before.movies, after.movies)
+            assertTrue(comedy.matches(before.movies.single(), Mood.Laugh))
+            assertTrue(thriller.matches(after.movies.single(), Mood.Thrill))
+            assertFalse(thriller.matches(after.movies.single(), Mood.Laugh))
+        }
+    }
 
     @Test
     fun allSixteenPairsUseCategoryCluesWhenNoMovieHasAGenre() {

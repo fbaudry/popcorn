@@ -68,9 +68,7 @@ import com.popcorn.live.ui.startup.StartupTransition
 import com.popcorn.live.ui.theme.TextPrimary
 import com.popcorn.live.ui.theme.TextSecondary
 import com.popcorn.live.user.PlaybackProgress
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun HomeScreen(
@@ -100,6 +98,7 @@ internal fun HomeScreen(
     onBrowseShelf: (HomeShelf, AppSection) -> Unit = { _, section -> onSectionSelected(section) },
     onPreviewBounds: (Rect?) -> Unit = {},
     loadTicketRuntime: (suspend (MediaItem) -> Long?)? = null,
+    moods: HomeMoods = remember(media.mixed) { HomeMoods(media.mixed) },
 ) {
     val page = LocalCatalogPage.current
     val profile = LocalCatalogProfile.current
@@ -135,10 +134,6 @@ internal fun HomeScreen(
     }
     val timed = remember(media, runtimes, previous) { media.withTicketRuntimes(runtimes, previous) }
     val directory = LocalCategoryDirectory.current
-    var moods by remember(media.mixed, directory) { mutableStateOf(HomeMoods(emptyList())) }
-    LaunchedEffect(media.mixed, directory) {
-        moods = withContext(Dispatchers.Default) { HomeMoods(media.mixed, directory.names) }
-    }
     val illustrated = remember(timed.mixed) { timed.mixed.illustrated() }
     val choices = remember(timed, previous, mood, rejected, mysteryEnabled, moods) {
         if (!mysteryEnabled) return@remember emptyList<HomeCard>()

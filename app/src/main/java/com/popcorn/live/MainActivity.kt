@@ -345,7 +345,7 @@ private fun PopcornAppContent(
     val categories = directory.names
     val categoryRows = rememberCategoryShelves(mediaCatalogRepository, directory, viewer)
     val categoryVisits = remember(mediaCatalogRepository, premiere) { CategoryVisits() }
-    val homeMedia = rememberPersonalMedia(sample, viewer, categories)
+    val (homeMedia, homeMoods) = rememberPersonalMedia(sample, viewer, categories)
     val homeWindow = remember { mutableStateOf<Rect?>(null) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
     val sportsPosters by liveViewModel.sportsPosters.collectAsStateWithLifecycle()
@@ -837,6 +837,7 @@ private fun PopcornAppContent(
                                 startup = startup,
                                 resumes = resumes,
                                 media = homeMedia,
+                                moods = homeMoods,
                                 premiereOpen = premiere.flow != null,
                                 mysteryEnabled = viewer?.mysteryEnabled ?: false,
                                 onOpinion = if (viewer == null) null else { item -> opinion = item },

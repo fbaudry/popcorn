@@ -3,7 +3,7 @@
 Le focus initial est sur le direct. Gauche et droite changent de colonne. Haut rejoint le titre cliquable, puis la recherche, les paramètres et le profil. Bas au bord de chaque colonne ouvre les rangées correspondantes ou le guide TV. Retour ferme le sélecteur d’envie ou les rangées avant de lancer la première chaîne disponible.
 
 - **À découvrir** propose une à quatre affiches issues de ses propres rangées. OK ouvre la fiche du film ou de la série. Maintenir OK permet de donner un avis. Les nouveaux profils démarrent avec les affiches. Les anciens conservent leur billet. Le choix se modifie dans **Paramètres → Mon univers → Ton accueil**.
-- **Séance mystère** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. Maintenir OK explique le choix et permet de donner un avis. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions. Dans « À deux », chacun choisit une envie. Le classement privilégie les titres correspondant aux deux envies, puis à l’une d’elles. Sans genre correspondant, les propositions restent accessibles.
+- **Séance mystère** masque le titre et son affiche. OK le révèle, puis ouvre la fiche. Maintenir OK explique le choix et permet de donner un avis. « Mon envie » sélectionne un genre et « Autre idée » avance dans les suggestions.
 - **Guide TV** privilégie la première épingle à la sortie de [Première séance](premiere-seance.md). Ensuite viennent la dernière chaîne regardée, les épingles et les chaînes du pays choisi. Les chaînes récentes et le catalogue complètent la sélection. Jusqu’à quatre stations distinctes apparaissent. La prévisualisation muette réutilise le lecteur du direct quand les aperçus sont activés. Le décor local reste disponible en cas d’échec.
 - **Ciné & séries** alterne une à quatre affiches, selon les titres disponibles. Les rangées réunissent reprises, sélections et favoris du profil, avec un accès aux deux catalogues même à vide. Une rangée propose au plus huit choix avant « Tout voir ». Le retour de fiche préserve la sélection.
 
@@ -16,6 +16,17 @@ Le casting et les suggestions partagent une sélection de 80 films et 80 séries
 La lecture se fait en arrière-plan sur les index du compte actif. Pour chaque format, Popcorn examine jusqu’à 16 groupes de 8 positions, complète par des rubriques de la langue choisie et consulte aussi l’index de langue des films. Il répartit les places entre les rubriques à priorité égale. Le profil actif et la révision du catalogue déterminent les lectures. Un changement de focus ne relit pas la base. Si les index sont indisponibles, l’aperçu ordinaire reste utilisable.
 
 Les sélections sont partielles. Une langue rare sans signal de rubrique peut échapper aux groupes de positions. La sélection ne change ni l’ordre du catalogue complet ni celui de la recherche.
+
+## À deux
+
+Depuis **À découvrir**, descendre sur **À deux**, puis appuyer sur **OK**. Chacun choisit une envie. Une fois la seconde validée, le premier résultat prend le focus. **←** permet de refaire le choix. **Tout voir** conserve la sélection et son ordre.
+
+- Si des films répondent aux deux envies, la rangée se limite à ces films et le premier porte le badge **Votre film**.
+- Si les deux envies ont des résultats distincts, **Une idée chacun** alterne les propositions en commençant par la première envie. **Une envie sur deux** indique qu’une seule des deux a donné des résultats.
+- Sans correspondance, la rangée reste accessible sans badge. Popcorn distingue l’absence d’indices et les titres correspondant à d’autres envies.
+- S’il n’y a aucun film dans la sélection du profil, le même parcours propose des séries.
+
+Popcorn utilise le genre du titre. S’il est absent, une rubrique précise comme « Films | Comédies » peut servir d’indice. Un nom de plateforme ou une rubrique trop large ne suffit pas. Le billet et les rangées par envie utilisent les mêmes indices. Deux rangées thématiques voisines présentent des premières affiches différentes quand le choix le permet.
 
 ## Rubriques du catalogue
 

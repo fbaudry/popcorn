@@ -10,6 +10,7 @@ import com.popcorn.live.catalog.MediaKind
 import com.popcorn.live.sports.SportsPoster
 import com.popcorn.live.ui.home.HomeCard
 import com.popcorn.live.ui.home.HomeMedia
+import com.popcorn.live.ui.home.HomeMoods
 import com.popcorn.live.ui.home.homeStations
 import com.popcorn.live.ui.live.LiveUiState
 import kotlinx.coroutines.Dispatchers
@@ -28,11 +29,18 @@ internal fun HomeMedia.forViewer(draft: Premiere, categories: CategoryNames): Ho
     )
 }
 
+// Publish the order and its mood index together. A partial update could briefly show an
+// unfiltered duo and move focus before the matching titles arrive.
+internal fun HomeMedia.withPreferences(choice: Premiere?, categories: CategoryNames): Pair<HomeMedia, HomeMoods> {
+    val ranked = if (choice == null) this else forViewer(choice, categories)
+    return ranked to HomeMoods(ranked.mixed, categories)
+}
+
 @Composable
-internal fun rememberPersonalMedia(media: HomeMedia, choice: Premiere?, categories: CategoryNames): HomeMedia {
-    if (choice == null) return media
-    return produceState(HomeMedia(favorites = media.favorites), media, choice, categories) {
-        value = withContext(Dispatchers.Default) { media.forViewer(choice, categories) }
+internal fun rememberPersonalMedia(media: HomeMedia, choice: Premiere?, categories: CategoryNames): Pair<HomeMedia, HomeMoods> {
+    val initial = remember { HomeMedia(favorites = media.favorites) to HomeMoods(emptyList()) }
+    return produceState(initial, media, choice, categories) {
+        value = withContext(Dispatchers.Default) { media.withPreferences(choice, categories) }
     }.value
 }
 

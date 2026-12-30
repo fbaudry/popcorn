@@ -71,6 +71,12 @@ movie rows and 208 series rows, then up to 80 cards per format, without plots.
 A revision check discards stale results. Ranking uses the profile language and
 keeps unknown editions eligible. The paged catalog and search retain their order.
 
+The ranked cards and the [À deux](home-mosaic.md#à-deux) mood index are
+published together from a background dispatcher. Each distinct genre or fallback
+category is classified once per sample. Category keys include the format. Choosing
+a pair filters this in-memory order without new database or network requests.
+Only joint matches earn a badge. Otherwise, separate matches alternate.
+
 The collection expands from its measured source in 613 ms and folds back in
 467 ms. The grid masks the flash wherever the background is already opaque.
 The first 40 titles can be read from a bounded alphabetical index range while
