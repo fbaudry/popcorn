@@ -10,6 +10,33 @@ import org.junit.Test
 
 class PremiereRankingTest {
     @Test
+    fun returningFromDetailsKeepsTheDeckUntilRotationWithoutDelayingVotes() {
+        val first = movie(1, "Estuaire", genre = "Romance")
+        val opened = movie(2, "Les lunes", genre = "Science Fiction", kind = MediaKind.Series)
+        val similar = movie(3, "Les anneaux", genre = "Sci-fi")
+        val items = listOf(first, opened, similar)
+        val session = PremiereSession(null) {}
+        session.save(Premiere(surprise = 0, completed = true))
+        val visit = HomeRankingHistory(session)
+        fun order() = rankPremiere(items, checkNotNull(visit.viewer))
+        val before = order()
+        assertEquals(opened, before[1])
+        session.visited(opened)
+        val learned = checkNotNull(session.selection)
+        assertEquals(listOf(opened.premiereId()), learned.history)
+        assertEquals(similar, rankPremiere(items, learned).first())
+        assertEquals(before, order())
+        assertEquals(learned, HomeRankingHistory(session).viewer)
+        session.save(learned.copy(ratings = mapOf(first.premiereId() to "no")))
+        assertFalse(first in order())
+        assertEquals(opened, order().first())
+        visit.rotate()
+        assertEquals(similar, order().first())
+        session.save(learned.copy(learning = false, history = emptyList()))
+        assertEquals(before, order())
+    }
+
+    @Test
     fun excludesHiddenGenresAndTitlesAcrossEditionsButKeepsRatingsEditableInCasting() {
         val no = movie(1, "|VFF| La nuit (2024)")
         val otherEdition = movie(2, "|VFQ| La nuit (2024)")

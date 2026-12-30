@@ -99,6 +99,7 @@ internal fun HomeScreen(
     onPreviewBounds: (Rect?) -> Unit = {},
     loadTicketRuntime: (suspend (MediaItem) -> Long?)? = null,
     moods: HomeMoods = remember(media.mixed) { HomeMoods(media.mixed) },
+    onRotate: () -> Unit = {},
 ) {
     val page = LocalCatalogPage.current
     val profile = LocalCatalogProfile.current
@@ -203,6 +204,7 @@ internal fun HomeScreen(
         open = false
         if (column.intValue == 2) categoryVisits.leave()
         rotations++
+        onRotate()
     }
     fun move(dx: Int, dy: Int): Boolean {
         if (choosing || open) return false

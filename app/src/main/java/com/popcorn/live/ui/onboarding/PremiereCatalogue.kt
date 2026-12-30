@@ -2,8 +2,10 @@ package com.popcorn.live.ui.onboarding
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.popcorn.live.catalog.LiveChannel
 import com.popcorn.live.catalog.MediaItem
 import com.popcorn.live.catalog.MediaKind
@@ -18,6 +20,22 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal typealias CategoryNames = Map<Pair<MediaKind, String>, String>
+
+/** A visit records details immediately, but the new affinities belong to the next deck.
+ * Only passive history is held back. Explicit votes, exclusions and settings stay live. */
+internal class HomeRankingHistory(private val session: PremiereSession) {
+    private var history by mutableStateOf(session.selection?.history.orEmpty())
+
+    val viewer: Premiere?
+        get() {
+            val current = session.selection ?: return null
+            return if (!current.learning || current.history == history) current else current.copy(history = history)
+        }
+
+    fun rotate() {
+        history = session.selection?.history.orEmpty()
+    }
+}
 
 internal fun HomeMedia.forViewer(draft: Premiere, categories: CategoryNames): HomeMedia {
     val ranked = rankPremiere(mixed.map { it.item }, draft, categories = categories).map { HomeCard.Title(it) }

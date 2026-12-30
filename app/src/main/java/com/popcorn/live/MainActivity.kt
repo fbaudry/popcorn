@@ -109,6 +109,7 @@ import com.popcorn.live.ui.player.PlaybackViewModel
 import com.popcorn.live.ui.player.PlayerScreen
 import com.popcorn.live.ui.onboarding.PremiereScreen
 import com.popcorn.live.ui.onboarding.PremiereFeedback
+import com.popcorn.live.ui.onboarding.HomeRankingHistory
 import com.popcorn.live.ui.onboarding.PremiereSession
 import com.popcorn.live.ui.onboarding.discoveryLanguage
 import com.popcorn.live.ui.onboarding.premiereSport
@@ -343,9 +344,11 @@ private fun PopcornAppContent(
     val sample by homeContent.collectAsStateWithLifecycle(initialValue = HomeMedia())
     val directory = rememberCategoryDirectory(mediaCatalogRepository)
     val categories = directory.names
-    val categoryRows = rememberCategoryShelves(mediaCatalogRepository, directory, viewer)
+    val homeHistory = remember(premiere, homeVisit, viewer?.learning) { HomeRankingHistory(premiere) }
+    val rankingViewer = homeHistory.viewer
+    val categoryRows = rememberCategoryShelves(mediaCatalogRepository, directory, rankingViewer)
     val categoryVisits = remember(mediaCatalogRepository, premiere) { CategoryVisits() }
-    val (homeMedia, homeMoods) = rememberPersonalMedia(sample, viewer, categories)
+    val (homeMedia, homeMoods) = rememberPersonalMedia(sample, rankingViewer, categories)
     val homeWindow = remember { mutableStateOf<Rect?>(null) }
     val programmeGuides by liveViewModel.programmeGuides.collectAsStateWithLifecycle()
     val sportsPosters by liveViewModel.sportsPosters.collectAsStateWithLifecycle()
@@ -843,6 +846,7 @@ private fun PopcornAppContent(
                                 onOpinion = if (viewer == null) null else { item -> opinion = item },
                                 loadTicketRuntime = mediaCatalogRepository::ticketRuntime,
                                 visit = homeVisit,
+                                onRotate = homeHistory::rotate,
                                 categories = categoryRows,
                                 categoryVisits = categoryVisits,
                                 videoReady = homePreview != null && readyPreview?.request == homePreview,

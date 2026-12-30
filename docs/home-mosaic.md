@@ -25,6 +25,8 @@ Le casting et les suggestions partagent une sélection de 80 films et 80 séries
 
 La lecture se fait en arrière-plan sur les index du compte actif. Pour chaque format, Popcorn examine jusqu’à 16 groupes de 8 positions, complète par des rubriques de la langue choisie et consulte aussi l’index de langue des films. Il répartit les places entre les rubriques à priorité égale. Le profil actif et la révision du catalogue déterminent les lectures. Un changement de focus ne relit pas la base. Si les index sont indisponibles, l’aperçu ordinaire reste utilisable.
 
+Si l’apprentissage est actif, ouvrir une fiche enregistre la consultation immédiatement. Pour retrouver la même affiche avec **Retour**, les consultations récentes influencent le classement au prochain renouvellement de l’accueil, notamment en remontant des rangées. Un avis explicite ou un genre masqué s’applique sans attendre. Une image en échec ou un titre retiré du catalogue peut toujours entraîner un remplacement.
+
 Les sélections sont partielles. Une langue rare sans signal de rubrique peut échapper aux groupes de positions. La sélection ne change ni l’ordre du catalogue complet ni celui de la recherche.
 
 ## À deux

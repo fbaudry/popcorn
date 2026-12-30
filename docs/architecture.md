@@ -169,6 +169,11 @@ their accessible titles. Four reusable gradients are selected by title
 without bitmap readback. The parent owns focus, zoom, clicks and progress.
 See [artwork framing](home-mosaic.md#cadrage-des-affiches).
 
+`HomeRankingHistory` holds the existing list of up to twelve consulted IDs
+for one home visit per profile. Closing the shelves refreshes that list.
+Changing session, visit or learning mode creates a new snapshot. Media
+and category ranking share it. `PremiereSession` persists visits as before.
+
 The initial Live tiles, recent playback and the first VOD posters are preloaded
 into the same Coil disk cache used by the screens. The warmup then fetches catalog
 artwork one request at a time, with up to 144 VOD posters per catalog during backfill,
