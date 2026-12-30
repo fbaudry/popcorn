@@ -190,6 +190,12 @@ internal class RoomMediaCatalogStore(
 
     override suspend fun cachedSeriesPreview(limit: Int) = cachedPreview(MediaKind.Series, limit)
 
+    override suspend fun sampledCards(
+        kind: MediaKind,
+        language: String?,
+        select: (List<MediaItem>, Map<String, List<String>>) -> List<Int>,
+    ): List<MediaItem>? = database.discoveryCards(kind, language, select)
+
     private suspend fun cachedPreview(kind: MediaKind, limit: Int) =
         database.previews(kind, emptyList(), limit.coerceIn(0, MAX_PREVIEW_COUNT))[0].orEmpty()
 

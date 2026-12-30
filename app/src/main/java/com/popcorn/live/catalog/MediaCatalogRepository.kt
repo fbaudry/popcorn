@@ -31,6 +31,13 @@ interface MediaCatalogStore {
 
     suspend fun cachedSeriesPreview(limit: Int): List<MediaItem> = emptyList()
 
+    // A missing index falls back to the ordinary preview. The selector only sees lightweight rows.
+    suspend fun sampledCards(
+        kind: MediaKind,
+        language: String?,
+        select: (List<MediaItem>, Map<String, List<String>>) -> List<Int>,
+    ): List<MediaItem>? = null
+
     fun categoryRevision(kind: MediaKind): Flow<Long> =
         metadata(kind).map { it.lastSuccessfulRefreshAt ?: 0L }.distinctUntilChanged()
 
@@ -165,6 +172,12 @@ class MediaCatalogRepository(
             MediaKind.Series -> store.cachedSeriesPreview(limit)
         }
     }
+
+    internal suspend fun sampledCards(
+        kind: MediaKind,
+        language: String?,
+        select: (List<MediaItem>, Map<String, List<String>>) -> List<Int>,
+    ): List<MediaItem>? = readPreviewOr(null) { store.sampledCards(kind, language, select) }
 
     private suspend inline fun <T> readPreviewOr(fallback: T, read: () -> T): T = try {
         read()
