@@ -40,7 +40,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -93,6 +92,7 @@ internal fun HomeScreen(
     categories: List<HomeShelf> = emptyList(),
     categoryVisits: CategoryVisits = remember { CategoryVisits() },
     premiereOpen: Boolean = false,
+    mysteryEnabled: Boolean = true,
     onOpinion: ((MediaItem) -> Unit)? = null,
     onShelfSearch: ((HomeShelf) -> Unit)? = null,
     onBrowseShelf: (HomeShelf, AppSection) -> Unit = { _, section -> onSectionSelected(section) },
@@ -105,11 +105,11 @@ internal fun HomeScreen(
     val previous = remember(channels, resumes, featured, sourcesByStreamId) {
         homeCards(channels.firstOrNull(), channels, resumes.orEmpty(), featured, sourcesByStreamId)
     }
-    var mood by rememberSaveable { mutableStateOf(Mood.Any) }
+    var mood by rememberSaveable(mysteryEnabled) { mutableStateOf(Mood.Any) }
     var first by rememberSaveable { mutableStateOf<Mood?>(null) }
     var second by rememberSaveable { mutableStateOf<Mood?>(null) }
     var choosing by remember { mutableStateOf(false) }
-    var turn by rememberSaveable { mutableIntStateOf(0) }
+    var turn by rememberSaveable(mysteryEnabled) { mutableIntStateOf(0) }
     var rotations by rememberSaveable { mutableIntStateOf(0) }
     val profileId = profile?.profile?.id
     val context = LocalContext.current
@@ -133,13 +133,14 @@ internal fun HomeScreen(
     }
     val timed = remember(media, runtimes, previous) { media.withTicketRuntimes(runtimes, previous) }
     val illustrated = remember(timed.mixed) { timed.mixed.illustrated() }
-    val choices = remember(timed, previous, mood, rejected) {
+    val choices = remember(timed, previous, mood, rejected, mysteryEnabled) {
+        if (!mysteryEnabled) return@remember emptyList<HomeCard>()
         if (mood == Mood.Short) timed.underMinutes(MediaKind.Series, 30, previous)
             .filter { images.available(it.image) != null }
         else illustrated.filterNot { it.image?.trim() in rejected }.suggestions(mood)
     }
     // Keep an already revealed ticket when an earlier image fails. A replacement stays hidden.
-    var revealedKey by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
+    var revealedKey by rememberSaveable(profileId, mysteryEnabled) { mutableStateOf<String?>(null) }
     val ticketIndex = remember(choices, turn, revealedKey) {
         val index = revealedKey?.let { key -> choices.indexOfFirst { it.key == key } } ?: -1
         if (index >= 0) index else turn % choices.size.coerceAtLeast(1)
@@ -149,8 +150,16 @@ internal fun HomeScreen(
     val picks = remember(illustrated, visit, rotations, ticket?.key, rejected) {
         illustrated.mosaic(visit + rotations, ticket, rejected)
     }
-    val navigation = remember(shortcuts.size, picks.size, profile != null) {
-        HomeNavigation(shortcuts.size, picks.size, profile != null)
+    val discoverShelves = remember(timed, previous, mood, first, second) {
+        homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } })
+    }
+    val discovery = remember(mysteryEnabled, discoverShelves, picks, visit, rotations, rejected) {
+        if (mysteryEnabled) null else discoveryPosters(discoverShelves, picks, visit + rotations) {
+            images.available(it) != null
+        }.take(posterCount(visit + rotations + 1))
+    }
+    val navigation = remember(shortcuts.size, picks.size, profile != null, discovery?.size) {
+        HomeNavigation(shortcuts.size, picks.size, profile != null, discovery?.size)
     }
     val target = rememberSaveable { mutableStateOf(HomeTarget.Broadcast) }
     val pendingTarget = remember { mutableStateOf<HomeTarget?>(null) }
@@ -158,9 +167,6 @@ internal fun HomeScreen(
     var open by rememberSaveable { mutableStateOf(false) }
     val discover = rememberSaveable(saver = HomePlaces.Saver) { HomePlaces() }
     val cinema = rememberSaveable(saver = HomePlaces.Saver) { HomePlaces() }
-    val discoverShelves = remember(timed, previous, mood, first, second) {
-        homeShelves(true, timed, previous, mood, first?.let { a -> second?.let { b -> a to b } })
-    }
     val directory = LocalCategoryDirectory.current
     var browsing by remember { mutableStateOf(false) }
     val rows = categoryVisits.rows(categories)
@@ -295,12 +301,20 @@ internal fun HomeScreen(
                             Column(
                                 Modifier.weight(if (index == 1) 35.6f else 30f).fillMaxHeight(),
                                 verticalArrangement = Arrangement.spacedBy(
-                                    if (index == 1) 0.dp else if (index == 2 && picks.size == 3) 17.41.dp else HomeGap,
+                                    when (index) {
+                                        0 -> posterGap(discovery?.size ?: 0)
+                                        1 -> 0.dp
+                                        else -> posterGap(picks.size)
+                                    },
                                 ),
                             ) {
                                 HomeHeading(id, targetModifier(id), target, column) { enter(index) }
                                 when (index) {
-                                    0 -> if (choosing && !open) {
+                                    0 -> if (discovery != null) {
+                                        PosterDeck(discovery, navigation.columns[0], targetModifier, images, onDetails, onOpinion) {
+                                            enter(0)
+                                        }
+                                    } else if (choosing && !open) {
                                         MoodGrid(mood, ::chooseMood)
                                     } else DiscoveryDeck(
                                         ticket, revealed, mood, now, targetModifier, images,
@@ -335,27 +349,7 @@ internal fun HomeScreen(
                                         channels.firstOrNull(), shortcuts, images, guideFor, now, target, canWatch, visible && !open,
                                         startup, targetModifier, onPlayChannel,
                                     ) { onSectionSelected(AppSection.Live) }
-                                    2 -> navigation.columns[2].forEachIndexed { y, cells ->
-                                        Row(
-                                            Modifier.fillMaxWidth().weight(if (picks.size == 3 && y == 0) 1.28f else 1f),
-                                            horizontalArrangement = Arrangement.spacedBy(if (picks.size == 3) 17.41.dp else HomeGap),
-                                        ) {
-                                            cells.forEachIndexed { x, cell ->
-                                                val card = picks.getOrNull(posters.indexOf(cell))
-                                                HomePoster(
-                                                    card ?: HomeCard.More(AppSection.Movies),
-                                                    targetModifier(cell).weight(1f).fillMaxHeight(),
-                                                    cells.size == 1, images = images,
-                                                    fullHeight = navigation.columns[2].size == 1,
-                                                    pivot = when {
-                                                        y != navigation.columns[2].lastIndex -> TransformOrigin.Center
-                                                        picks.size == 3 -> TransformOrigin(x.toFloat(), 1f)
-                                                        else -> BottomCenter
-                                                    },
-                                                ) { if (card != null) onDetails(card.item) else enter(2) }
-                                            }
-                                        }
-                                    }
+                                    2 -> PosterDeck(picks, navigation.columns[2], targetModifier, images, onDetails) { enter(2) }
                                 }
                             }
                         }

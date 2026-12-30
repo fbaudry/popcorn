@@ -6,22 +6,28 @@ internal enum class HomeTarget(val column: Int = 1) {
     Ticket(0), Mood(0), Shuffle(0),
     Broadcast, First, Second, Third, Fourth,
     Film(2), Film2(2), Film3(2), Film4(2),
+    Discovery1(0), Discovery2(0), Discovery3(0), Discovery4(0),
 }
 
 internal val stations = listOf(HomeTarget.First, HomeTarget.Second, HomeTarget.Third, HomeTarget.Fourth)
 internal val posters = listOf(HomeTarget.Film, HomeTarget.Film2, HomeTarget.Film3, HomeTarget.Film4)
+internal val discoveryTargets = listOf(HomeTarget.Discovery1, HomeTarget.Discovery2, HomeTarget.Discovery3, HomeTarget.Discovery4)
 internal val headings = listOf(HomeTarget.Discover, HomeTarget.Guide, HomeTarget.Cinema)
 
-internal class HomeNavigation(stationCount: Int, posterCount: Int, profile: Boolean) {
+// An empty selection keeps one focusable shortcut to its shelves.
+private fun posterRows(targets: List<HomeTarget>, count: Int) = when (count) {
+    4 -> targets.chunked(2)
+    3 -> listOf(targets.take(1), targets.drop(1).take(2))
+    else -> targets.take(count.coerceAtLeast(1)).chunked(1)
+}
+
+internal class HomeNavigation(stationCount: Int, posterCount: Int, profile: Boolean, discoveryCount: Int? = null) {
     val tools = listOfNotNull(HomeTarget.Search, HomeTarget.Settings, HomeTarget.Profile.takeIf { profile })
     val columns = listOf(
-        listOf(listOf(HomeTarget.Ticket), listOf(HomeTarget.Mood, HomeTarget.Shuffle)),
+        if (discoveryCount == null) listOf(listOf(HomeTarget.Ticket), listOf(HomeTarget.Mood, HomeTarget.Shuffle))
+        else posterRows(discoveryTargets, discoveryCount),
         listOfNotNull(listOf(HomeTarget.Broadcast), stations.take(stationCount).takeIf { it.isNotEmpty() }),
-        when (posterCount) {
-            4 -> posters.chunked(2)
-            3 -> listOf(posters.take(1), posters.drop(1).take(2))
-            else -> posters.take(posterCount.coerceAtLeast(1)).chunked(1)
-        },
+        posterRows(posters, posterCount),
     )
 
     fun resolve(target: HomeTarget): HomeTarget {

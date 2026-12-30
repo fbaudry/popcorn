@@ -200,6 +200,7 @@ internal fun HomePoster(
     paired: Boolean = false,
     fullHeight: Boolean = false,
     images: HomeImages? = null,
+    onLongClick: (() -> Unit)? = null,
     pivot: TransformOrigin = TransformOrigin.Center,
     onClick: () -> Unit,
 ) {
@@ -212,7 +213,7 @@ internal fun HomePoster(
         wide -> 1.052f
         else -> 1.071f
     }
-    HomeButton(modifier, onClick, zoom, pivot) { drift ->
+    HomeButton(modifier, onClick, zoom, pivot, onLongClick) { drift ->
         if (card is HomeCard.More && shelf != null && shelf.doorwayCards.isNotEmpty()) {
             Doorway(shelf, drift)
             return@HomeButton

@@ -309,4 +309,78 @@ class HomeRemoteTest {
             settle()
         }
     }
+
+    @Test
+    fun posterModeOpensDetailsAndDiscoveryShelvesWithoutRevealingATicket() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val mystery = mutableStateOf(false)
+        val movies = (1..12).map {
+            HomeCard.Title(MediaItem(it, MediaKind.Movies, "Titre $it", "1", "https://example.test/$it.jpg",
+                null, "Comédie", null, null, null, it))
+        }
+        val media = mutableStateOf(HomeMedia(movies))
+        val opened = mutableListOf<Int>()
+        val searches = mutableListOf<HomeShelf>()
+        val search = CatalogSearchAction(FocusRequester(), false, {}) {}
+        fun settle() = looper.idleFor(Duration.ofMillis(520))
+        fun press(key: Int, hold: Boolean = false) {
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+            if (hold) looper.idleFor(Duration.ofMillis(800))
+            activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+            settle()
+        }
+        try {
+            activity.setContent {
+                PopcornTheme {
+                    CompositionLocalProvider(LocalCatalogSearch provides search) {
+                        HomeScreen(
+                            startup = null, resumes = emptyList(), featured = null, channels = emptyList(),
+                            sourcesByStreamId = emptyMap(), guideFor = { null }, now = 0L,
+                            visible = true, media = media.value, visit = 0, videoReady = false,
+                            mysteryEnabled = mystery.value, onOpenGuide = {}, onSectionSelected = {},
+                            onOpenSettings = {}, onPlayChannel = {}, onResume = {},
+                            onDetails = { opened += it.id }, onShelfSearch = { searches += it },
+                            loadTicketRuntime = { check(mystery.value); 90 * MINUTE_MS },
+                        )
+                    }
+                }
+            }
+            controller.windowFocusChanged(true)
+            settle()
+            press(KEYCODE_DPAD_LEFT)
+            press(KEYCODE_DPAD_CENTER)
+            assertTrue(opened.single() in 3..12) // 1 and 2 are already visible in Cinema.
+            repeat(2) { press(KEYCODE_DPAD_DOWN) }
+            press(KEYCODE_DPAD_UP, hold = true)
+            assertTrue(searches.single().discover)
+            activity.onBackPressedDispatcher.onBackPressed()
+            settle()
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals(2, opened.size)
+
+            // Switching preferences must replace the poster focus with an actual ticket.
+            mystery.value = true
+            settle()
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals(2, opened.size)
+            press(KEYCODE_DPAD_CENTER)
+            assertEquals(1, opened.last())
+
+            // An empty discovery column stays reachable without inventing a title.
+            mystery.value = false
+            media.value = HomeMedia()
+            settle()
+            press(KEYCODE_DPAD_CENTER)
+            press(KEYCODE_DPAD_UP, hold = true)
+            assertEquals(2, searches.size)
+            assertTrue(searches.last().discover)
+        } finally {
+            controller.windowFocusChanged(false)
+            controller.pause().stop().destroy()
+            settle()
+        }
+    }
 }
