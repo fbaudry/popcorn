@@ -1,8 +1,8 @@
 {
   "name": "popcorn-webos",
-  "version": "0.2.0",
+  "version": "0.3.5",
   "private": true,
-  "description": "Popcorn Live TV for LG webOS",
+  "description": "Popcorn for LG webOS",
   "scripts": {
     "test": "node --test",
     "check": "node scripts/check.mjs",

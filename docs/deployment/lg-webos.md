@@ -1,21 +1,14 @@
-# Installer Popcorn Sur Une TV LG webOS
+# Installer Popcorn sur une TV LG webOS
 
-Ce guide concerne l'installation native sur TV LG webOS, sans Firestick. L'APK Android ne peut pas être installé sur webOS ; le port LG vit dans `webos/` et se package en IPK.
+[Télécharger Popcorn 0.3.5 pour LG (IPK)](https://github.com/fbaudry/popcorn/releases/download/webos-v0.3.5/Popcorn.ipk)
 
-La version webOS `0.2.0` est volontairement limitée à la TV en direct :
+Télécharge le fichier sur ton ordinateur. Configure le mode développeur en suivant les étapes 1 à 3, puis passe à l’étape 5. L’étape 4 sert uniquement à reconstruire le paquet depuis les sources.
 
-- configuration Xtream au premier lancement ;
-- catalogue à deux zones avec catégories à gauche et cartes des chaînes dans la
-  zone principale ;
-- actualisation automatique avec repli sur le dernier catalogue en cache ;
-- lecture HLS native en plein écran ;
-- navigation par flèches, OK, Retour et pointeur Magic Remote.
+La version webOS `0.3.5` conserve la connexion Xtream et l’accès au catalogue historique. Dans **Paramètres → Changer de compte**, la TV vérifie le nouvel abonnement avant de remplacer la connexion. Chaque compte retrouve ses profils, ses listes et ses reprises sur cette TV. La LG utilise son lecteur natif pour les chaînes HLS, les films et les épisodes. Les formats pris en charge dépendent du téléviseur.
 
-Le catalogue présente deux zones interactives : la liste des catégories et la
-grille. La grille contient les cartes des chaînes et peut aussi contenir
-`Afficher plus`. Aucun contrôle d'en-tête de recherche, d'actualisation ou de
-modification du compte n'est présent. Pour changer de compte, réinitialise
-l'application puis saisis les nouvelles valeurs de connexion.
+Le profil local Maison est actif par défaut. Dans les paramètres, on peut créer un profil, choisir la reprise automatique, retrouver Ma liste et actualiser le catalogue. Chaque profil garde ses propres favoris, derniers visionnages et positions de lecture. Aucune donnée de profil ne transite entre appareils.
+
+Le service local de Popcorn conserve une copie compressée de chaque rubrique par compte. L’application sait encore relire les anciens catalogues du navigateur. Si l’enregistrement échoue, la rubrique chargée reste disponible pour la session. Le message dans **Paramètres** indique si le cache a été mis à jour.
 
 La TV cible connue est une LG UK6300PLB, firmware `05.50.70`. L'interface reste donc compatible avec le navigateur webOS 4.x et utilise Flexbox.
 
@@ -75,7 +68,7 @@ ares-setup-device --list
 ares-device -i --device lg-tv
 ```
 
-La cible enregistrée `lg-tv` utilisait précédemment `192.168.86.31:9922`. Si l'adresse de la TV a changé, mets à jour cette cible avec `ares-setup-device`, puis répète le contrôle en lecture seule.
+Vérifie que la cible enregistrée correspond toujours au téléviseur voulu. Une ancienne adresse IP peut avoir été réattribuée. Si l’adresse a changé, identifie la TV avant d’actualiser la cible et répète le contrôle en lecture seule.
 
 ## 4. Valider Et Créer L'IPK
 
@@ -88,34 +81,25 @@ npm run check
 npm run package
 ```
 
-Les tests valident les URLs Xtream, la normalisation des données, le stockage, la navigation télécommande, les écrans et le contrat du service. Le contrôle de projet vérifie les fichiers requis, la syntaxe ES5, l'absence d'anciens modules multi-sections et la protection des identifiants.
+Les tests valident les URLs Xtream, la normalisation des données, le stockage, la navigation télécommande, les écrans et le contrat du service. Le contrôle de projet vérifie les fichiers requis, la syntaxe JavaScript, l’ordre des modules, les commandes du service et la cohérence des versions.
 
 Le script de packaging exécute de nouveau `npm run check`, puis construit une copie temporaire minimale de l'application avec `appinfo.json`, `package.json`, `index.html`, `css/`, `js/` et les assets publics. Il exclut explicitement `assets/generated`, `tests` et `scripts`, puis demande à `ares-package` d'empaqueter cette copie avec le service provenant de `services/xtream`.
 
-Il crée `webos/com.popcorn.live.webos_0.2.0_all.ipk`. Les IPK sont des artefacts locaux ignorés par Git.
+Il crée `webos/com.popcorn.live.webos_0.3.5_all.ipk`. Les IPK sont des artefacts locaux ignorés par Git.
 
-## 5. Effectuer La Première Installation Propre
+## 5. Installer en conservant les données
 
-Après validation et packaging, exécute exactement :
-
-```bash
-cd webos
-npm test
-npm run check
-npm run package
-POPCORN_RESET_APP=1 LG_WEBOS_DEVICE=lg-tv npm run install:lg
-```
-
-`POPCORN_RESET_APP=1` demande au script de désinstaller `com.popcorn.live.webos` avant la nouvelle installation. Cette désinstallation supprime les anciennes données locales webOS, notamment la configuration Xtream et le catalogue en cache. Le script installe ensuite le dernier IPK et lance Popcorn.
-
-Cette option est destructive et doit être réservée au reset initial ou à une réinitialisation explicitement voulue. Pour les installations de développement suivantes, conserve les données locales en omettant la variable :
+Depuis le dossier contenant le fichier téléchargé, vérifie l’identité de la LG puis installe Popcorn. Si tu as compilé le paquet, utilise son nom complet à la place de `Popcorn.ipk`.
 
 ```bash
-cd webos
-LG_WEBOS_DEVICE=lg-tv npm run install:lg
+ares-device --system-info --device lg-tv
+ares-install --device lg-tv --list
+ares-install --device lg-tv ./Popcorn.ipk
+ares-launch --device lg-tv com.popcorn.live.webos
+ares-launch --device lg-tv --running
 ```
 
-Au premier lancement après reset, l'écran de configuration demande l'URL Xtream, l'utilisateur et le mot de passe directement sur la TV.
+La désinstallation efface les données locales. Pour une mise à jour, conserve la configuration et les caches. Sur une première installation, saisis l’adresse du serveur Xtream et les identifiants directement sur la TV.
 
 ## 6. Test Manuel Sur La TV
 
@@ -123,11 +107,8 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
 
 1. Les champs de configuration et le clavier virtuel LG restent utilisables.
 2. Des valeurs invalides produisent une erreur en français sans afficher d'identifiants.
-3. Des identifiants valides ouvrent le catalogue TV en direct.
-4. Le catalogue contient deux zones interactives : la liste des catégories et
-   la grille. La grille contient les cartes des chaînes et peut aussi contenir
-   `Afficher plus`. Aucun contrôle d'en-tête de recherche, d'actualisation ou de
-   modification du compte n'est présent.
+3. Une connexion valide ouvre l’accueil. À la relance, le profil actif est conservé et la première action de l’accueil est ciblée.
+4. Dans TV, les catégories et la grille restent accessibles. Sur une chaîne avec guide, vérifier le programme en cours et le suivant après stabilisation du focus.
 5. Depuis une catégorie, Droite place le focus sur la première chaîne affichée.
 6. Depuis une catégorie vide, Droite conserve le focus sur cette catégorie. Si
    le fournisseur ne propose aucune catégorie vide, marque ce contrôle physique
@@ -137,8 +118,7 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
    sélectionnée.
 8. Depuis une chaîne d'une autre colonne, Gauche rejoint la chaîne voisine sur
    la même ligne.
-9. Depuis une chaîne de la première ligne, Haut conserve le focus sur cette
-   chaîne.
+9. Depuis la première ligne, Haut rejoint la barre de navigation. Bas retrouve la chaîne.
 10. Depuis une ligne suivante, Haut rejoint une chaîne de la ligne précédente.
 11. Depuis une chaîne qui possède une ligne suivante, Bas rejoint la chaîne la
     plus proche sur cette ligne sans entrer dans la liste des catégories.
@@ -168,12 +148,16 @@ Valide ces points avec la télécommande LG et le pointeur Magic Remote :
     puis replace le focus sur la même chaîne.
 25. Un échec de lecture annule le masquage, affiche un message sûr et laisse
     l’action Retour fonctionnelle.
-26. Une relance conserve la configuration, affiche le catalogue en cache et
-    déclenche automatiquement son actualisation.
-27. Pour changer de compte, un reset affiche de nouveau la configuration ; ce
-    test destructif ne doit être exécuté que lorsqu’une réinitialisation est
-    explicitement voulue.
-28. Aucun écran Films, Séries, Favoris, Reprendre ou Réglages n’est présent.
+26. Une relance conserve la configuration et affiche le catalogue en cache. Seules les rubriques périmées ou absentes se rechargent automatiquement. Dans les paramètres, vérifier aussi l’actualisation manuelle des trois rubriques.
+27. Sélectionner une catégorie puis `Afficher plus`. Ouvrir une chaîne de la page suivante, vérifier le son et l’image, l’ajouter aux favoris et revenir à la même carte. Vérifier aussi la rubrique Favoris.
+28. Rechercher un film, choisir une version sur sa fiche et lancer la lecture. Vérifier pause, avance de dix secondes et reprise. Retour rejoint la fiche puis le résultat d’origine.
+29. Rechercher une série, changer de saison, choisir un épisode et répéter le parcours. Vérifier les épisodes spéciaux, la vignette de repli et le retour sur l’épisode choisi.
+30. Vérifier après relance la reprise, Ma liste et l’historique dans deux profils différents. Refaire une ouverture hors ligne en conservant le dernier catalogue.
+31. Pour chaque format essayé, noter séparément image, son, déplacement et reprise. Un format illisible doit laisser Retour accessible. Ne consigner aucune adresse de lecture.
+32. Dans les paramètres, ouvrir **Changer de compte** puis revenir sans valider. Vérifier que la session est intacte. Sur deux comptes de recette autorisés, vérifier que le changement isole profils, historique et favoris.
+33. Quand le catalogue le permet, vérifier la priorité des chaînes françaises, le changement de qualité dans **Sources** et le retour à la même carte. Vérifier les favoris créés avant le regroupement.
+34. Rechercher rapidement un titre au clavier de l’application, puis inverser ses mots. Contrôler les résultats, le chargement des affiches et le focus au retour de la fiche.
+35. Sur une installation avec un grand catalogue, vérifier que deux actualisations successives aboutissent et que les trois rubriques se rouvrent après relance. En cas de quota dépassé, vérifier que le dernier cache lisible reste accessible.
 
 ## 7. Dépannage
 

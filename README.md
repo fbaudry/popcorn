@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Ton lecteur IPTV pour Android TV et Fire TV</strong><br>
+  <strong>Ton lecteur IPTV pour Android TV, Fire TV et LG webOS</strong><br>
   Retrouve le catalogue de ton compte Xtream. Popcorn ne fournit ni abonnement ni contenu.
 </p>
 
@@ -39,7 +39,7 @@ Même série, deux épisodes d’écart ? Dans **À reprendre**, tu retrouves 
 
 - **Fire TV Stick** · Ouvre **Downloader by AFTVnews**, saisis [**5799750**](https://go.aftvnews.com/5799750+) et valide avec **Go**. Choisis **Installer**, puis **Ouvrir**.
 - **Android TV** · [Télécharge Popcorn.apk](https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk) sur ta TV, ouvre le fichier et confirme l’installation.
-- **TV LG sous webOS** · La [version LG](docs/deployment/lg-webos.md) propose uniquement le direct. Elle s’installe séparément au format IPK.
+- **TV LG sous webOS** · [Télécharge Popcorn pour LG (IPK 0.3.5)](https://github.com/fbaudry/popcorn/releases/download/webos-v0.3.5/Popcorn.ipk) et suis le [guide d’installation en mode développeur](docs/deployment/lg-webos.md). Retrouve le direct, les films et les séries sur ta TV.
 
 Sur Android TV et Fire TV, ouvre Popcorn et saisis l’URL du serveur, l’identifiant et le mot de passe de ton compte Xtream. Sélectionne **Se connecter**, puis crée ton profil pendant que Popcorn prépare le catalogue.
 
@@ -53,7 +53,7 @@ Si le menu des développeurs est masqué, va dans **Ma Fire TV → À propos**, 
 </details>
 
 <details>
-<summary>Gérer les profils, changer de compte ou mettre Popcorn à jour</summary>
+<summary>Android TV et Fire TV · Gérer les profils, changer de compte ou mettre Popcorn à jour</summary>
 
 - Dans **Paramètres → Gérer les profils**, ajoute un profil ou modifie son prénom et son décor.
 - Pour changer de compte, choisis **Se déconnecter**. Tes profils, tes favoris et tes reprises restent sur cette TV pour le compte d’origine.
@@ -64,7 +64,9 @@ Si le menu des développeurs est masqué, va dans **Ma Fire TV → À propos**, 
 <details>
 <summary>English · Quick start</summary>
 
-Popcorn is an IPTV player for Android TV and Fire TV. Browse live channels, movies and series with your remote. Up to six profiles keep separate favorites and playback progress on the same TV.
+Popcorn is an IPTV player for Android TV, Fire TV and LG webOS. Browse live channels, movies and series with your remote. Up to six profiles keep separate favorites and playback progress on the same TV.
+
+[Download the webOS IPK](https://github.com/fbaudry/popcorn/releases/download/webos-v0.3.5/Popcorn.ipk) for LG TVs in Developer Mode.
 
 [Download the latest APK](https://github.com/fbaudry/popcorn/releases/latest/download/Popcorn.apk) or enter **5799750** in Downloader on Fire TV. Install Popcorn, enter your Xtream server URL, username and password, then create a profile. You need your own Xtream account. Popcorn includes no subscription or media.
 

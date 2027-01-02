@@ -175,7 +175,7 @@
 
       if (zone === "channels" && key === "UP") {
         channels = options.channelElements();
-        if (isFirstChannelRow(current, channels)) return true;
+        if (isFirstChannelRow(current, channels)) return options.onUp ? options.onUp() : true;
         target = channelAbove(current, channels);
         return target ? options.focus(target) : true;
       }
@@ -213,10 +213,14 @@
 
   function mount(container, dependencies) {
     var destroyed = false;
-    var state = root.PopcornState.createLiveState();
+    var state = dependencies.state || root.PopcornState.createLiveState();
+    var timer;
+    var selectedChannel;
+    var programme = element("p", "guide", "");
+    var following = element("p", "following", "");
     var screen = element("main", "catalog-screen screen");
     var rail = element("aside", "catalog-rail");
-    var logo = element("img", "catalog-logo");
+
     var categories = element("nav", "category-list");
     var main = element("section", "catalog-main");
     var header = element("header", "catalog-header");
@@ -225,13 +229,14 @@
     var notice = element("p", "catalog-notice", "");
     var grid = element("div", "channel-grid");
 
-    logo.src = "assets/popcorn-logo.svg";
-    logo.alt = "Popcorn";
+    categories.setAttribute("data-scroll-container", "true");
     grid.setAttribute("data-scroll-container", "true");
 
-    rail.appendChild(logo);
+    rail.appendChild(element("h2", "rail-heading", "Catégories"));
     rail.appendChild(categories);
     header.appendChild(heading);
+    header.appendChild(programme);
+    header.appendChild(following);
     main.appendChild(header);
     main.appendChild(status);
     main.appendChild(notice);
@@ -244,10 +249,12 @@
     function focusLater(preferredId) {
       root.setTimeout(function () {
         if (destroyed || !dependencies.focusManager) return;
+        var requested = preferredId || dependencies.restoreFocusId;
+        var first = state.visibleChannels()[0];
+        if (requested && document.getElementById && !document.getElementById(requested)) requested = null;
         dependencies.focusManager.restore(
-          preferredId ||
-          dependencies.restoreFocusId ||
-          (state.visibleChannels()[0] && "channel-" + state.visibleChannels()[0].streamId) ||
+          requested ||
+          (first && "channel-" + first.streamId) ||
           (state.snapshot().selectedCategoryId
             ? "category-" + state.snapshot().selectedCategoryId
             : "category-all")
@@ -255,7 +262,32 @@
       }, 0);
     }
 
+    function guide(channel) {
+      if (selectedChannel === channel.streamId) return;
+      selectedChannel = channel.streamId;
+      heading.textContent = channel.name;
+      programme.textContent = "En direct";
+      following.textContent = "";
+      if (!dependencies.client || !dependencies.client.programmes) return;
+      root.clearTimeout(timer);
+      timer = root.setTimeout(function () {
+        dependencies.client.programmes(channel.streamId).then(function (rows) {
+          if (destroyed || selectedChannel !== channel.streamId) return;
+          var now = Date.now();
+          var remaining = rows.filter(function (entry) { return !entry.end || entry.end > now; });
+          var current = remaining[0];
+          if (!current) return;
+          if (!current.start || current.start <= now) {
+            programme.textContent = "En direct  ·  " + current.title;
+            remaining.shift();
+          }
+          if (remaining.length) following.textContent = "À suivre  ·  " + remaining[0].title;
+        }).catch(function () {});
+      }, 300);
+    }
+
     var handleZoneKey = createZoneKeyHandler({
+      onUp: dependencies.onUp,
       currentElement: function () {
         return dependencies.focusManager
           ? dependencies.focusManager.currentElement()
@@ -293,15 +325,18 @@
     }
 
     function categoryButton(id, name) {
-      var snapshot = state.snapshot();
       var button = element("button", "category-button", name);
       button.type = "button";
       button.id = id ? "category-" + id : "category-all";
       button.setAttribute("data-focusable", "true");
       button.setAttribute("data-focus-zone", "categories");
-      if (snapshot.selectedCategoryId === id) button.classList.add("is-selected");
+      if (state.selectedCategory() === id) button.classList.add("is-selected");
       button.addEventListener("click", function () {
         state.selectCategory(id);
+        selectedChannel = null;
+        heading.textContent = name;
+        programme.textContent = "";
+        following.textContent = "";
         renderCategories();
         renderStatus();
         renderGrid();
@@ -317,7 +352,8 @@
     function renderCategories() {
       var snapshot = state.snapshot();
       clear(categories);
-      categories.appendChild(categoryButton("", "Toutes"));
+      categories.appendChild(categoryButton("", "Toutes les chaînes"));
+      if (dependencies.isFavorite) categories.appendChild(categoryButton("@favorites", "Favoris"));
       snapshot.categories.forEach(function (category) {
         categories.appendChild(categoryButton(String(category.id), category.name));
       });
@@ -332,16 +368,23 @@
       button.id = "channel-" + channel.streamId;
       button.setAttribute("data-focusable", "true");
       button.setAttribute("data-focus-zone", "channels");
+      fallback.setAttribute("aria-hidden", "true");
       artwork.appendChild(fallback);
-      if (channel.streamIcon) {
+      if (/^https?:\/\//i.test(channel.streamIcon || "")) {
         var image = element("img", "channel-logo");
         image.alt = "";
-        image.src = channel.streamIcon;
+        image.addEventListener("load", function () { fallback.classList.add("replaced"); });
         image.addEventListener("error", function () {
           if (image.parentNode) image.parentNode.removeChild(image);
         });
         artwork.appendChild(image);
+        if (dependencies.images) {
+          image.pendingUrl = channel.streamIcon;
+          dependencies.images.observe(image);
+        } else image.src = channel.streamIcon;
       }
+      if (dependencies.isFavorite && dependencies.isFavorite(channel)) title.textContent = "★  " + channel.name;
+      button.addEventListener("focus", function () { guide(channel); });
       button.appendChild(artwork);
       button.appendChild(title);
       button.addEventListener("click", function () {
@@ -352,6 +395,7 @@
 
     function renderGrid() {
       var snapshot = state.snapshot();
+      if (dependencies.images) dependencies.images.disconnect();
       clear(grid);
       state.visibleChannels().forEach(function (channel) {
         grid.appendChild(channelCard(channel));
@@ -374,9 +418,9 @@
     }
 
     function applyCatalog(catalog) {
-      state.setCatalog(catalog || { categories: [], channels: [] });
+      state.setCatalog(catalog || { categories: [], channels: [] }, !!dependencies.state);
       state.setError("");
-      dependencies.onCatalogChanged({
+      if (dependencies.onCatalogChanged) dependencies.onCatalogChanged({
         categories: state.snapshot().categories,
         channels: state.snapshot().channels,
         updatedAtMillis: catalog && catalog.updatedAtMillis || Date.now()
@@ -422,6 +466,10 @@
 
     if (dependencies.initialCatalog) {
       applyCatalog(dependencies.initialCatalog);
+      if (dependencies.notice) {
+        state.setNotice(dependencies.notice);
+        renderStatus();
+      }
       focusLater();
     } else {
       renderCategories();
@@ -438,9 +486,26 @@
     }
 
     return {
-      handleKey: handleZoneKey,
+      handleKey: function (key) {
+        var current = dependencies.focusManager.currentElement();
+        if (zoneOf(current) === "categories") {
+          if (key === "UP" && current === categories.firstChild && dependencies.onUp) return dependencies.onUp();
+          if (key === "DOWN" || key === "UP" || key === "LEFT") {
+            var next = key === "UP" ? current.previousElementSibling : current.nextElementSibling;
+            if (next && key !== "LEFT") dependencies.focusManager.focus(next);
+            return true;
+          }
+        }
+        if (zoneOf(current) === "channels" && key === "RIGHT") {
+          var sibling = current.nextElementSibling;
+          if (sibling && sibling.offsetTop === current.offsetTop) dependencies.focusManager.focus(sibling);
+          return true;
+        }
+        return handleZoneKey(key);
+      },
       destroy: function () {
         destroyed = true;
+        root.clearTimeout(timer);
       }
     };
   }

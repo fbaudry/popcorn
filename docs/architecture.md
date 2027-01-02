@@ -310,9 +310,15 @@ Do not log, snapshot, or hard-code full credential-bearing URLs. Unit tests may 
 
 ## webOS Port
 
-The LG webOS port lives in `webos/` and is separate from the Android app. Version `0.2.0` is intentionally limited to live TV: first-launch Xtream configuration, a two-zone categories-and-channels catalog, automatic refresh with a cached catalog fallback, and native fullscreen HLS playback. It supports D-pad, OK, Back, and Magic Remote pointer input. Changing the account requires an app reset.
+The independent LG app in `webos/` uses an ES5-compatible UI, a packaged JavaScript service and a native video player. A new login must pass the Xtream account check and return playable channel entries before it replaces the active configuration. The server and username identify an account slot. Changing the password keeps the slot. The original account retains its unsuffixed profile and catalog keys. Subsequent accounts use a numeric suffix, bound at the start of each session so late responses stay isolated. Profiles own favorites, recent history, episode and film progress and the resume preference.
 
-It is a packaged webOS web app with an ES5-compatible vanilla JavaScript UI, a native `<video>` player, `localStorage` persistence with an in-memory fallback, and a packaged JavaScript service for Xtream network requests.
+The [webOS service](https://webostv.developer.lge.com/develop/guides/js-service-usage) stores each catalog separately under `/media/internal/com.popcorn.live.webos.xtream`. This keeps large writes out of the browser quota on webOS 4. The service checks the Luna sender before handling a cache request. File names use a hash of the server and username plus the section. A write goes to a private temporary file before an atomic rename. The app falls back to an IndexedDB transaction if the service cannot save a record. It reads the newest usable copy across the two stores. The historic live JSON remains a final read fallback.
+
+The service uses zlib to gzip the live list and each 400-item page of movies and series. The app ships fflate 0.8.2 (MIT) to read these blocks on webOS 4. The version 1 records include a row count to detect incomplete imports. Older uncompressed browser records remain readable.
+
+The UI prepares the search indexes before showing the full home screen. It refreshes missing or stale lists in sequence, using the Android freshness windows of one hour for TV, twelve for movies and six for series. If the provider is unavailable, cached sections and settings stay accessible. Settings can also request a refresh.
+
+The service normalizes media lists in pages of 400 for the Luna bridge. The UI groups editions by title and year, prioritizes French national stations and exposes their stream variants in the player. It resolves previous stream IDs to the same station for favorites and history. The service decodes guide titles on the Node 0.12 runtime shipped with webOS 4. Search matches all terms in any order. The UI waits for a pause in typing and loads visible artwork with IntersectionObserver when available.
 
 Runtime flow:
 
@@ -322,12 +328,13 @@ webOS UI
   -> Xtream provider
 
 webOS UI
-  -> local storage
-  -> Xtream config and last live catalog
+  -> localStorage for Xtream config, account slots and local profiles
+  -> private service files for TV, movie and series catalogs
+  -> IndexedDB as fallback for catalogs
 
 webOS UI
   -> native video element
-  -> credential-bearing HLS playback URL
+  -> credential-bearing HLS, movie or episode URL
 ```
 
 Package map:
@@ -335,12 +342,13 @@ Package map:
 - `webos/appinfo.json`: webOS application metadata.
 - `webos/index.html`: webOS app entrypoint and script load order.
 - `webos/js/state.js`: pure live-category filtering and progressive card limits.
-- `webos/js/storage.js`: configuration and live-catalog persistence.
+- `webos/js/storage.js`: account, profile and catalog storage.
+- `webos/js/library.js` groups editions, indexes catalogs and manages profile history.
 - `webos/js/focus.js`: D-pad, OK, Back, and pointer focus behavior.
-- `webos/js/xtream`: browser-side live Xtream client, URL factory, and DTO normalizers.
-- `webos/js/screens`: configuration, live catalog, and fullscreen player screens.
+- `webos/js/xtream`: browser-side Xtream client, URL factory, and DTO normalizers.
+- `webos/js/screens`: configuration, home, TV, media grids and details, search, profiles, settings and playback.
 - `webos/js/app.js`: boot, routing, remote events, and dependency construction.
-- `webos/services/xtream`: packaged webOS JavaScript service for network calls.
+- `webos/services/xtream`: packaged webOS JavaScript service for network calls and catalog storage.
 - `webos/scripts`: project check, package, and LG installation helpers.
 
 The webOS service and UI must not log Xtream credentials or full playback URLs. The service keeps its own local copies of Xtream helper modules so it remains self-contained when packaged with `ares-package . ./services/xtream`.
@@ -354,6 +362,7 @@ The packaged Xtream service registers its Luna handlers when the module loads an
 The fullscreen webOS Player owns a DOM-independent overlay controller with
 injectable timer functions. The overlay remains visible during loading and
 errors, hides 3,000 ms after playback starts, and wakes on D-pad, OK, or Magic
-Remote activity. A hidden overlay removes its Return button from focus with
-`aria-hidden`; the first wake-up key is consumed, while the application router
-keeps priority over Back so it always exits playback immediately.
+Remote activity. The hidden controls use `aria-hidden` and consume the first wake-up key.
+The app handles the LG Back key through its own route stack. Back closes an open
+source selector first. From the player it restores the previous item. Pause, seek, page hide and leaving playback
+save the position along with periodic checkpoints during playback.

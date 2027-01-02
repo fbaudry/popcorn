@@ -1,7 +1,7 @@
 (function (root) {
   var PAGE_SIZE = 120;
 
-  function createLiveState() {
+  function createLiveState(isFavorite) {
     var value = {
       categories: [],
       channels: [],
@@ -14,25 +14,28 @@
 
     function filteredChannels() {
       return value.channels.filter(function (channel) {
+        if (value.selectedCategoryId === "@favorites" && isFavorite) return isFavorite(channel);
         return !value.selectedCategoryId ||
+          channel.categoryIds && channel.categoryIds.indexOf(value.selectedCategoryId) !== -1 ||
           String(channel.categoryId) === value.selectedCategoryId;
       });
     }
 
     return {
-      setCatalog: function (catalog) {
+      setCatalog: function (catalog, keepSelection) {
         value.categories = (catalog && catalog.categories || []).slice();
         value.channels = (catalog && catalog.channels || []).slice();
         if (
-          value.selectedCategoryId &&
+          value.selectedCategoryId && value.selectedCategoryId !== "@favorites" &&
           !value.categories.some(function (category) {
             return String(category.id) === value.selectedCategoryId;
           })
         ) {
           value.selectedCategoryId = "";
         }
-        value.visibleLimit = PAGE_SIZE;
+        if (!keepSelection) value.visibleLimit = PAGE_SIZE;
       },
+      selectedCategory: function () { return value.selectedCategoryId; },
       selectCategory: function (id) {
         value.selectedCategoryId = id ? String(id) : "";
         value.visibleLimit = PAGE_SIZE;

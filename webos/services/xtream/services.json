@@ -1,14 +1,34 @@
 {
   "id": "com.popcorn.live.webos.xtream",
-  "description": "Popcorn live Xtream service",
+  "description": "Popcorn Xtream service",
   "services": [
     {
       "name": "com.popcorn.live.webos.xtream",
-      "description": "Popcorn live Xtream service",
+      "description": "Popcorn Xtream service",
       "commands": [
         {
           "name": "liveCatalog",
           "description": "Load normalized live categories and channels",
+          "public": true
+        },
+        {
+          "name": "mediaCatalog",
+          "description": "Load movie or series categories and titles by page",
+          "public": true
+        },
+        {
+          "name": "mediaInfo",
+          "description": "Load a movie or series with episodes",
+          "public": true
+        },
+        {
+          "name": "programmes",
+          "description": "Load the current and next programmes for a channel",
+          "public": true
+        },
+        {
+          "name": "catalogCache",
+          "description": "Read or replace a compressed catalog for the Popcorn application",
           "public": true
         }
       ]

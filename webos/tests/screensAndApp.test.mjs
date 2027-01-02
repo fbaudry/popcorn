@@ -16,6 +16,7 @@ function createFakeDocument() {
       this.tagName = String(tag).toUpperCase();
       this.children = [];
       this.attributes = {};
+      this.style = {};
       this.listeners = {};
       this.className = "";
       this.id = "";
@@ -201,12 +202,12 @@ test("validates and normalizes configuration without exposing the password", () 
   });
 });
 
-test("boots to config without credentials and live with credentials", async () => {
+test("boots to config without credentials and home with credentials", async () => {
   const routes = [];
   const appWithoutConfig = appModule.createApp({
     storage: { loadConfig: async () => null },
     showConfig: () => routes.push("config"),
-    showLive: () => routes.push("live")
+    showHome: () => routes.push("home")
   });
   await appWithoutConfig.start();
 
@@ -219,11 +220,11 @@ test("boots to config without credentials and live with credentials", async () =
       })
     },
     showConfig: () => routes.push("config"),
-    showLive: () => routes.push("live")
+    showHome: () => routes.push("home")
   });
   await appWithConfig.start();
 
-  assert.deepEqual(routes, ["config", "live"]);
+  assert.deepEqual(routes, ["config", "home"]);
 });
 
 test("active screen handles a boundary key before generic navigation", () => {
@@ -1047,4 +1048,139 @@ test("player error stays visible and cleanup removes timers, listeners, and play
   } finally {
     globalThis.document = previousDocument;
   }
+});
+
+test("restores the expanded channel and category when leaving the player", async () => {
+  const previous = globalThis.document;
+  globalThis.document = createFakeDocument();
+  try {
+    const state = globalThis.PopcornState.createLiveState();
+    const catalog = {
+      categories: [{ id: "7", name: "Cinéma" }, { id: "8", name: "Sport" }],
+      channels: Array.from({ length: 130 }, (_, i) => ({
+        streamId: i + 1, categoryId: i < 5 ? "8" : "7", name: "TV " + (i + 1)
+      }))
+    };
+    const container = document.createElement("div");
+    const restored = [];
+    let selected;
+    const deps = {
+      state, initialCatalog: catalog,
+      focusManager: { restore: id => restored.push(id) },
+      onOpenChannel: channel => { selected = channel.streamId; }
+    };
+    const list = liveScreen.mount(container, deps);
+    findAllByAttribute(container, "data-focus-zone", "categories").find(node => node.id === "category-7").listeners.click();
+    findByClass(container, "load-more-button").listeners.click();
+    await nextTimer();
+    assert.equal(restored.at(-1), "channel-126");
+    findAllByAttribute(container, "data-focus-zone", "channels").find(node => node.id === "channel-128").listeners.click();
+    list.destroy();
+    const back = liveScreen.mount(container, { ...deps, restoreFocusId: "channel-" + selected });
+    await nextTimer();
+    assert.equal(restored.at(-1), "channel-128");
+    assert.equal(state.snapshot().selectedCategoryId, "7");
+    assert.equal(findAllByAttribute(container, "data-focus-zone", "channels").length, 125);
+    back.destroy();
+  } finally { globalThis.document = previous; }
+});
+
+test("paused media keeps controls visible, saves the position and retains Back on failure", () => {
+  const previous = globalThis.document;
+  const events = new EventTarget();
+  globalThis.document = createFakeDocument();
+  globalThis.addEventListener = document.addEventListener = events.addEventListener.bind(events);
+  globalThis.removeEventListener = document.removeEventListener = events.removeEventListener.bind(events);
+  try {
+    const timer = createTimerHarness();
+    const container = document.createElement("div");
+    const saved = [];
+    const restored = [];
+    const controller = playerScreen.mount(container, {
+      media: { kind: "series", id: 123, name: "Épisode 1", start: 90, extension: "mp4" },
+      urlFactory: { mediaPlaybackUrl: (kind, id, ext) => kind + "/" + id + "." + ext },
+      focusManager: { restore: id => restored.push(id) },
+      onProgress: (...args) => saved.push(args),
+      onBack() {},
+      setTimeoutFn: timer.setTimeoutFn, clearTimeoutFn: timer.clearTimeoutFn
+    });
+    const video = findByClass(container, "video-player");
+    assert.equal(video.src, "series/123.mp4");
+    video.duration = 150;
+    video.listeners.loadedmetadata();
+    assert.equal(video.currentTime, 90);
+    video.listeners.playing();
+    assert.equal(controller.handleKey("FORWARD"), true);
+    video.listeners.pause();
+    timer.advanceBy(4000);
+    assert.equal(timer.pendingCount(), 0);
+    assert.deepEqual(saved.at(-1), [100, 150, false]);
+    video.listeners.error();
+    assert.equal(restored.at(-1), "player-back");
+    assert.match(findByClass(container, "player-error").textContent, /autre version/);
+    controller.destroy();
+    const count = saved.length;
+    events.dispatchEvent(new Event("pagehide"));
+    assert.equal(saved.length, count);
+  } finally {
+    globalThis.document = previous;
+    delete globalThis.addEventListener;
+    delete globalThis.removeEventListener;
+  }
+});
+
+test("Back closes the station source selector without leaving the player", () => {
+  const oldDocument = globalThis.document;
+  globalThis.document = createFakeDocument();
+  try {
+    const container = document.createElement("div");
+    const sources = [{ streamId: 11, label: "HD" }, { streamId: 12, label: "Full HD" }];
+    let focused, selected;
+    const player = playerScreen.mount(container, {
+      channel: { name: "TV", streamId: 11, sources },
+      focusManager: { focus(node) { focused = node.id; }, restore(id) { focused = id; } },
+      selectSource(source) { selected = source; },
+      onBack() { throw new Error("Must stay in the player"); },
+      urlFactory: { hlsPlaybackUrl: id => "https://example.test/" + id }
+    });
+    const button = findByClass(container, "player-action");
+    button.listeners.click();
+    assert.equal(focused, "source-0");
+    assert.equal(player.handleKey("BACK"), true);
+    assert.equal(focused, "player-sources");
+    assert.equal(findByClass(container, "player-sources"), null);
+    button.listeners.click();
+    findByClass(container, "player-sources").children[1].listeners.click();
+    assert.deepEqual(selected, { streamId: 12, label: "Full HD" });
+    player.destroy();
+  } finally { globalThis.document = oldDocument; }
+});
+
+test("Back during Xtream validation cannot replace the active account after a late reply", async () => {
+  const previous = globalThis.document;
+  globalThis.document = createFakeDocument();
+  try {
+    let finish;
+    let attempts = 0;
+    let writes = 0;
+    const container = document.createElement("div");
+    const screen = configScreen.mount(container, {
+      initialConfig: { baseUrl: "https://example.test", username: "demo", password: "fake" },
+      storage: { saveConfig() { writes++; return Promise.resolve(); } },
+      createClient: () => ({ liveCatalog(verifyAccount) {
+        assert.equal(verifyAccount, true);
+        attempts++;
+        return new Promise(resolve => { finish = resolve; });
+      } }),
+      onConnected() { writes++; }
+    });
+    const submit = findByClass(container, "primary-button");
+    submit.listeners.click();
+    submit.listeners.click();
+    assert.equal(attempts, 1);
+    screen.destroy();
+    finish({ categories: [], channels: [{ streamId: 1, name: "TV" }] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(writes, 0);
+  } finally { globalThis.document = previous; }
 });

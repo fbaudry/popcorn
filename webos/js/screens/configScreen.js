@@ -36,7 +36,7 @@
     var screen = element("main", "config-screen screen");
     var panel = element("section", "config-panel");
     var logo = element("img", "config-logo");
-    var heading = element("h1", "", "Connexion IPTV");
+    var heading = element("h1", "", "Connexion Xtream");
     var description = element(
       "p",
       "config-description",
@@ -48,7 +48,7 @@
     var error = element("p", "config-error", "");
     var submit = element("button", "primary-button", "Se connecter");
 
-    logo.src = "assets/popcorn-logo.svg";
+    logo.src = "assets/popcorn_brand.png";
     logo.alt = "Popcorn";
     error.setAttribute("role", "alert");
     submit.type = "button";
@@ -70,6 +70,7 @@
     function setBusy(busy) {
       submit.disabled = busy;
       submit.textContent = busy ? "Connexion…" : "Se connecter";
+      if (!busy && dependencies.focusManager) dependencies.focusManager.restore(submit.id);
     }
 
     function showError(message) {
@@ -83,6 +84,7 @@
     }
 
     submit.addEventListener("click", function () {
+      if (destroyed || submit.disabled) return;
       var result = validateConfig({
         baseUrl: server.input.value,
         username: username.input.value,
@@ -98,18 +100,22 @@
       showError("");
       setBusy(true);
       client = dependencies.createClient(function () { return result.config; });
-      client.liveCatalog().then(function (catalog) {
+      client.liveCatalog(true).then(function (catalog) {
+        if (destroyed) return;
+        if (!catalog || !catalog.channels || !catalog.channels.length) return finishFailure();
         var cached = {
           categories: catalog.categories || [],
           channels: catalog.channels || [],
+          blocks: catalog.blocks,
           updatedAtMillis: Date.now()
         };
-        return dependencies.storage.saveConfig(result.config).then(function () {
-          return dependencies.storage.saveCatalog(cached).catch(function () {});
-        }).then(function () {
+        return dependencies.storage.saveConfig(result.config).then(function (account) {
           if (destroyed) return;
+          dependencies.onConnected(result.config, cached, account);
+        }, function () {
+          if (destroyed) return;
+          showError("Espace insuffisant pour enregistrer le compte.");
           setBusy(false);
-          dependencies.onConnected(result.config, cached);
         });
       }).catch(finishFailure);
     });

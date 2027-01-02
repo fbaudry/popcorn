@@ -177,6 +177,13 @@ build with documented provenance for this commit and a matching digest.
 If `main` advances, stop and repeat from the new commit. Keep the original
 `RELEASE_SHA` throughout a release attempt.
 
+## Independent releases
+
+Keep Android TV and Fire TV on the same APK and version. LG webOS has its
+own IPK and version. When shipping both, prepare both source trees on the
+same reviewed commit. Create one tag per platform and publish them separately.
+For an independent release, leave the other platform's version unchanged.
+
 ## Stable Android updates
 
 Keep the existing signing key and run the migration checks on the exact
@@ -188,7 +195,7 @@ returns the same bytes without authentication.
 The first update from code 3 requires a manual install preserving app data.
 Subsequent installations require confirmation on the TV.
 
-Prepare the manifest before publishing. Use the previous stable `Popcorn.apk`
+Prepare the manifest before publishing. Select the previous stable Android tag matching `vX.Y.Z` and containing `Popcorn.apk` and `update.json`. Use its `Popcorn.apk`
 and keep both APKs outside the checkout. Set `TAG` to the new version tag,
 `DIST` to the candidate directory, `PREVIOUS` to the previous APK and `NOTES`
 to the release notes file.
@@ -207,7 +214,7 @@ together immediately before creating the release. Never move an existing tag.
   git push --no-follow-tags origin "$RELEASE_SHA:refs/tags/$TAG" &&
   ./scripts/check-release-source.sh "$RELEASE_SHA" "$TAG" &&
   gh release create "$TAG" "$DIST/Popcorn.apk" "$DIST/update.json" \
-    --repo fbaudry/popcorn --verify-tag --notes-file "$NOTES"
+    --repo fbaudry/popcorn --verify-tag --latest --notes-file "$NOTES"
 ```
 
 The optional Android stable update workflow runs after publication and skips
@@ -216,6 +223,42 @@ an existing manifest. Record the commit permalink, tag and APK SHA-256. Verify
 and the linked APK after publication. In **Paramètres → Mise à jour**, force
 a second check, including after **Plus tard**. Check the retained profile,
 favorites, playback progress and settings after reopening the app.
+
+## Stable LG webOS releases
+
+Use the version from `webos/appinfo.json` for both package manifests, the
+project check, the version assertion and the LG download links. Before
+publishing, record the latest Android tag and the SHA-256 of its APK and
+manifest. Build from the verified commit of main in a clean checkout.
+
+```bash
+set -eu
+VERSION=$(node -p "require('./webos/appinfo.json').version")
+TAG="webos-v$VERSION"
+./scripts/check-release-source.sh "$RELEASE_SHA"
+(cd webos && npm test && npm run check && npm run package)
+cp "webos/com.popcorn.live.webos_${VERSION}_all.ipk" "$DIST/Popcorn.ipk"
+shasum -a 256 "$DIST/Popcorn.ipk"
+```
+
+Test the packaged app with the [LG checklist](deployment/lg-webos.md).
+Check an in-place upgrade with seeded profiles, favorites, playback progress
+and a saved catalog. On the first public release, use earlier local IPKs as
+migration fixtures. Record the source SHA and IPK digest in the release notes.
+After acceptance, publish with the following commands.
+
+```bash
+./scripts/check-release-source.sh "$RELEASE_SHA" &&
+  git push --no-follow-tags origin "$RELEASE_SHA:refs/tags/$TAG" &&
+  ./scripts/check-release-source.sh "$RELEASE_SHA" "$TAG" &&
+  gh release create "$TAG" "$DIST/Popcorn.ipk" --repo fbaudry/popcorn \
+    --verify-tag --latest=false --notes-file "$NOTES"
+```
+
+Verify the digest at `releases/download/webos-vX.Y.Z/Popcorn.ipk` and the tag
+commit. Check that the latest release still resolves to Android and that both
+`releases/latest/download/Popcorn.apk` and `releases/latest/download/update.json`
+still match the recorded Android hashes.
 
 ## Android Catalog Search Acceptance
 
@@ -372,7 +415,7 @@ and the programme banner advanced to the next scheduled programme.
 
 ## webOS Validation
 
-The LG webOS port lives under `webos/` and is validated independently from the Android APK. Its scope is live TV only: first-launch Xtream configuration, a two-zone categories-and-channels catalog, automatic refresh with a cached catalog fallback, and native fullscreen HLS playback. Its controls support D-pad, OK, Back, and the Magic Remote pointer. Changing the account requires an app reset.
+Validate `webos/` independently from the Android APK. The LG app uses Xtream, local profiles, the live guide, movie and series catalogs, search and native fullscreen playback. Exercise the D-pad and Magic Remote paths on the intended TV using the [webOS checklist](deployment/lg-webos.md).
 
 ```bash
 cd webos
@@ -387,7 +430,7 @@ cd webos
 npm run package
 ```
 
-Installation on a developer-mode LG TV uses the configured webOS device name:
+Confirm the LG target with `ares-device --system-info --device lg-tv` and check that the newest local IPK is the tested one. Install in place on that developer-mode TV.
 
 ```bash
 cd webos
@@ -401,7 +444,7 @@ cd webos
 POPCORN_RESET_APP=1 LG_WEBOS_DEVICE=lg-tv npm run install:lg
 ```
 
-That flag removes `com.popcorn.live.webos` and its local Xtream configuration/catalog before installing the newest IPK. Omit it for subsequent development installs. See `docs/deployment/lg-webos.md` for device setup and the physical-TV acceptance checklist.
+That flag removes `com.popcorn.live.webos` and its local account, catalogs, profiles, favorites and playback history before installing the newest IPK. Omit it for subsequent development installs. See `docs/deployment/lg-webos.md` for device setup and the physical-TV acceptance checklist.
 
 ## Dependency Changes
 

@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const scripts = [
   "js/state.js",
+  "js/vendor/fflate.js",
   "js/storage.js",
+  "js/library.js",
   "js/focus.js",
   "js/xtream/urlFactory.js",
   "js/xtream/normalizer.js",
@@ -14,10 +16,12 @@ const scripts = [
   "js/screens/configScreen.js",
   "js/screens/liveScreen.js",
   "js/screens/playerScreen.js",
+  "js/screens/libraryScreen.js",
   "js/app.js"
 ];
 const required = [
   "appinfo.json",
+  "js/vendor/fflate.LICENSE.txt",
   "package.json",
   "index.html",
   "css/app.css",
@@ -25,11 +29,18 @@ const required = [
   "assets/largeicon.png",
   "assets/popcorn-icon.svg",
   "assets/popcorn-logo.svg",
+  "assets/popcorn_brand.png",
+  "assets/connection_cinema.webp",
+  "assets/geist_regular.ttf",
+  "assets/geist_semibold.ttf",
+  "assets/geist_bold.ttf",
+  "assets/geist_ofl.txt",
   "services/xtream/package.json",
   "services/xtream/services.json",
   "services/xtream/xtreamService.js",
   "services/xtream/lib/urlFactory.js",
   "services/xtream/lib/normalizer.js",
+  "services/xtream/lib/catalogCache.js",
   "scripts/package.sh",
   "scripts/install-lg-tv.sh"
 ].concat(scripts);
@@ -58,10 +69,10 @@ const packageInfo = json("package.json");
 const servicePackage = json("services/xtream/package.json");
 const serviceInfo = json("services/xtream/services.json");
 
-if (appInfo.id !== "com.popcorn.live.webos" || appInfo.version !== "0.2.0") {
+if (appInfo.id !== "com.popcorn.live.webos" || appInfo.version !== "0.3.5") {
   throw new Error("Unexpected webOS app identity or version");
 }
-if (packageInfo.version !== "0.2.0" || servicePackage.version !== "0.2.0") {
+if (packageInfo.version !== "0.3.5" || servicePackage.version !== "0.3.5") {
   throw new Error("webOS package versions must match appinfo.json");
 }
 if (appInfo.resolution !== "1920x1080") throw new Error("Resolution must be 1920x1080");
@@ -77,7 +88,7 @@ for (const permission of ["internet", "luna-service2"]) {
 const html = fs.readFileSync(absolute("index.html"), "utf8");
 const htmlScripts = Array.from(html.matchAll(/src=["']([^"']+\.js)["']/g), (match) => match[1]);
 if (JSON.stringify(htmlScripts) !== JSON.stringify(scripts)) {
-  throw new Error("index.html script order does not match the reset contract");
+  throw new Error("index.html script order does not match the dependency order");
 }
 
 const packageScript = fs.readFileSync(absolute("scripts/package.sh"), "utf8");
@@ -92,11 +103,10 @@ for (const excluded of ["assets/generated", "tests", "scripts"]) {
 
 const commands = serviceInfo.services.flatMap((service) => service.commands || []);
 if (
-  commands.length !== 1 ||
-  commands[0].name !== "liveCatalog" ||
-  commands[0].public !== true
+  commands.map((command) => command.name).join(",") !== "liveCatalog,mediaCatalog,mediaInfo,programmes,catalogCache" ||
+  commands.some((command) => command.public !== true)
 ) {
-  throw new Error("Xtream service must expose only public liveCatalog");
+  throw new Error("Unexpected public Xtream service contract");
 }
 
 for (const name of ["urlFactory.js", "normalizer.js"]) {
@@ -122,4 +132,4 @@ if (process.platform !== "win32") {
   }
 }
 
-console.log("webOS live TV project check passed");
+console.log("webOS project check passed");
