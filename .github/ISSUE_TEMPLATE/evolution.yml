@@ -1,0 +1,30 @@
+name: Proposer une évolution
+description: Décris un besoin et donne un exemple qui permet de vérifier le résultat.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vérifie si le sujet existe déjà. Propose une seule évolution par issue.
+        Cette page est publique. Ne partage aucun secret, identifiant, détail de compte ou lien de flux. Masque les données privées sur les captures.
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Quel est ton besoin ?
+      description: Que cherches-tu à faire et qu’est-ce qui te manque aujourd’hui ?
+    validations:
+      required: true
+  - type: textarea
+    id: comportement
+    attributes:
+      label: Quel comportement souhaites-tu ?
+      description: Décris le résultat du point de vue de la personne qui utilise Popcorn.
+    validations:
+      required: true
+  - type: textarea
+    id: exemple
+    attributes:
+      label: Comment vérifier que ça fonctionne ?
+      placeholder: Dans Films, j’ouvre la troisième affiche avec OK. Quand j’appuie sur Retour, cette affiche reste sélectionnée.
+    validations:
+      required: true
